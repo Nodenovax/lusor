@@ -76,6 +76,13 @@ console.log(about.output, about.data?.markdown);
 
 A script that throws fails the turn, and `error` holds its message. A phone refusal keeps its own code, such as `passcode_prompt`.
 
+From the CLI, `npx lusor-ai interact` accepts `--code-file <path>` (or `--code-file -` for stdin) in addition to inline `--code`. Use `--code-file` for multi-line scripts to avoid shell quoting issues and Windows `.cmd` shim newline truncation. Pass `--cloud` to continue a hosted session, or omit `--cloud` when continuing a local session:
+
+```bash
+npx lusor-ai interact --cloud --id "$TASK_ID" --code-file ./steps.js
+printf 'const snap = await page.snapshot();\nreturn snap.elements.map((e) => e.text);\n' | npx lusor-ai interact --cloud --id "$TASK_ID" --code-file -
+```
+
 ## The `page` handle
 
 Find an element with one of five locators:
@@ -109,7 +116,7 @@ A locator has these methods:
 
 | Method | What it does |
 | --- | --- |
-| `page.snapshot(options?)` | Reads the current screen and returns its snapshot object with monotonic `seq` and `elements` (each with a generational `ref` such as `"e0"`, `"e1"`, ...). On iPhone, pass `{ full: true }` to include the full accessibility tree when an element is missing from the default filtered tree. |
+| `page.snapshot(options?)` | Reads the current screen and returns `{ seq, app, title, elements }` with a monotonic `seq`. Each element uses `{ ref, type, text, desc, res, box }` with a generational `ref` such as `"e0"`, `"e1"`, ... (note `type`, `box`, and `res` here versus `class`, `frame`, and `id` in `direct` `state`). On iPhone, pass `{ full: true }` to include the full accessibility tree when an element is missing from the default filtered tree. |
 | `page.tap(target, { timeout }?)` | Taps a snapshot ref such as `"e0"` or `{ ref, seq? }`, a declarative target such as `{ text }`, `{ desc }`, `{ res }`, or `{ describe }`, or `{ x, y }` coordinates. Optional 0-based `index` applies to `{ text }`, `{ desc }`, and `{ res }` selectors, not `{ ref }` or `{ describe }`. |
 | `page.longTap(target, { duration, timeout }?)` | Holds a tap on a snapshot ref or target. `duration` is in milliseconds. |
 | `page.fill(target, value, { timeout }?)` | Focuses a snapshot ref or target and replaces text in a text field, or sets a supported slider (for example `"30%"`). |
@@ -122,7 +129,7 @@ A locator has these methods:
 
 ## Snapshot refs and StaleRefError
 
-Call `await page.snapshot()` to inspect the current screen and get its `seq` and per-element `ref` values (`"e0"`, `"e1"`, ...). Pass a ref directly to `page.tap`, `page.longTap`, `page.fill` or `page.getByRef(ref, seq?)`:
+Call `await page.snapshot()` to inspect the current screen. It returns `{ seq, app, title, elements }`, where each element uses `{ ref, type, text, desc, res, box }` with a generational `ref` (`"e0"`, `"e1"`, ...). Unlike `direct` `state`, which uses `class`, `frame`, and `id`, `page.snapshot()` uses `type`, `box`, and `res`. Pass a ref directly to `page.tap`, `page.longTap`, `page.fill`, or `page.getByRef(ref, seq?)`:
 
 ```js
 const snap = await page.snapshot();

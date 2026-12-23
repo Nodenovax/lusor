@@ -2,22 +2,20 @@ Lusor
 Copyright (c) 2026 Lusor, Inc.
 
 Unless a directory carries its own licence, the contents of this repository
-are licensed under the GNU Affero General Public License v3.0 only (see
-LICENSE).
+are licensed under the MIT License (see LICENSE).
 
 Licences by directory:
 
-- GNU Affero General Public License v3.0 only (AGPL-3.0-only): the repository
-  root, packages/cli, packages/local and apps/agent-service, each with its own
-  LICENSE.
-- MIT License: packages/sdk, packages/sdk-python, packages/pi, packages/format,
-  apps/shared-adb-lib, integrations/herdr, integrations/rex, integrations/dify,
-  integrations/crewai, integrations/n8n, integrations/activepieces,
-  integrations/langflow, integrations/flowise, integrations/zed,
-  integrations/roo-code, integrations/continue, integrations/vscode, examples,
-  skills, kits, skills-unverified, benchmarks, docs and plugins (each with its
-  own LICENSE), plus the plugin marketplace manifests in .claude-plugin,
-  .cursor-plugin and .factory-plugin (covered by plugins/LICENSE).
+- MIT License: the repository root, packages/cli, packages/local,
+  apps/agent-service, packages/sdk, packages/sdk-python, packages/pi,
+  packages/format, apps/shared-adb-lib, integrations/herdr, integrations/rex,
+  integrations/dify, integrations/crewai, integrations/n8n,
+  integrations/activepieces, integrations/langflow, integrations/flowise,
+  integrations/zed, integrations/roo-code, integrations/continue,
+  integrations/vscode, examples, challenges, skills, kits, skills-unverified,
+  benchmarks, docs and plugins (each with its own LICENSE), plus the plugin
+  marketplace manifests in .claude-plugin, .cursor-plugin and .factory-plugin
+  (covered by plugins/LICENSE).
 - BSD License (3-Clause): apps/ios-wda, under apps/ios-wda/LICENSE. It is a
   fork of WebDriverAgent, Copyright (c) 2015-present, Facebook, Inc., based on
   Appium WebDriverAgent v16.5.0.

@@ -36,17 +36,67 @@ export type ModelUpstreamFailureClass =
   | "model_upstream_auth"
   | "model_upstream";
 
+const BILLING_FAILURE_PATTERN =
+  /credit_limit|insufficient[\s_]balance|prepayment[\s_]credits(?:\s+\w+){0,3}\s+depleted|payment[\s_]required/i;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseHttpStatus(value: unknown): number | undefined {
+  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
+  return /^\d{3}$/.test(text) ? Number.parseInt(text, 10) : undefined;
+}
+
+function extractJsonErrorStatus(errorMessage: string): number | undefined {
+  const trimmed = errorMessage.trim();
+  const candidates = [trimmed];
+  const jsonStart = trimmed.search(/[\[{]/);
+  if (jsonStart > 0) candidates.push(trimmed.slice(jsonStart));
+
+  for (const candidate of candidates) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(candidate);
+    } catch {
+      continue;
+    }
+    const root = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (!isPlainRecord(root)) continue;
+    let current: Record<string, unknown> = isPlainRecord(root.error) ? root.error : root;
+    let status = parseHttpStatus(current.code) ?? parseHttpStatus(current.status);
+    for (let depth = 0; depth < 2; depth++) {
+      if (typeof current.message !== "string") break;
+      let nested: unknown;
+      try {
+        nested = JSON.parse(current.message.trim());
+      } catch {
+        break;
+      }
+      const nestedRoot = Array.isArray(nested) ? nested[0] : nested;
+      if (!isPlainRecord(nestedRoot)) break;
+      current = isPlainRecord(nestedRoot.error) ? nestedRoot.error : nestedRoot;
+      status = parseHttpStatus(current.code) ?? parseHttpStatus(current.status) ?? status;
+    }
+    if (status !== undefined) return status;
+  }
+
+  const jsonCode = errorMessage.match(/(?:\\)?"code(?:\\)?"\s*:\s*(?:\\)?"?(\d{3})(?:\\)?"?\b/);
+  return parseHttpStatus(jsonCode?.[1]);
+}
+
 /**
  * A provider error reduced to a provider-free class. pi gives the upstream response as a plain string, so the leading `402 ...`,
- * `HTTP 402 ...` and `status: 402` forms are matched. Never returns provider text.
+ * `HTTP 402 ...`, `status: 402`, and JSON `"code": 402` forms are matched. Never returns provider text.
  */
 export function classifyModelUpstreamFailure(errorMessage: string): ModelUpstreamFailureClass {
   const leadingStatus = errorMessage.match(/^\s*(?:HTTP(?:\s+status)?\s*)?(\d{3})\b/i);
   const labelledStatus = errorMessage.match(
     /\b(?:HTTP(?:\s+status)?|status(?:\s+code)?)\s*[:=]?\s*(\d{3})\b/i,
   );
-  const status = Number.parseInt((leadingStatus ?? labelledStatus)?.[1] ?? "", 10);
-  if (status === 402 || /credit_limit|insufficient[\s_]balance/i.test(errorMessage)) return "model_upstream_billing";
+  const status =
+    parseHttpStatus((leadingStatus ?? labelledStatus)?.[1]) ?? extractJsonErrorStatus(errorMessage);
+  if (status === 402 || BILLING_FAILURE_PATTERN.test(errorMessage)) return "model_upstream_billing";
   if (status === 429 || /rate[\s_]limit/i.test(errorMessage)) return "model_upstream_rate_limit";
   if (status === 401 || status === 403) return "model_upstream_auth";
   return "model_upstream";

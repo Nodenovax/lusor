@@ -6,7 +6,7 @@ The harness talks to the phone through a `DeviceDriver` from `@lusor/local`: `Ad
 
 The standalone runner, `runLocal`, reads the UI tree by default, and with `read: "hybrid"` or `read: "screen"` it sends screenshots to the run's own model. It runs agent turns, scrapes, crawls and direct `interact` actions, and with `record: true` it saves the run as `recording.mp4` and `steps.json`. Crawls that open rows on an iPhone and `interact` scripts need a host that plugs in those services. [Extension points](#extension-points) lists the calls a host uses.
 
-Licensed under AGPL-3.0-only.
+Licensed under the MIT License.
 
 ## Run a task on your own phone
 

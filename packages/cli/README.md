@@ -104,8 +104,9 @@ npx lusor-ai search "fluffy slippers" --cloud --app tiktok
 
 `lusor interact` opens an address, then works on the screen the phone shows, one turn per call. Each turn is one of these:
 
-- `--direct <json>` runs phone actions in order, with no model. Pass one action or a list, such as `[{"type":"state"}]` (returns `seq` and generational `ref`s `e0`, `e1`, ...), `{"type":"tap","ref":"e0","seq":1}`, `{"type":"tap","text":"General"}`, `{"type":"fill","ref":"e1","seq":1,"text":"Wi-Fi"}`, `{"type":"fill","selector":{"text":"Search"},"text":"Wi-Fi"}`, or raw coordinates `{"type":"tap","x":200,"y":400}`.
-- `--code <js>` runs a script that drives the phone through `page`, with no model. Scripts can call `await page.snapshot()`, `page.getByRef(ref, seq?)`, `page.tap({ ref, seq? })`, `page.longTap({ ref, seq? })`, and `page.fill({ ref, seq? }, value)` alongside declarative locators such as `await page.getByText("General").tap()`. The value the script returns is the turn's `output`.
+- `--direct <json>` runs phone actions in order, with no model. Pass one action or a list, such as `[{"type":"state"}]` (returns `seq` and generational `ref`s `e0`, `e1`, ... with elements shaped as `{ ref, frame, text, desc, id, class, value }`), `{"type":"tap","ref":"e0","seq":1}`, `{"type":"tap","text":"General"}`, `{"type":"fill","ref":"e1","seq":1,"text":"Wi-Fi"}`, `{"type":"fill","selector":{"text":"Search"},"text":"Wi-Fi"}`, or raw coordinates `{"type":"tap","x":200,"y":400}`.
+- `--code <js>` runs a script that drives the phone through `page`, with no model. Scripts can call `await page.snapshot()`, `page.getByRef(ref, seq?)`, `page.tap({ ref, seq? })`, `page.longTap({ ref, seq? })`, and `page.fill({ ref, seq? }, value)` alongside declarative locators such as `await page.getByText("General").tap()`. `page.snapshot()` returns `{ seq, app, title, elements }` where each element uses `{ ref, type, text, desc, res, box }` (note `type`, `box`, and `res` here versus `class`, `frame`, and `id` in `direct` `state`). The value the script returns is the turn's `output`.
+- `--code-file <path>` reads a `--code` script from a UTF-8 file, or from stdin when `<path>` is `-`. Use it for multi-line scripts to avoid shell quoting issues and Windows `.cmd` shim newline truncation.
 - `--prompt <text>` has the agent do the steps and answer.
 
 ```bash
@@ -114,16 +115,18 @@ export LUSOR_WDA_URL=http://127.0.0.1:8100
 ID=$(npx lusor-ai interact app://settings --direct '[{"type":"state"},{"type":"screenshot"}]' | jq -r .id)
 npx lusor-ai interact --id "$ID" --direct '{"type":"tap","ref":"e0","seq":1}' --formats markdown
 npx lusor-ai interact --id "$ID" --code 'await page.goBack(); const snap = await page.snapshot(); return snap.elements.length;'
+npx lusor-ai interact --id "$ID" --code-file ./steps.js
+printf 'const snap = await page.snapshot();\nreturn snap.elements.map((e) => e.text);\n' | npx lusor-ai interact --id "$ID" --code-file -
 npx lusor-ai interact --id "$ID" --prompt "Which row is below General?"
 npx lusor-ai interact --id "$ID" --stop
 ```
 
 - The output carries the interact's `id`. Pass it with `--id` for the next turn, and with `--stop` to end the interact.
-- A local interact needs no Lusor account, and its `--direct` and `--code` turns need no model key. A `--prompt` turn uses your model key, as `lusor run` does.
+- A local interact needs no Lusor account, and its `--direct`, `--code` and `--code-file` turns need no model key. A `--prompt` turn uses your model key, as `lusor run` does.
 - A local id starts with `local-`. The interact is kept in `<artifacts>/interact/<id>.json`, and its persisted snapshot state stays under `<artifacts>/sessions/<id>/interact-snapshot.json`, so each later turn takes the same `--artifacts` as the first.
 - A turn by `--id` runs only on the phone of the first turn: the same adb serial, or the same iPhone runner, known by the id it reports. Every request of an iPhone turn names that id, and a runner runs it only when the id is its own. A runner that reports no id, has restarted, or does not check the id cannot continue the interact; start a new one.
 - Snapshot `ref`s verify live screen continuity before acting across turns. If the phone screen changed between turns or `seq` is outdated, that action does not tap or type, though earlier actions in a direct list may already have run. The turn returns an `error` starting with `stale_ref:`, and `output` carries the failed result JSON (`code: "stale_ref"`, `expectedSeq`, `currentSeq`, and the fresh `screen` with updated refs) so you can retry without calling `state` again.
-- A `--direct` turn with no address and no `--id` acts on the screen the phone shows now. A `--code` or `--prompt` turn needs one of them.
+- A `--direct` turn with no address and no `--id` acts on the screen the phone shows now. A `--code`, `--code-file` or `--prompt` turn needs one of them.
 - `--formats markdown,screenshot` reads the screen the turn ends on and returns it as `data`. A local turn that asks for a screenshot reads `hybrid` unless `--read` names a mode. A local screenshot is saved as a file, and the output gives its path.
 - `--fresh-launch` stops the app before its address opens. `--record` records the first turn only.
 - With `--cloud`, the same turns run on a phone in your workspace and use credits.
@@ -222,7 +225,7 @@ npx lusor-ai init --all --auth api-key --dry-run
 | `lusor run "<task>"` | Runs the agent on the task (`--watch`) | Runs the agent on the task (`--watch`) |
 | `lusor scrape <address>` | Reads one page as markdown or a screenshot (`--formats`, `--read`, `--max-screens`, `--watch`) | Reads one page as markdown or a screenshot (`--formats`, `--read`, `--max-screens`, `--watch`) |
 | `lusor crawl <address>` | Reads the start page and the pages its rows open (`--limit`, `--max-depth`, `--watch`) | Reads the start page and the pages its rows and tabs open (`--limit`, `--max-depth`, `--watch`) |
-| `lusor interact [<address>]` | Works on a screen turn by turn with `--direct`, `--code` or `--prompt` (`--id`, `--formats`, `--stop`, `--watch`) | Works on a screen turn by turn with `--direct`, `--code` or `--prompt` (`--id`, `--formats`, `--stop`, `--watch`) |
+| `lusor interact [<address>]` | Works on a screen turn by turn with `--direct`, `--code`, `--code-file` or `--prompt` (`--id`, `--formats`, `--stop`, `--watch`) | Works on a screen turn by turn with `--direct`, `--code`, `--code-file` or `--prompt` (`--id`, `--formats`, `--stop`, `--watch`) |
 | `lusor map <address>` | Not available | Lists the app's known screens (`--search`, `--limit`) |
 | `lusor search "<query>"` | Not available | Watches the videos a video app's search finds (`--app`, `--limit`) |
 | `lusor browser` | Forwards a local port to Chrome on an Android phone until Ctrl-C | Prints the phone's Chrome DevTools address (`--device`) |
@@ -244,4 +247,4 @@ Each command prints one JSON document on stdout, in the shapes of the [Lusor API
 
 ## License
 
-AGPL-3.0-only. See [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).

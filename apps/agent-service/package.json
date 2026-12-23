@@ -2,7 +2,7 @@
   "name": "@lusor/agent-service",
   "version": "0.1.0",
   "description": "Lusor agent runner. Scrape, crawl and interact with mobile app data on iOS and Android devices.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "lusor-local": "./src/lusor-local.ts"

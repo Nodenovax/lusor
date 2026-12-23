@@ -444,15 +444,96 @@ export function screenTypedMismatchFromView(opts: ScreenTypedVerifyOptions): Typ
 }
 
 const PLAIN_NUMERIC_INPUT = /^\d+(?:[.,]\d+)*$/u;
+const EDGE_ZERO_WIDTH_OR_SPACE = /^[\s\u200B-\u200D\u2060\uFEFF]+|[\s\u200B-\u200D\u2060\uFEFF]+$/gu;
+const LEADING_HINT_SEPARATOR = /^[\s,:;\-|/·•]+/u;
+const TRAILING_HINT_SEPARATOR = /[\s,:;\-|/·•]+$/u;
+
+export function normalizeFieldText(text: string): string {
+  return text.replace(EDGE_ZERO_WIDTH_OR_SPACE, "");
+}
+
+export type ClearedFieldStatus = "empty" | "placeholder" | "not_empty";
+
+export interface ClassifyClearedFieldOptions {
+  afterField: IndexedElement;
+  first: TypeMismatch;
+  typed: string;
+  preTypeField?: IndexedElement;
+}
+
+function isSecretField(e: IndexedElement): boolean {
+  const norm = normalizeFieldText(e.field_text ?? e.text);
+  return e.password === true
+    || /password|secure/i.test(`${e.class_name} ${e.resource_id}`)
+    || (norm.length > 0 && /^[•*●·\u2022\u25CF\s]+$/.test(norm))
+    || (e.text.length > 0 && /^[•*●·\u2022\u25CF]+$/.test(e.text));
+}
+
+function isHintOnly(display: string, hint: string | undefined): boolean {
+  const h = hint === undefined ? "" : normalizeFieldText(hint);
+  return h.length > 0 && normalizeFieldText(display) === h;
+}
 
 function withoutHint(display: string, hint: string | undefined): string | undefined {
-  const h = hint?.trim() ?? "";
-  const d = display.trim();
+  const h = hint === undefined ? "" : normalizeFieldText(hint);
   if (!h) return undefined;
-  if (d === h) return "";
-  if (d.endsWith(h)) return d.slice(0, -h.length).trim();
-  if (d.startsWith(h)) return d.slice(h.length).trim();
+  const rawDisplay = display.trim();
+  if (rawDisplay === h) return "";
+  if (rawDisplay.startsWith(h)) {
+    const rest = rawDisplay.slice(h.length);
+    if (LEADING_HINT_SEPARATOR.test(rest)) {
+      return rest.replace(LEADING_HINT_SEPARATOR, "").trim();
+    }
+  }
+  if (rawDisplay.endsWith(h)) {
+    const rest = rawDisplay.slice(0, -h.length);
+    if (TRAILING_HINT_SEPARATOR.test(rest)) {
+      return rest.replace(TRAILING_HINT_SEPARATOR, "").trim();
+    }
+  }
   return undefined;
+}
+
+function strippedTypedMatches(beforeNorm: string, typedNorm: string, afterNorm: string): boolean {
+  if (typedNorm.length === 0) return false;
+  if (beforeNorm.endsWith(typedNorm) && normalizeFieldText(beforeNorm.slice(0, -typedNorm.length)) === afterNorm) {
+    return true;
+  }
+  if (beforeNorm.startsWith(typedNorm) && normalizeFieldText(beforeNorm.slice(typedNorm.length)) === afterNorm) {
+    return true;
+  }
+  return false;
+}
+
+export function classifyClearedField(opts: ClassifyClearedFieldOptions): ClearedFieldStatus {
+  const { afterField, first, typed, preTypeField } = opts;
+  const afterRaw = afterField.field_text ?? afterField.text;
+  const afterNorm = normalizeFieldText(afterRaw);
+  if (afterNorm === "") return "empty";
+
+  const secret = isSecretField(afterField)
+    || (first.field !== undefined && isSecretField(first.field))
+    || (preTypeField !== undefined && isSecretField(preTypeField));
+  if (secret) return "not_empty";
+
+  if (isHintOnly(afterRaw, afterField.hint)) return "placeholder";
+
+  const beforeNorm = normalizeFieldText(first.field?.field_text ?? first.actual);
+  if (afterNorm === beforeNorm) return "not_empty";
+
+  const preNorm = preTypeField ? normalizeFieldText(preTypeField.field_text ?? preTypeField.text) : "";
+  if (preNorm.length === 0 || afterNorm !== preNorm) return "not_empty";
+
+  const typedNorm = normalizeFieldText(typed);
+  if (
+    strippedTypedMatches(beforeNorm, typedNorm, afterNorm)
+    || beforeNorm.startsWith(afterNorm)
+    || beforeNorm.endsWith(afterNorm)
+  ) {
+    return "placeholder";
+  }
+
+  return "not_empty";
 }
 
 function stripNumericAffix(display: string): string {
@@ -632,11 +713,6 @@ export function createTyping(mobile: MobileSession) {
     return typedDisplayMatches(now.text, typed, appended, now.hint);
   }
 
-  function fieldReadsEmpty(field: IndexedElement): boolean {
-    const own = (field.field_text ?? field.text).trim();
-    return own === "" || withoutHint(own, field.hint) === "";
-  }
-
   /**
    * The field input moved to when the typed target is gone from the
    * capture (Chrome's New Tab "Search Google or type URL" box opens the real
@@ -649,7 +725,7 @@ export function createTyping(mobile: MobileSession) {
     if (!before) return inputField(els);
     const focused = els.filter((e) => e.focused === true && EDITABLE.test(e.class_name));
     const field = focused.length === 1 ? focused[0]! : undefined;
-    if (!field || secretField(field)) return undefined;
+    if (!field || isSecretField(field)) return undefined;
     return before.some((b) => b.focused === true && sameField(b, field)) ? undefined : field;
   }
 
@@ -669,7 +745,7 @@ export function createTyping(mobile: MobileSession) {
 
   function typedFieldNow(els: readonly IndexedElement[], target: IndexedElement): IndexedElement | undefined {
     const matched = matchTypedField(els, target);
-    if (matched && secretField(matched) !== secretField(target)) return undefined;
+    if (matched && isSecretField(matched) !== isSecretField(target)) return undefined;
     if (matched || !EDITABLE.test(target.class_name) || target.resource_id || target.content_desc) return matched;
     const same = els.find((e) => sameField(e, target));
     if (same) return same;
@@ -678,7 +754,7 @@ export function createTyping(mobile: MobileSession) {
   }
 
   function shiftedSameField(e: IndexedElement, target: IndexedElement): boolean {
-    return e.class_name === target.class_name && !e.resource_id && !e.content_desc && !secretField(e) &&
+    return e.class_name === target.class_name && !e.resource_id && !e.content_desc && !isSecretField(e) &&
       (!target.hint || !e.hint || e.hint === target.hint) && sameBoxShape(e.bounds, target.bounds) &&
       centreInside(e.bounds, target.bounds) && centreInside(target.bounds, e.bounds);
   }
@@ -689,13 +765,9 @@ export function createTyping(mobile: MobileSession) {
       Math.abs(aw - bw) <= Math.max(aw, bw) * 0.5 && Math.abs(ah - bh) <= Math.max(ah, bh) * 0.5;
   }
 
-  function secretField(e: IndexedElement): boolean {
-    return e.password === true || /password|secure/i.test(`${e.class_name} ${e.resource_id}`) || /^[•*●·\u2022\u25CF]+$/.test(e.text);
-  }
-
   function sameField(a: IndexedElement, b: IndexedElement): boolean {
     if (a.class_name !== b.class_name) return false;
-    if (secretField(a) !== secretField(b)) return false;
+    if (isSecretField(a) !== isSecretField(b)) return false;
     if (a.resource_id || b.resource_id) return a.resource_id === b.resource_id;
     if (a.content_desc || b.content_desc) return a.content_desc === b.content_desc;
     return a.bounds.left === b.bounds.left && a.bounds.top === b.bounds.top &&
@@ -757,10 +829,11 @@ export function createTyping(mobile: MobileSession) {
   async function retypeAndReadBack(
     first: TypeMismatch, text: string, signal: AbortSignal | undefined, options: { skipPostDelay?: boolean } = {},
     read?: { field?: IndexedElement; cap?: CaptureShown; seq?: number },
+    preTypeField?: IndexedElement,
   ): Promise<TypeMismatch | null> {
     if (first.gone) return first;
     const target = first.field ? textTargetParams(first.field) : {};
-    const cleared = await clearForRetype(first, target, signal, options);
+    const cleared = await clearForRetype(first, text, target, signal, options, preTypeField);
     if (typeof cleared !== "string") {
       logTypeRetry("android", first, cleared.mismatch, cleared.error, { clear: cleared.clear });
       return { ...cleared.mismatch, moved: first.moved, untargeted: first.untargeted };
@@ -780,8 +853,13 @@ export function createTyping(mobile: MobileSession) {
   }
 
   async function clearForRetype(
-    first: TypeMismatch, target: Record<string, unknown>, signal: AbortSignal | undefined, options: { skipPostDelay?: boolean },
-  ): Promise<"empty" | "unread" | { mismatch: TypeMismatch; error: string; clear: string }> {
+    first: TypeMismatch,
+    typed: string,
+    target: Record<string, unknown>,
+    signal: AbortSignal | undefined,
+    options: { skipPostDelay?: boolean },
+    preTypeField?: IndexedElement,
+  ): Promise<"empty" | "placeholder" | "unread" | { mismatch: TypeMismatch; error: string; clear: string }> {
     const c = await dispatchTypedVerb("clear", target, signal, { ...options, skipPostDelay: true });
     if (!c.ok) return { mismatch: first, error: c.error_message, clear: "failed" };
     let field: IndexedElement | undefined;
@@ -793,8 +871,18 @@ export function createTyping(mobile: MobileSession) {
       return "unread";
     }
     if (!field) return "unread";
-    if (fieldReadsEmpty(field)) return "empty";
-    return { mismatch: { ...first, actual: field.text, field, uncleared: true }, error: "the field still reads text after clear", clear: "not_empty" };
+    const status = classifyClearedField({ afterField: field, first, typed, preTypeField });
+    switch (status) {
+      case "empty":
+      case "placeholder":
+        return status;
+      case "not_empty":
+        return { mismatch: { ...first, actual: field.text, field, uncleared: true }, error: "the field still reads text after clear", clear: "not_empty" };
+      default: {
+        const _exhaustive: never = status;
+        return _exhaustive;
+      }
+    }
   }
 
   function inputFocusNodes(bundle: { nodes: readonly StructuredNode[]; has_raw_tree: boolean }): FocusNode[] | undefined {

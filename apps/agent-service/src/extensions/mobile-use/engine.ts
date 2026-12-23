@@ -74,6 +74,7 @@ export function registerEngine(mobile: MobileSession) {
   const interactEngine: InteractEngine<DeviceElement> = createInteractEngine<DeviceElement>({
     platform: config.platform,
     readMode: () => readPolicy.base,
+    screenshotReadMode: () => (readPolicy.isPictureMissed() ? "hybrid" : readPolicy.base),
     profile: (signal) => deviceProfile(signal),
     canStopApp: config.platform === "ios" || config.device_shell,
     a11yEngine,
@@ -108,70 +109,85 @@ export function registerEngine(mobile: MobileSession) {
     dispatch: (request, signal) => requireTransport().dispatch(request, signal),
     readScreen: (options, signal) => requireTransport().readScreen(options, signal),
     takeScreenshot: async (signal) => {
-      if (readPolicy.base === "tree") throw new Error(TREE_READS_NO_PICTURE);
-      if (screenshotsBlocked()) throw new Error(screenshotExposureError);
-      const sig = signal ?? AbortSignal.timeout(STREAM_CAPTURE_TIMEOUT_MS);
-      const isAndroid = config.platform === "android" && !config.deviceless;
-      const frame = await captureForScreen(
-        sig,
-        isAndroid ? { settle: true, probe: true, nonTerminal: true } : { settle: true },
-      );
-      if (screenshotsBlocked()) throw new Error(screenshotExposureError);
-      if (frame) {
-        const size = pngSize(Buffer.from(frame.data.slice(0, 32), "base64")) ?? frame.displaySize ?? null;
+      const transientMiss = readPolicy.isPictureMissed();
+      const seqAtStart = mobile.deviceMutationSeq;
+      if (transientMiss) {
+        readPolicy.clearPictureMissed();
+        mobile.pictureMissed = false;
+      }
+      let gotStreamFrame = false;
+      try {
+        if (readPolicy.base === "tree") throw new Error(TREE_READS_NO_PICTURE);
+        if (screenshotsBlocked()) throw new Error(screenshotExposureError);
+        const sig = signal ?? AbortSignal.timeout(STREAM_CAPTURE_TIMEOUT_MS);
+        const isAndroid = config.platform === "android" && !config.deviceless;
+        const frame = await captureForScreen(
+          sig,
+          isAndroid ? { settle: true, probe: true, nonTerminal: true } : { settle: true },
+        );
+        gotStreamFrame = Boolean(frame);
+        if (screenshotsBlocked()) throw new Error(screenshotExposureError);
+        if (frame) {
+          const size = (isAndroid ? frame.displaySize : undefined) ?? pngSize(Buffer.from(frame.data.slice(0, 32), "base64")) ?? frame.displaySize ?? null;
+          return {
+            data: frame.data,
+            mimeType: frame.mimeType,
+            ...(size ? { width: size.width, height: size.height } : {}),
+          };
+        }
+        const missError = () => new Error(mobile.streamStop?.message ?? "the screen's picture could not be taken: the phone did not supply a fresh frame");
+        if (!isAndroid || sig.aborted) throw missError();
+        const startedAt = Date.now();
+        const fallbackBudget = AbortSignal.timeout(STREAM_CAPTURE_TIMEOUT_MS);
+        const fallbackSignal = signal ? AbortSignal.any([signal, fallbackBudget]) : fallbackBudget;
+        const shot = await driver.guardedScreenRead({
+          kind: "take_screenshot",
+          request: { sessionId: config.session_id },
+          signal: fallbackSignal,
+        }).catch((error: unknown) => {
+          if (signal?.aborted || (error instanceof Error && error.name === "ReadRefused")) throw error;
+          return null;
+        });
+        if (screenshotsBlocked()) throw new Error(screenshotExposureError);
+        if (!shot?.answered || !shot.reply || shot.reply.ok === false) throw missError();
+        const inline = inlineScreenshotImage(shot.reply);
+        if (inline) {
+          const size = pngSize(Buffer.from(inline.data.slice(0, 32), "base64")) ?? screenshotReplySize(shot.reply);
+          console.info(`[direct-screenshot] fallback=take_screenshot source=inline session_id=${config.session_id} wall_ms=${Date.now() - startedAt}`);
+          return {
+            data: inline.data,
+            mimeType: inline.mimeType,
+            ...(size ? { width: size.width, height: size.height } : {}),
+          };
+        }
+        if (fallbackSignal.aborted) throw missError();
+        const latest = await driver.guardedScreenRead({
+          kind: "latest_screenshot",
+          signal: fallbackSignal,
+        }).catch((error: unknown) => {
+          if (signal?.aborted || (error instanceof Error && error.name === "ReadRefused")) throw error;
+          return null;
+        });
+        if (screenshotsBlocked()) throw new Error(screenshotExposureError);
+        if (
+          !latest?.answered
+          || latest.reply.data.length === 0
+          || latest.reply.takenAtMs === undefined
+          || latest.reply.takenAtMs < startedAt
+        ) throw missError();
+        const size = latest.reply.displaySize ?? pngSize(Buffer.from(latest.reply.data.subarray(0, 24))) ?? null;
+        console.info(`[direct-screenshot] fallback=take_screenshot source=latest_screenshot session_id=${config.session_id} wall_ms=${Date.now() - startedAt}`);
         return {
-          data: frame.data,
-          mimeType: frame.mimeType,
+          data: Buffer.from(latest.reply.data).toString("base64"),
+          mimeType: latest.reply.mimeType || "image/png",
           ...(size ? { width: size.width, height: size.height } : {}),
         };
+      } finally {
+        if (transientMiss && !gotStreamFrame && !mobile.picturesGone && mobile.deviceMutationSeq === seqAtStart) {
+          readPolicy.pictureMissed();
+          mobile.pictureMissed = true;
+        }
       }
-      const missError = () => new Error(mobile.streamStop?.message ?? "the screen's picture could not be taken: the phone did not supply a fresh frame");
-      if (!isAndroid || sig.aborted) throw missError();
-      const startedAt = Date.now();
-      const fallbackBudget = AbortSignal.timeout(STREAM_CAPTURE_TIMEOUT_MS);
-      const fallbackSignal = signal ? AbortSignal.any([signal, fallbackBudget]) : fallbackBudget;
-      const shot = await driver.guardedScreenRead({
-        kind: "take_screenshot",
-        request: { sessionId: config.session_id },
-        signal: fallbackSignal,
-      }).catch((error: unknown) => {
-        if (signal?.aborted || (error instanceof Error && error.name === "ReadRefused")) throw error;
-        return null;
-      });
-      if (screenshotsBlocked()) throw new Error(screenshotExposureError);
-      if (!shot?.answered || !shot.reply || shot.reply.ok === false) throw missError();
-      const inline = inlineScreenshotImage(shot.reply);
-      if (inline) {
-        const size = pngSize(Buffer.from(inline.data.slice(0, 32), "base64")) ?? screenshotReplySize(shot.reply);
-        console.info(`[direct-screenshot] fallback=take_screenshot source=inline session_id=${config.session_id} wall_ms=${Date.now() - startedAt}`);
-        return {
-          data: inline.data,
-          mimeType: inline.mimeType,
-          ...(size ? { width: size.width, height: size.height } : {}),
-        };
-      }
-      if (fallbackSignal.aborted) throw missError();
-      const latest = await driver.guardedScreenRead({
-        kind: "latest_screenshot",
-        signal: fallbackSignal,
-      }).catch((error: unknown) => {
-        if (signal?.aborted || (error instanceof Error && error.name === "ReadRefused")) throw error;
-        return null;
-      });
-      if (screenshotsBlocked()) throw new Error(screenshotExposureError);
-      if (
-        !latest?.answered
-        || latest.reply.data.length === 0
-        || latest.reply.takenAtMs === undefined
-        || latest.reply.takenAtMs < startedAt
-      ) throw missError();
-      const size = pngSize(Buffer.from(latest.reply.data.subarray(0, 24))) ?? latest.reply.displaySize ?? null;
-      console.info(`[direct-screenshot] fallback=take_screenshot source=latest_screenshot session_id=${config.session_id} wall_ms=${Date.now() - startedAt}`);
-      return {
-        data: Buffer.from(latest.reply.data).toString("base64"),
-        mimeType: latest.reply.mimeType || "image/png",
-        ...(size ? { width: size.width, height: size.height } : {}),
-      };
     },
   }, { interruptionMode: "off" });
   const crawlEngine: Pick<InteractEngine, "profile" | "tap" | "swipe" | "back" | "read"> = interactEngine;

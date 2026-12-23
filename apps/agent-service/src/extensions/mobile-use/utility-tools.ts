@@ -654,10 +654,10 @@ export function registerUtilityTools(mobile: MobileSession) {
       description:
         "List the apps installed on this iPhone (bundle id and name). Use it to find an app that is not on the screen, then open it with " +
         "device_openApp({app: bundle id}). Read-only: nothing on the phone changes.",
-      parameters: Type.Object({ progress: ProgressField }),
+      parameters: Type.Object({ progress: Type.Optional(ProgressField) }),
       async execute(_toolCallId, params, signal) {
-        const { progress } = params as { progress: ProgressFieldInput };
-        await processProgressField(progress);
+        const { progress } = params as { progress?: Partial<ProgressFieldInput> };
+        await processProgressField(progress, { optionalNext: true });
         const read = async (): Promise<IphoneAppsResult> => {
           const bounded = AbortSignal.timeout(DEVICE_REPLY_CEILING_MS);
           try {
@@ -699,10 +699,10 @@ export function registerUtilityTools(mobile: MobileSession) {
         "List the apps installed on this Android phone that can be opened (package id and launcher activity), read from the phone's " +
         `package manager. Use it to find an app that is not on the screen, then open it with device_openApp({app: id}); do not search the launcher's ` +
         "app drawer for it. Read-only: nothing on the phone changes. App names are not included; tell an app by its package id.",
-      parameters: Type.Object({ progress: ProgressField }),
+      parameters: Type.Object({ progress: Type.Optional(ProgressField) }),
       async execute(_toolCallId, params, signal) {
-        const { progress } = params as { progress: ProgressFieldInput };
-        await processProgressField(progress);
+        const { progress } = params as { progress?: Partial<ProgressFieldInput> };
+        await processProgressField(progress, { optionalNext: true });
         const read = () => readLaunchableApps({ driver: { channelShell: channelShellThroughGuard }, userId: config.target_user_id, signal });
         let result = await read();
         if (!result.ok) {

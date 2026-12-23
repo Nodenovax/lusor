@@ -347,7 +347,7 @@ export function registerAndroid(mobile: MobileSession): void {
           if (targetElement && !timedOutButLanded) {
             const read: { field?: IndexedElement; cap?: CaptureShown; seq?: number } = {};
             let mismatch = await typedFieldMismatch(targetElement, text, signal, !clearFirst, typeBefore, read);
-            if (mismatch !== null && clearFirst) mismatch = await retypeAndReadBack(mismatch, text, signal, {}, read);
+            if (mismatch !== null && clearFirst) mismatch = await retypeAndReadBack(mismatch, text, signal, {}, read, targetElement);
             if (mismatch === null && typedValueConfirmed(read.field, text, !clearFirst)) {
               noteTransferTyped(targetElement, text, !clearFirst, read.field);
             }

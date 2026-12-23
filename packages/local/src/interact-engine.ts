@@ -433,6 +433,7 @@ export interface InteractRouteFacts extends Partial<Omit<DeviceFacts, "platform"
 export interface InteractTransport<E extends InteractElement = InteractElement> {
   readonly platform: "ios" | "android";
   readMode?: ProfileReadMode | (() => ProfileReadMode);
+  screenshotReadMode?: ProfileReadMode | (() => ProfileReadMode);
   profile?: DeviceProfile | ((signal?: AbortSignal) => DeviceProfile | Promise<DeviceProfile>);
   deviceDetails?(signal?: AbortSignal): Promise<DeviceDetails | null>;
   routeFacts?(): InteractRouteFacts;
@@ -1229,6 +1230,11 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
     return typeof m === "function" ? m() : (m ?? "hybrid");
   }
 
+  private screenshotReadMode(): ProfileReadMode {
+    const m = this.transport.screenshotReadMode;
+    return typeof m === "function" ? m() : (m ?? this.readMode());
+  }
+
   /** Record a screen read produced outside `read()` into the single cache at the current `mutationSeq`. */
   adoptRead(
     input: InteractScreenInput<E>,
@@ -1897,7 +1903,7 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
   async screenshot(options: InteractScreenshotOptions = {}, signal?: AbortSignal): Promise<InteractScreenshotResult> {
     const sig = mergeSignals(options.signal, signal);
     throwIfAborted(sig, "screenshot");
-    if (this.readMode() === "tree") throw new Error(`screenshot: ${TREE_READS_NO_PICTURE}`);
+    if (this.screenshotReadMode() === "tree") throw new Error(`screenshot: ${TREE_READS_NO_PICTURE}`);
     if (!this.mayContinue()) throw new Error(`screenshot: ${SECURE_ENTRY_MESSAGE}`);
     if (this.transport.takeScreenshot) {
       return raceAbort(this.transport.takeScreenshot(sig), sig, "screenshot");

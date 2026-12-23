@@ -54,7 +54,7 @@ export function createProgress(mobile: MobileSession) {
     }
   }
 
-  function appendLedgerLine(cursor: ProgressCursorState, cells: ProgressCellInput[]): void {
+  function appendLedgerLine(cursor: ProgressCursorState | null, cells: ProgressCellInput[]): void {
     const p = ledgerState.path;
     if (!p) return;
     const safe = egressDeep<{ ts: string; iteration: number; cursor: unknown; cells: unknown } | null>(
@@ -324,28 +324,34 @@ export function createProgress(mobile: MobileSession) {
     "Write `next` as your exact next step, so a fresh agent could resume from that line alone. " +
     "aim/processed/last may be null when unknown; `list` carries {row, column, value} cells of the final table (usually empty).";
 
-  async function processProgressField(progress: ProgressFieldInput): Promise<void> {
+  async function processProgressField(
+    progress: Partial<ProgressFieldInput> | undefined,
+    options?: { optionalNext?: boolean },
+  ): Promise<void> {
     const nextRaw = progress?.cursor?.next;
     const next = typeof nextRaw === "string" ? nextRaw.trim() : "";
     if (next === "" && scriptKeyOf(toolCallContext.getStore() ?? "") !== "") return;
-    if (next === "") {
+    if (next === "" && !options?.optionalNext) {
       throw new Error(PROGRESS_NEXT_TEACHING);
     }
-    const cursor: ProgressCursorState = {
-      aim: typeof progress.cursor.aim === "number" ? progress.cursor.aim : null,
-      processed: typeof progress.cursor.processed === "number" ? progress.cursor.processed : null,
-      last: typeof progress.cursor.last === "string" ? progress.cursor.last : null,
-      next,
-    };
-    const cells: ProgressCellInput[] = Array.isArray(progress.list)
+    const cells: ProgressCellInput[] = Array.isArray(progress?.list)
       ? progress.list.filter(
           (c): c is ProgressCellInput =>
             Boolean(c) && typeof c.row === "string" && c.row.length > 0 &&
             typeof c.column === "string" && c.column.length > 0,
         )
       : [];
+    if (next === "" && cells.length === 0) return;
+    const cursor: ProgressCursorState | null = next !== ""
+      ? {
+          aim: typeof progress?.cursor?.aim === "number" ? progress.cursor.aim : null,
+          processed: typeof progress?.cursor?.processed === "number" ? progress.cursor.processed : null,
+          last: typeof progress?.cursor?.last === "string" ? progress.cursor.last : null,
+          next,
+        }
+      : null;
 
-    ledgerState.cursor = cursor;
+    if (cursor !== null) ledgerState.cursor = cursor;
     ledgerState.cells.push(...cells);
     appendLedgerLine(cursor, cells);
 
@@ -373,6 +379,8 @@ export function createProgress(mobile: MobileSession) {
         details: { key, value, action: existed ? "updated" : "created" },
       });
     }
+
+    if (next === "") return;
 
     memoryState.store.set("pending_action", next);
     memoryState.localWrites.add("pending_action");

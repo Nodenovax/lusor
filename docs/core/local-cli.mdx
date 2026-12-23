@@ -12,7 +12,7 @@ The open-source repository on [GitHub (`lusor-ai/lusor`)](https://github.com/lus
 - **Runtime.** Node.js 22.19 or later, or [Bun](https://bun.sh). With Bun, run `bunx --bun lusor-ai` so Bun executes the CLI directly even when an older Node is on your `PATH`. To install the `lusor` and `lusor-ai` commands globally, run `npm install -g lusor-ai`.
 - **Android phone or emulator.** `adb` on your `PATH` with an Android phone connected over Wi-Fi (`adb connect` or Wireless Debugging), USB `adb`, or an Android Emulator.
 - **iPhone or iOS Simulator.** A Mac with Xcode running the Lusor WebDriverAgent runner (`apps/ios-wda` in `lusor-ai/lusor`) over an isolated tunnel (`--wda-url`, such as an encrypted CoreDevice tunnel or SSH loopback forward), USB `iproxy`, or an iOS Simulator. Shared Wi-Fi LAN binds are refused.
-- **Model API key for agent turns.** Needed only for `run` and `interact --prompt`. The default model is `deepseek/deepseek-flash` (`DEEPSEEK_API_KEY`). Pass `--model` for another provider, such as `--model anthropic/claude-sonnet-4-6` with `ANTHROPIC_API_KEY`. Commands like `devices`, `scrape` (in `tree` mode), `crawl` (in `tree` mode), `interact --direct`, `interact --code`, and `browser` need no model key.
+- **Model API key for agent turns.** Needed only for `run` and `interact --prompt`. The default model is `deepseek/deepseek-flash` (`DEEPSEEK_API_KEY`). Pass `--model` for another provider, such as `--model anthropic/claude-sonnet-4-6` with `ANTHROPIC_API_KEY`. Commands like `devices`, `scrape` (in `tree` mode), `crawl` (in `tree` mode), `interact --direct`, `interact --code`, `interact --code-file <path>` (or `-` for stdin), and `browser` need no model key.
 - **Optional `ffmpeg`.** Required on your `PATH` for iPhone `--record` video files and for `--formats video`.
 
 ## Quick start on your own phone
@@ -60,6 +60,13 @@ npx lusor-ai interact --id "$ID" --stop
 npx lusor-ai crawl app://settings --limit 3 --max-depth 1
 ```
 
+For multi-line `code` scripts, pass `--code-file <path>` (or `--code-file -` for stdin) instead of inline `--code`. This avoids shell quoting issues and Windows `.cmd` shim newline truncation, and works in both local and `--cloud` modes:
+
+```bash
+npx lusor-ai interact --id "$ID" --code-file ./steps.js
+printf 'const snap = await page.snapshot();\nreturn snap.elements.map((e) => e.text);\n' | npx lusor-ai interact --id "$ID" --code-file -
+```
+
 To run an AI agent task locally and save `recording.mp4` and `steps.json`, load `DEEPSEEK_API_KEY` (or your chosen provider's key for `--model`) from a secret manager or an untracked `.env` file rather than pasting keys into shell history:
 
 ```bash
@@ -100,7 +107,7 @@ Every command prints one JSON document to stdout and writes progress logs to std
 | `run "<task>"` | Runs the agent (`--device`, `--wda-url`, `--read`, `--record`, `--watch`, `--model`, `--artifacts`) | Runs the agent on a workspace phone (`--device`, `--watch`) |
 | `scrape <app://address>` | Reads one page as Markdown, screenshot, or single-phone `--formats video` (`--max-screens`, `--max-seconds`, `--prompt`, `--read`, `--record`, `--watch`, `--model`, `--artifacts`) | Reads one page as Markdown or screenshot (`--formats`, `--read`, `--max-screens`, `--watch`; refuses `--formats video` and `--record`) |
 | `crawl <app://address>` | Reads the start page and its list rows (`--limit`, `--max-depth`) or watches up to `--limit` feed videos with `--formats video` (`--max-seconds`, `--prompt`, `--record`, `--watch`, `--artifacts`) | Crawls rows and tabs on a workspace phone (`--formats`, `--read`, `--limit`, `--max-depth`, `--watch`; refuses `--formats video` and `--record`) |
-| `interact [<app://address>]` | Turn-by-turn `--direct`, `--code`, or `--prompt` (`--id`, `--formats`, `--read`, `--max-seconds`, `--video-prompt`, `--fresh-launch`, `--stop`, `--record` on first turn, `--watch`, `--model`, `--artifacts`) | Same turns on a workspace phone (`--id`, `--formats`, `--read`, `--fresh-launch`, `--stop`, `--watch`) |
+| `interact [<app://address>]` | Turn-by-turn `--direct`, `--code`, `--code-file`, or `--prompt` (`--id`, `--formats`, `--read`, `--max-seconds`, `--video-prompt`, `--fresh-launch`, `--stop`, `--record` on first turn, `--watch`, `--model`, `--artifacts`) | Same turns on a workspace phone (`--id`, `--formats`, `--read`, `--fresh-launch`, `--stop`, `--watch`) |
 | `map <app://address>` | Not available locally (refused with `unsupported_option`) | Lists known `app://` screens without opening the app (`--search`, `--limit`, `--device`) |
 | `search "<query>"` | Not available locally (refused with `unsupported_option`) | Searches TikTok, Instagram, or YouTube videos on enabled workspaces (`--app`, `--limit`, `--device`) |
 | `browser` | Forwards a local port to Chrome on an Android phone until Ctrl-C (`--device`) | Prints the phone's cloud Chrome DevTools URL and required header (`--device`) |

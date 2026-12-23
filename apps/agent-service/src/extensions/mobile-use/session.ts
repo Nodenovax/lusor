@@ -84,7 +84,7 @@ import {
 } from "./registry.js";
 import {
   DEVICE_SNAPSHOT_TOOL, CODEMODE_SCRIPT_TOOLS, DEVICE_MUTATING_TOOLS, DEVICE_TOOL_SET, namingReadTool,
-  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS,
+  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS, setWatchVideoAvailable,
 } from "./prompt.js";
 import { normalizeMobileUseArgs, normalizeCapture, ProgressField, type ProgressFieldInput } from "./arguments.js";
 import type {
@@ -126,6 +126,17 @@ import { registerPersistence } from "./persistence.js";
 interface ScrollSize { width: number; height: number }
 
 export type PhoneOffline = { code: "phone_offline"; message: string };
+
+export const PICTURE_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "device_screenshot",
+  "screenshot",
+  "check_image",
+  "watch_video",
+]);
+
+export const TREE_DOWNGRADE_NOTICE =
+  "Live screen pictures became unavailable on this phone, so this session switched to tree-only reads. " +
+  "device_screenshot and other picture-only tools are unavailable; use device_snapshot and tree selectors (ref, text, desc, or res) instead.";
 
 export interface ChainRead {
   tree: string;
@@ -454,11 +465,19 @@ async function createSession(
     : driver.guardedScreenRead({ kind: "capture", request: { captureType: "sidecar_get_ui_state", sessionId: config.session_id }, signal })
       .then((r) => r.answered && !r.reply.error && Boolean(r.reply.nodes?.length || r.reply.elements), () => false);
   let picturesGone = false;
+  let pendingTreeDowngradeNotice: string | null = null;
   function streamPicturesGone(reason: string): void {
     if (mechanicalRun || !readPolicy.pictureGone()) return;
     picturesGone = true;
     pictureMissed = false;
+    pendingTreeDowngradeNotice = TREE_DOWNGRADE_NOTICE;
+    setWatchVideoAvailable(config, false);
     noteStreamFrame();
+    const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
+    if (active.length > 0 && typeof pi.setActiveTools === "function") {
+      const next = active.filter((name) => !PICTURE_ONLY_TOOLS.has(name));
+      if (next.length !== active.length) pi.setActiveTools(next);
+    }
     console.info(`[stream-frame] ${JSON.stringify({ session_id: config.session_id, switched: "tree", reason })}`);
   }
   const servedFromTreeFor = new Set<string>();
@@ -1713,6 +1732,13 @@ async function createSession(
     takeEarlyScreenIo,
   } = startup;
 
+  pi.on("before_agent_start", () => {
+    if (pendingTreeDowngradeNotice === null) return undefined;
+    const notice = pendingTreeDowngradeNotice;
+    pendingTreeDowngradeNotice = null;
+    return { message: { customType: "lusor-tree-downgrade", content: notice, display: false } };
+  });
+
   // The screenshot endpoint acknowledges only after the device finishes transferring the PNG. Drain in-flight transfers before writing plaintext to the device.
   const pendingReplayCaptures = new Set<Promise<boolean>>();
   async function drainPendingReplayCapturesBeforeExposure(): Promise<void> {
@@ -2221,6 +2247,13 @@ async function createSession(
   registerImageCheck(mobile);
 
   registerVideoWatch(mobile);
+
+  pi.on("tool_result", (event) => {
+    if (event.parentToolCallId || event.toolName === "done" || pendingTreeDowngradeNotice === null) return undefined;
+    const notice = pendingTreeDowngradeNotice;
+    pendingTreeDowngradeNotice = null;
+    return { content: [...(event.content ?? []), { type: "text" as const, text: notice }] };
+  });
 
   const {
     installPersistenceFilter, persistenceFilterRefusal,

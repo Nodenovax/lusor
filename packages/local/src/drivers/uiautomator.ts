@@ -5,8 +5,9 @@ export interface ScreenSize {
   height: number;
 }
 
-const TAG = /<(\/?)(hierarchy|node)((?:\s+[\w:.-]+\s*=\s*"[^"]*")*)\s*(\/?)>/g;
-const ATTR = /([\w:.-]+)\s*=\s*"([^"]*)"/g;
+// Android writes an attribute in single quotes when its value contains a double quote.
+const TAG = /<(\/?)(hierarchy|node)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+const ATTR = /([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const BOUNDS = /^\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]$/;
 const ENTITY = /&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos));/g;
 const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
@@ -21,7 +22,7 @@ function decode(value: string): string {
 
 function attributes(raw: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [, key, value] of raw.matchAll(ATTR)) out.set(key, decode(value));
+  for (const [, key, double, single] of raw.matchAll(ATTR)) out.set(key, decode(double ?? single));
   return out;
 }
 
@@ -74,6 +75,7 @@ export function uiautomatorPackage(xml: string, screen: ScreenSize): string {
 
 export function parseUiautomatorXml(xml: string, screen: ScreenSize): StructuredNode[] {
   const nodes: StructuredNode[] = [];
+  const kept: boolean[] = [];
   let depth = -1;
   for (const m of xml.matchAll(TAG)) {
     const [, closing, tag, raw, selfClosing] = m;
@@ -86,6 +88,8 @@ export function parseUiautomatorXml(xml: string, screen: ScreenSize): Structured
     const a = attributes(raw ?? "");
     const bounds = parseBounds(a.get("bounds"));
     const visible = bounds ? visibilityPct(bounds, screen) : 0;
+    const drawingOrder = Number(a.get("drawing-order"));
+    if (depth >= 0) kept[depth] = bounds !== null && visible > 0;
     if (bounds && visible > 0) {
       const flag = (name: string) => a.get(name) === "true";
       const password = flag("password");
@@ -110,6 +114,8 @@ export function parseUiautomatorXml(xml: string, screen: ScreenSize): Structured
           selected: flag("selected"),
           ...(password ? { password: true } : {}),
         },
+        // Paint order only compares siblings, so a node whose parent was dropped has none to report.
+        ...(depth > 0 && kept[depth - 1] && Number.isInteger(drawingOrder) && drawingOrder > 0 ? { drawing_order: drawingOrder } : {}),
       });
     }
     if (selfClosing) depth -= 1;

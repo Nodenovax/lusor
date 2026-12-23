@@ -4,6 +4,12 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.6 (2026-12-23)
+
+- **MIT License for root, CLI, local driver, and agent runner (`LICENSE`, `NOTICE`, `packages/cli`, `packages/local`, `apps/agent-service`).** Switched the repository root, `lusor-ai` CLI, `@lusor/local`, and `apps/agent-service` to the MIT License while keeping `BSD-3-Clause` on `apps/ios-wda`.
+- **CLI `--code-file` and Android XML parser fixes (`packages/cli`, `packages/local`, `lusor-ai@0.2.6`).** Added `--code-file` (and `-` for stdin) for multi-line `lusor interact` scripts, clarified direct-action vs snapshot field names, preserved Android `uiautomator` nodes with single-quoted attributes, and parsed Android 16+ `drawing-order` for layered visibility checks.
+- **Mobile README preview and integrations (`README.md`, `integrations/n8n/`, `skills-unverified/`).** Replaced the bare hero video URL in `README.md` with a clickable animated GIF preview for mobile web, added `n8n-nodes-lusor@0.2.0` webhook triggers, and merged new community app skills.
+
 ## 0.7.5 (2026-12-22)
 
 - **First-run CLI GitHub star nudge (`packages/cli`, `lusor-ai@0.2.5`).** Local `run`, `scrape`, `crawl`, and `interact` runs now print a once-per-user GitHub star nudge to `stderr` after the first successful run. It is suppressed on non-TTY `stderr` and when `CI`, `--json`, `LUSOR_NO_STAR_NUDGE`, or `DO_NOT_TRACK` is set, and persists state at `~/.lusor/star-nudge-shown` (or under `$LUSOR_STATE_DIR` or `$XDG_STATE_HOME`).

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Lusor Local: scrape, crawl and interact with mobile app data on your own iOS and Android devices.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {

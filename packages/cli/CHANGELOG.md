@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.6]
+
+- Switched `lusor-ai`, `@lusor/local`, and `@lusor/agent-service` from `AGPL-3.0-only` to the MIT License.
+- Added `--code-file <path>` (including `-` for stdin) to `lusor interact` so multi-line `page.*` scripts run reliably on Windows and POSIX shells without quoting issues, and documented direct-action vs snapshot field names.
+- Preserved Android `uiautomator` XML nodes whose attributes use single quotes and parsed `drawing-order` on Android 16+ for accurate overlap visibility checks.
+
 ## [0.2.5]
 
 - Added a once-per-user GitHub star nudge written to `stderr` after the first successful local `run`, `scrape`, `crawl`, or `interact` run. The nudge is suppressed when `stderr` is not a TTY or when `CI`, `--json`, `LUSOR_NO_STAR_NUDGE`, or `DO_NOT_TRACK` is set, and completion is persisted at `~/.lusor/star-nudge-shown` (or under `$LUSOR_STATE_DIR` or `$XDG_STATE_HOME`).

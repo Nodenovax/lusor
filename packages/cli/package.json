@@ -1,6 +1,6 @@
 {
   "name": "lusor-ai",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Lusor CLI. Scrape, crawl and interact with mobile app data on iOS and Android devices from the command line, locally or on Lusor Cloud.",
   "homepage": "https://docs.lusor.ai",
   "bugs": {
@@ -11,7 +11,7 @@
     "url": "git+https://github.com/lusor-ai/lusor.git",
     "directory": "packages/cli"
   },
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "keywords": [
     "lusor",

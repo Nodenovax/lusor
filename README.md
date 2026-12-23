@@ -4,7 +4,7 @@
   <a href="https://docs.lusor.ai"><img src="https://img.shields.io/badge/docs-docs.lusor.ai-111111" alt="Docs"></a>
   <a href="https://www.npmjs.com/package/@lusor/sdk"><img src="https://img.shields.io/npm/v/@lusor/sdk?color=111111&label=%40lusor%2Fsdk" alt="@lusor/sdk on npm"></a>
   <a href="https://www.npmjs.com/package/lusor-ai"><img src="https://img.shields.io/npm/v/lusor-ai?color=111111&label=lusor-ai" alt="lusor-ai on npm"></a>
-  <a href="NOTICE"><img src="https://img.shields.io/badge/license-AGPL--3.0%20%2F%20MIT-111111" alt="AGPL-3.0 and MIT licenses"></a>
+  <a href="NOTICE"><img src="https://img.shields.io/badge/license-MIT-111111" alt="MIT license"></a>
   <a href="https://github.com/lusor-ai/lusor"><img src="https://img.shields.io/github/stars/lusor-ai/lusor?style=flat&color=111111" alt="GitHub stars"></a>
 </p>
 
@@ -377,9 +377,9 @@ See [`packages/sdk/README.md`](packages/sdk/README.md) for `scrape()`, `map()`, 
 
 ## Open source and Lusor Cloud
 
-| Area | Open in this repository (MIT, AGPL-3.0, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
+| Area | Open in this repository (MIT, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
 | --- | --- | --- |
-| CLI, SDKs, and Kits | `npx lusor-ai` CLI (AGPL-3.0), `@lusor/sdk` (MIT), Python `lusor` SDK (MIT), `@lusor/pi-phone-use` (MIT), `kits/` (MIT), `skills/` (MIT), `examples/` (MIT) | The hosted Lusor API and MCP server |
+| CLI, SDKs, and Kits | `npx lusor-ai` CLI (MIT), `@lusor/sdk` (MIT), Python `lusor` SDK (MIT), `@lusor/pi-phone-use` (MIT), `kits/` (MIT), `skills/` (MIT), `examples/` (MIT) | The hosted Lusor API and MCP server |
 | Phone connections | Local Android over Wi-Fi (`adb connect` and Wireless Debugging), USB `adb`, and Android Emulators; local iPhone over isolated tunnel WDA (`--wda-url`), USB `iproxy`, and iOS Simulators; `--cloud` client | Hosted Cloud Android and Cloud iPhone fleets, plus no-Xcode pairing via TestFlight iPhone app, Lusor for Mac, and Lusor Launcher |
 | Screen reading and crawl | Local UI tree reads (`--read tree`), BYOK `--read hybrid` and `--read screen`, multi-page Android crawl (`packages/local`), and neutral public screen-check defaults | Tuned hybrid screen reading, `map` app index, and `search` across video apps |
 | Video and recordings | Local `recording.mp4` and `steps.json` (`--record`), iPhone ReplayKit H.264 and app-audio streams, and single-phone BYOK `scrape`, `crawl`, and `interact --formats video` | Hosted WebRTC Live View, hosted video replays, and real-time multi-phone video scraping at scale |
@@ -468,9 +468,9 @@ See [`apps/agent-service/README.md`](apps/agent-service/README.md) for embedding
 | --- | --- |
 | [`packages/sdk`](packages/sdk) | `@lusor/sdk`, the TypeScript client for the Lusor API typed from the OpenAPI spec. MIT. |
 | [`packages/sdk-python`](packages/sdk-python) | `lusor`, the Python client for the Lusor API in snake case. MIT. |
-| [`packages/cli`](packages/cli) | `lusor-ai`, the command-line tool for local phones and `--cloud` runs (`npx lusor-ai`, `bunx --bun lusor-ai`, or global `lusor`). AGPL-3.0-only. |
-| [`packages/local`](packages/local) | `@lusor/local`, the local Android `adb` driver, iPhone WDA driver, UI tree reader, `InteractEngine`, crawl walker, screen checks, and local recorder. AGPL-3.0-only. |
-| [`apps/agent-service`](apps/agent-service) | The Pi-based Lusor phone agent runner, phone tools, scrape and crawl runners, and `lusor-local`. AGPL-3.0-only. |
+| [`packages/cli`](packages/cli) | `lusor-ai`, the command-line tool for local phones and `--cloud` runs (`npx lusor-ai`, `bunx --bun lusor-ai`, or global `lusor`). MIT. |
+| [`packages/local`](packages/local) | `@lusor/local`, the local Android `adb` driver, iPhone WDA driver, UI tree reader, `InteractEngine`, crawl walker, screen checks, and local recorder. MIT. |
+| [`apps/agent-service`](apps/agent-service) | The Pi-based Lusor phone agent runner, phone tools, scrape and crawl runners, and `lusor-local`. MIT. |
 | [`packages/format`](packages/format) | `@lusor/format`, which serializes screen elements as compact text for models. MIT. |
 | [`packages/pi`](packages/pi) | `@lusor/pi-phone-use`, the [Pi](https://pi.dev) extension that reads screens, crawls apps, searches video apps, and runs phone agents through Lusor Cloud. MIT. |
 | [`apps/ios-wda`](apps/ios-wda) | The Lusor WebDriverAgent runner, forked from Appium WebDriverAgent v16.5.0. BSD-3-Clause. |
@@ -512,7 +512,7 @@ Use Lusor only with accounts and apps you are allowed to use, and follow each ap
 
 ## License
 
-The repository root, `packages/cli`, `packages/local`, and `apps/agent-service` are licensed under GNU AGPL-3.0-only (see [LICENSE](LICENSE)). `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/herdr`, `integrations/rex`, `examples`, `skills`, `kits`, `skills-unverified`, `benchmarks`, and `docs` are licensed under the MIT License, each with its own `LICENSE` file. `apps/ios-wda` is a fork of WebDriverAgent under the BSD 3-Clause License in [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE). [NOTICE](NOTICE) lists every license in the repository, including third-party code.
+The repository root, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, and `docs` are licensed under the MIT License (see [LICENSE](LICENSE)). `apps/ios-wda` is a fork of WebDriverAgent under the BSD 3-Clause License in [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE). [NOTICE](NOTICE) lists every license in the repository, including third-party code.
 
 ---
 

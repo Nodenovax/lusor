@@ -39,10 +39,10 @@ Usage:
   lusor-local crawl <app://tiktok|instagram/reels|youtube/shorts> --formats video [--limit <n>]
                     [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--prompt <text>] [--device <serial>] [--wda-url <url>]
                     [--record] [--artifacts <dir>]
-  lusor-local interact [<address>] --direct <json> | --code <js> | --prompt <text> [--formats markdown,screenshot|video]
+  lusor-local interact [<address>] --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
                        [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen]
                        [--fresh-launch] [--device <serial>] [--wda-url <url>] [--record] [--artifacts <dir>] [--model <id>]
-  lusor-local interact --id <id> --direct <json> | --code <js> | --prompt <text> [--formats markdown,screenshot|video]
+  lusor-local interact --id <id> --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
                        [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen]
                        [--artifacts <dir>] [--model <id>]
   lusor-local interact --id <id> --stop [--artifacts <dir>]
@@ -84,14 +84,19 @@ Each video's frames are saved under <artifacts>/sessions/<session id>/video-fram
 also keeps each clip under video-clips/.
 interact works on a screen turn by turn. --direct runs phone actions in order with no model: one JSON
 action or a list, such as '[{"type":"state"},{"type":"tap","ref":"e0","seq":1},{"type":"screenshot"}]'.
-state returns a monotonic seq and generational element refs (e0, e1, ...). tap accepts {ref, seq?}, a
-declarative selector {text|desc|res, index?} (0-based match index), or coordinates {x, y}; fill accepts
-{ref, seq?, text, clear?} or {selector, text, clear?}. --code runs a script that
-uses page with no model, supporting page.snapshot(), page.getByRef(ref, seq?), page.tap({ref, seq?}),
-page.fill({ref, seq?}, value), and declarative locators like page.getByText("General").tap(). --prompt has
-your model do the steps. An address (or --url <address>) is opened first, and --fresh-launch stops its app
-before. A --code or --prompt turn needs an address or --id; a --direct turn without one acts on the
-screen the phone shows. --formats reads the screen the turn ends on. --formats video watches the video
+state returns a monotonic seq and generational element refs (e0, e1, ...) with elements shaped as
+{ref, frame, text, desc, id, class, value}. tap accepts {ref, seq?}, a declarative selector
+{text|desc|res, index?} (0-based match index), or coordinates {x, y}; fill accepts
+{ref, seq?, text, clear?} or {selector, text, clear?}. --code runs a script that uses page with no
+model, supporting page.snapshot(), page.getByRef(ref, seq?), page.tap({ref, seq?}),
+page.fill({ref, seq?}, value), and declarative locators like page.getByText("General").tap().
+--code-file <path> reads that script from a UTF-8 file, or from stdin when <path> is -, avoiding shell
+quoting issues and Windows .cmd newline truncation for multi-line scripts. page.snapshot() returns
+{seq, app, title, elements} where each element uses {ref, type, text, desc, res, box} (type, box, and
+res versus class, frame, and id in direct state). --prompt has your model do the steps. An address (or
+--url <address>) is opened first, and --fresh-launch stops its app before. A --code, --code-file or
+--prompt turn needs an address or --id; a --direct turn without one acts on the screen the phone shows.
+--formats reads the screen the turn ends on. --formats video watches the video
 on that screen for --max-seconds, with no swipe, and --video-prompt asks it a question, since --prompt
 is the turn's task. A turn that asks for a screenshot reads hybrid unless --read names a mode. The output
 carries the interact's id, local-<uuid>. Pass it as --id, with the same --artifacts, to run the next turn
@@ -121,6 +126,7 @@ const FLAGS = {
   "video-prompt": { type: "string" },
   direct: { type: "string" },
   code: { type: "string" },
+  "code-file": { type: "string" },
   url: { type: "string" },
   id: { type: "string" },
   record: { type: "boolean" },
@@ -140,7 +146,7 @@ const COMMAND_FLAGS: Record<Command, readonly Flag[]> = {
   scrape: ["device", "wda-url", "artifacts", "model", "formats", "read", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
   crawl: ["device", "wda-url", "artifacts", "model", "formats", "read", "limit", "max-depth", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
   interact: [
-    "device", "wda-url", "artifacts", "model", "formats", "read", "record", "direct", "code", "prompt", "url", "fresh-launch", "id", "stop",
+    "device", "wda-url", "artifacts", "model", "formats", "read", "record", "direct", "code", "code-file", "prompt", "url", "fresh-launch", "id", "stop",
     "max-seconds", "video-prompt", "max-videos",
   ],
 };
@@ -738,6 +744,135 @@ async function run(parsed: Parsed, local: LocalRequest): Promise<number> {
 
 const INTERACT_ID = /^local-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const INTERACT_PROMPT_MAX = 8192;
+export const INTERACT_CODE_MAX_CHARS = 20_000;
+const CODE_FILE_CHUNK_BYTES = 16 * 1024;
+const UTF8_MAX_BYTES_PER_CODE_UNIT = 3;
+const UTF8_BOM_BYTES = 3;
+
+export type CodeFileReadResult =
+  | { ok: true; code: string }
+  | { ok: false; error: string };
+
+export interface CodeFileStdin extends AsyncIterable<Uint8Array | string> {
+  destroy?: () => void;
+}
+
+export interface ReadCodeFileOptions {
+  stdin?: CodeFileStdin;
+  maxChars?: number;
+}
+
+function codeFileErrorDetail(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function codeFileTooLong(maxChars: number): string {
+  return `--code-file is longer than ${maxChars} characters`;
+}
+
+function maxUtf8BytesForCode(maxChars: number): number {
+  return maxChars * UTF8_MAX_BYTES_PER_CODE_UNIT + UTF8_BOM_BYTES;
+}
+
+function decodeInteractCode(buffer: Uint8Array, maxChars: number): CodeFileReadResult {
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer);
+  } catch {
+    return { ok: false, error: "--code-file must be valid UTF-8 text" };
+  }
+  const code = decoded.startsWith("\uFEFF") ? decoded.slice(1) : decoded;
+  if (code.trim() === "") {
+    return { ok: false, error: "--code-file must contain a non-empty script" };
+  }
+  if (code.length > maxChars) {
+    return { ok: false, error: codeFileTooLong(maxChars) };
+  }
+  return { ok: true, code };
+}
+
+async function readBoundedCodeStdin(stdin: CodeFileStdin, maxChars: number): Promise<CodeFileReadResult> {
+  const maxBytes = maxUtf8BytesForCode(maxChars);
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    for await (const chunk of stdin) {
+      const buf = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : Buffer.from(chunk);
+      if (buf.length === 0) continue;
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        stdin.destroy?.();
+        return { ok: false, error: codeFileTooLong(maxChars) };
+      }
+      chunks.push(buf);
+    }
+  } catch (error) {
+    return { ok: false, error: `could not read --code-file from stdin: ${codeFileErrorDetail(error)}` };
+  }
+  return decodeInteractCode(Buffer.concat(chunks, totalBytes), maxChars);
+}
+
+function codeFileOpenError(filePath: string, error: unknown): string {
+  const code = errnoCode(error);
+  if (code === "ENOENT") return `--code-file could not be read (${filePath}): file not found`;
+  if (code === "EISDIR") return `--code-file points to a directory, not a file: ${filePath}`;
+  if (code === "EACCES" || code === "EPERM") {
+    return `--code-file could not be read (${filePath}): permission denied`;
+  }
+  return `--code-file could not be read (${filePath}): ${codeFileErrorDetail(error)}`;
+}
+
+async function readBoundedCodeFile(filePath: string, maxChars: number): Promise<CodeFileReadResult> {
+  const maxBytes = maxUtf8BytesForCode(maxChars);
+  let handle: FileHandle;
+  try {
+    handle = await open(filePath, "r");
+  } catch (error) {
+    return { ok: false, error: codeFileOpenError(filePath, error) };
+  }
+  try {
+    const st = await handle.stat();
+    if (st.isDirectory()) {
+      return { ok: false, error: `--code-file points to a directory, not a file: ${filePath}` };
+    }
+    if (st.isFile() && st.size > maxBytes) {
+      return { ok: false, error: codeFileTooLong(maxChars) };
+    }
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    for (;;) {
+      const remaining = maxBytes - totalBytes + 1;
+      const chunk = Buffer.allocUnsafe(Math.min(CODE_FILE_CHUNK_BYTES, remaining));
+      // INVARIANT: position null uses the descriptor offset so pipes, FIFOs, and process substitutions work without ESPIPE.
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+      if (bytesRead === 0) break;
+      totalBytes += bytesRead;
+      if (totalBytes > maxBytes) {
+        return { ok: false, error: codeFileTooLong(maxChars) };
+      }
+      chunks.push(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
+    }
+    return decodeInteractCode(Buffer.concat(chunks, totalBytes), maxChars);
+  } catch (error) {
+    return { ok: false, error: codeFileOpenError(filePath, error) };
+  } finally {
+    await handle.close().catch(() => {});
+  }
+}
+
+export async function readInteractCodeFile(
+  rawPath: string,
+  options: ReadCodeFileOptions = {},
+): Promise<CodeFileReadResult> {
+  if (rawPath.trim() === "") {
+    return { ok: false, error: '--code-file needs a file path, or "-" to read from stdin' };
+  }
+  const maxChars = options.maxChars ?? INTERACT_CODE_MAX_CHARS;
+  if (rawPath === "-") {
+    return readBoundedCodeStdin(options.stdin ?? process.stdin, maxChars);
+  }
+  return readBoundedCodeFile(rawPath, maxChars);
+}
 
 interface InteractSession {
   id: string;
@@ -752,24 +887,32 @@ interface InteractSession {
 
 type InteractTurn =
   | { kind: "direct"; actions: DirectAction[]; single: boolean }
-  | { kind: "code"; code: string }
+  | { kind: "code"; code: string; source: "code" | "code-file" }
   | { kind: "prompt"; prompt: string };
+
+type InteractTurnSpec =
+  | { kind: "direct"; raw: string }
+  | { kind: "code"; raw: string }
+  | { kind: "code-file"; path: string }
+  | { kind: "prompt"; raw: string };
 
 const OUTPUT_KIND: Record<InteractTurn["kind"], string> = { direct: "direct", code: "code", prompt: "task" };
 const INTERACT_FALLBACK_CODE: Record<InteractTurn["kind"], string> = { direct: "action_failed", code: "script", prompt: "session_shutdown" };
 
-function interactTurnOf(p: Parsed): InteractTurn | null {
-  const given = (["direct", "code", "prompt"] as const).filter((flag) => p.values[flag]);
-  if (given.length > 1) throw new Refusal("bad_request", "pass one of --direct, --code and --prompt");
+function interactTurnSpecOf(p: Parsed): InteractTurnSpec | null {
+  if ((p.values["code-file"]?.length ?? 0) > 1) {
+    throw new Refusal("bad_request", "--code-file is given more than once");
+  }
+  const given = (["direct", "code", "code-file", "prompt"] as const).filter((flag) => p.values[flag]);
+  if (given.length > 1) throw new Refusal("bad_request", "pass one of --direct, --code, --code-file and --prompt");
   const flag = given[0];
   if (flag === undefined) return null;
   const raw = last(p, flag)!;
-  if (flag === "code") return { kind: "code", code: raw };
-  if (flag === "prompt") {
-    const prompt = raw.trim();
-    if (!prompt || prompt.length > INTERACT_PROMPT_MAX) throw new Refusal("bad_request", `--prompt must be 1 to ${INTERACT_PROMPT_MAX} characters`);
-    return { kind: "prompt", prompt };
-  }
+  if (flag === "code-file") return { kind: "code-file", path: raw };
+  return { kind: flag, raw };
+}
+
+function parseDirectTurn(raw: string): Extract<InteractTurn, { kind: "direct" }> {
   let direct: unknown;
   try {
     direct = JSON.parse(raw);
@@ -778,6 +921,25 @@ function interactTurnOf(p: Parsed): InteractTurn | null {
   }
   assertDirectInput(direct);
   return { kind: "direct", ...normalizeDirectActions(direct) };
+}
+
+async function resolveInteractTurn(spec: InteractTurnSpec): Promise<InteractTurn> {
+  switch (spec.kind) {
+    case "direct":
+      return parseDirectTurn(spec.raw);
+    case "code":
+      return { kind: "code", code: spec.raw, source: "code" };
+    case "code-file": {
+      const loaded = await readInteractCodeFile(spec.path);
+      if (!loaded.ok) throw new Refusal("bad_request", loaded.error);
+      return { kind: "code", code: loaded.code, source: "code-file" };
+    }
+    case "prompt": {
+      const prompt = spec.raw.trim();
+      if (!prompt || prompt.length > INTERACT_PROMPT_MAX) throw new Refusal("bad_request", `--prompt must be 1 to ${INTERACT_PROMPT_MAX} characters`);
+      return { kind: "prompt", prompt };
+    }
+  }
 }
 
 function assertDirectInput(value: unknown): asserts value is InteractDirectInput {
@@ -804,9 +966,9 @@ function interactFormats(raw: string | undefined): Array<"markdown" | "screensho
   });
 }
 
-function interactRead(raw: string | undefined, turn: InteractTurn, formats: readonly string[]): ReadMode {
+function interactRead(raw: string | undefined, directHasScreenshot: boolean, formats: readonly string[]): ReadMode {
   const read = readMode(raw);
-  const pictured = formats.includes("screenshot") || (turn.kind === "direct" && turn.actions.some((a) => a.type === "screenshot"));
+  const pictured = formats.includes("screenshot") || directHasScreenshot;
   if (!pictured) return read ?? "tree";
   if (read === "tree") {
     throw new Refusal("unsupported_option", "a screenshot needs the screen's picture, which --read tree never takes: pass --read hybrid, or leave --read out");
@@ -1215,36 +1377,32 @@ async function stopInteract(artifactDir: string, id: string): Promise<number> {
 
 async function interact(p: Parsed): Promise<number> {
   const id = last(p, "id");
-  const turn = interactTurnOf(p);
+  const turnSpec = interactTurnSpecOf(p);
   const url = interactUrl(p);
   const freshLaunch = p.flags["fresh-launch"] === true;
   if (p.flags.stop) {
     if (id === undefined) throw new Refusal("bad_request", "--stop needs --id, the id of the interact to end");
-    const other = (["direct", "code", "prompt", "url", "formats", "read", "model", "device", "wda-url", "max-seconds", "video-prompt", "max-videos"] as const)
+    const other = (["direct", "code", "code-file", "prompt", "url", "formats", "read", "model", "device", "wda-url", "max-seconds", "video-prompt", "max-videos"] as const)
       .find((flag) => p.values[flag]);
-    if (turn || url || freshLaunch || other || p.flags.record) throw new Refusal("bad_request", "--stop takes only --id and --artifacts");
+    if (turnSpec || url || freshLaunch || other || p.flags.record) throw new Refusal("bad_request", "--stop takes only --id and --artifacts");
     const artifactDir = await artifactsOf(p);
     return withInteractLock(artifactDir, id, () => stopInteract(artifactDir, id));
   }
-  if (!turn) {
+  if (!turnSpec) {
     throw new Refusal("bad_request", id !== undefined
-      ? "pass --direct, --code or --prompt for the next turn, or --stop to end the interact"
-      : url ? "pass --direct, --code or --prompt with the address; lusor-local scrape reads a screen without acting on it"
-      : "pass --direct, --code or --prompt");
+      ? "pass --direct, --code, --code-file or --prompt for the next turn, or --stop to end the interact"
+      : url ? "pass --direct, --code, --code-file or --prompt with the address; lusor-local scrape reads a screen without acting on it"
+      : "pass --direct, --code, --code-file or --prompt");
   }
   if (id !== undefined && (url !== undefined || freshLaunch)) {
     throw new Refusal("bad_request", "a turn by --id works on the screen the interact left open: it takes no address and no --fresh-launch");
   }
   if (id !== undefined && p.flags.record) throw new Refusal("unsupported_option", "--record records an interact's first turn; a turn by --id is not recorded");
   if (freshLaunch && url === undefined) throw new Refusal("bad_request", "--fresh-launch opens an address from scratch: pass the address too");
-  if (id === undefined && url === undefined && turn.kind !== "direct") {
-    throw new Refusal("bad_request", `a --${turn.kind} turn needs an address to start from, or --id to continue an interact`);
+  if (id === undefined && url === undefined && turnSpec.kind !== "direct") {
+    throw new Refusal("bad_request", `a --${turnSpec.kind} turn needs an address to start from, or --id to continue an interact`);
   }
-  if (turn.kind === "code") {
-    const { interactCodeProblem } = await import("./interact-code.js");
-    const problem = interactCodeProblem({ interact_code: turn.code });
-    if (problem) throw new Refusal("bad_request", problem.replace(/^interact_code/, "--code"));
-  }
+  if (id !== undefined) assertInteractId(id);
   const formats = everyGiven(p, "formats", interactFormats);
   if (p.values["max-videos"]) {
     throw new Refusal("unsupported_option", `--max-videos: a turn watches the one video on the screen it ends on; ${moreVideos(url ?? "<address>")}`);
@@ -1254,7 +1412,15 @@ async function interact(p: Parsed): Promise<number> {
     const videoOnly = (["max-seconds", "video-prompt"] as const).find((flag) => p.values[flag]);
     if (videoOnly) throw new Refusal("unsupported_option", `--${videoOnly} is a video option: pass --formats video`);
   }
-  const read = everyGiven(p, "read", (raw) => interactRead(raw, turn, formats));
+  const parsedDirect = turnSpec.kind === "direct" ? parseDirectTurn(turnSpec.raw) : null;
+  const directHasScreenshot = parsedDirect !== null && parsedDirect.actions.some((a) => a.type === "screenshot");
+  const read = everyGiven(p, "read", (raw) => interactRead(raw, directHasScreenshot, formats));
+  const turn = parsedDirect ?? await resolveInteractTurn(turnSpec);
+  if (turn.kind === "code") {
+    const { interactCodeProblem } = await import("./interact-code.js");
+    const problem = interactCodeProblem({ interact_code: turn.code });
+    if (problem) throw new Refusal("bad_request", problem.replace(/^interact_code/, `--${turn.source}`));
+  }
   const artifactDir = await artifactsOf(p);
   const runTurn = async (): Promise<number> => {
     const saved = id === undefined ? null : await loadInteract(artifactDir, id);

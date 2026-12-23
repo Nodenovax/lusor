@@ -7,7 +7,7 @@ import type { ExtensionToolContext, ToolDefinition, ToolNamespace } from "@earen
 import { Type, type TSchema } from "typebox";
 import type { Egress } from "@lusor/local/egress";
 import { annotateRegions, cutRegions } from "@lusor/local/image-regions";
-import { pngSize } from "../map-shot.js";
+import { mapShotImage, pngSize } from "../map-shot.js";
 import { BOX_TH, boxOnFrame, JEV_YES } from "@lusor/local/frame-box";
 import { parseTree } from "@lusor/local/element-ids";
 import { jevConfigProblem } from "@lusor/local/jev";
@@ -4433,23 +4433,28 @@ export class DeviceRun {
     return this.serial("screenshot", sig, () => this.resolveOrStop("screenshot", sig, async () => {
       const blocked = "screenshot: screenshots are briefly unavailable while a secure entry is being requested; nothing was taken";
       if (!this.hooks.mayContinue()) throw new Error(blocked);
-      if (this.hooks.readMode === "tree") throw new Error(`screenshot: ${TREE_READS_NO_PICTURE}; nothing was taken`);
-      const shot = await this.ioFor(ctx, sig).shot(true);
-      if ("error" in shot) throw new Error(`screenshot: ${shot.error}`);
+      const taken = await this.hooks.engine.screenshot({ fresh: true, settle: true, signal: sig });
       if (!this.hooks.mayContinue()) throw new Error(blocked);
+      const rawBytes = Buffer.from(taken.data, "base64");
+      const takenSize = taken.width !== undefined && taken.height !== undefined
+        ? { width: taken.width, height: taken.height }
+        : undefined;
       const rounded = (s: { width: number; height: number }) => ({ width: Math.round(s.width), height: Math.round(s.height) });
       if (!this.direct) {
-        const px = rounded(pngSize(Buffer.from(shot.data, "base64")) ?? shot.px ?? this.hooks.size());
+        const px = rounded(imageSize(rawBytes) ?? takenSize ?? this.hooks.size());
         return { text: `${px.width}x${px.height}`, structured: px };
       }
-      const size = this.hooks.platform === "ios" ? this.hooks.knownSize?.(imageSize(Buffer.from(shot.data, "base64"))) ?? null
-        : tapSize(shot, () => this.hooks.size());
+      const size = this.hooks.platform === "ios"
+        ? this.hooks.knownSize?.(imageSize(rawBytes) ?? takenSize ?? null) ?? null
+        : tapSize({ data: taken.data, mimeType: taken.mimeType, ...(takenSize ? { px: takenSize } : {}) }, () => this.hooks.size());
       const px = size ? rounded(size) : undefined;
       const text = px ? `${px.width}x${px.height}` : "Its size in tap coordinates is not known until device_snapshot reads the screen";
       if (ctx.model?.input.includes("image") !== true) {
         return { text: `${text}. This session's model does not read images, so no picture is returned: read the screen with device_snapshot, or ask check_image about it.`, structured: px };
       }
-      return { text, structured: px, image: { data: shot.data, mimeType: shot.mimeType } };
+      const fitted = (await mapShotImage(rawBytes).catch(() => null)) ?? { data: taken.data, mimeType: taken.mimeType };
+      if (!this.hooks.mayContinue()) throw new Error(blocked);
+      return { text, structured: px, image: fitted };
     }));
   }
 }

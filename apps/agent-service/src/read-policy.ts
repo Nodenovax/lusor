@@ -25,6 +25,8 @@ export interface ReadPolicy {
   readonly base: ReadMode;
   pictureGone(): boolean;
   pictureMissed(): void;
+  isPictureMissed(): boolean;
+  clearPictureMissed(): void;
   readonly apps: Map<string, ScreenOnlyWhy>;
   front: Front;
   modeFor(app: string | undefined): ReadMode;
@@ -69,6 +71,10 @@ export function createReadPolicy(start: ReadMode, platform: string, screenOnlyAp
     },
     pictureMissed() {
       missedAt = phone.actions();
+    },
+    isPictureMissed: () => base === "hybrid" && missedAt === phone.actions(),
+    clearPictureMissed() {
+      missedAt = -1;
     },
     apps,
     front: { app: "", at: -1, observed: false },

@@ -223,7 +223,7 @@ Once the turn completes, `output` holds the results as JSON text: one result for
 | Action | Adds |
 | --- | --- |
 | `tap`, `fill` | `x` and `y`, the point acted on, and `ref` when targeted by a snapshot ref or matched element. |
-| `state` | `seq`, `elements`, `elementCount`, `screenWidth` and `screenHeight`. Each element has `frame` (`[x, y, width, height]`), plus `ref` (`e0`, `e1`, ...), `text`, `desc`, `id`, `class` and `value` where the screen has them. |
+| `state` | `seq`, `elements`, `elementCount`, `screenWidth` and `screenHeight`. Each element uses `{ ref, frame, text, desc, id, class, value }` where the screen has them, with `frame` as `[x, y, width, height]` and `ref` as `e0`, `e1`, ... (in `code` turns, `page.snapshot()` uses `{ ref, type, text, desc, res, box }` instead). |
 | `screenshot` | `screenshot`, an `https` link valid for up to 24 hours or an inline `data:image/png;base64,…` URL, with `mimeType`, `width` and `height`. |
 
 ```json
@@ -314,7 +314,7 @@ npx lusor-ai interact --id "$TASK_ID" --direct "{\"type\":\"tap\",\"ref\":\"$REF
 npx lusor-ai interact --id "$TASK_ID" --stop
 ```
 
-A local interact id starts with `local-`, needs no Lusor API key or model key for `--direct` or `--code`, and stores its snapshot state under `<artifacts>/sessions/<id>/interact-snapshot.json`. Pass the same `--artifacts` directory on later turns. Cross-turn snapshot `ref` values verify live screen continuity before acting. If the screen changed or `seq` is outdated, that action does not tap or type, though earlier actions in a list may already have run. The turn returns an `error` starting with `stale_ref:`, and `output` holds the failed result JSON with `code: "stale_ref"`, `expectedSeq`, `currentSeq`, and the fresh `screen` when available. If `screen` is absent because the automatic refresh failed, run a fresh `state` call before retrying. If another turn is already running on the same local `--id`, the overlapping command exits with code `2` and a `busy:` error.
+A local interact id starts with `local-`, needs no Lusor API key or model key for `--direct`, `--code`, or `--code-file`, and stores its snapshot state under `<artifacts>/sessions/<id>/interact-snapshot.json`. Pass the same `--artifacts` directory on later turns. Cross-turn snapshot `ref` values verify live screen continuity before acting. If the screen changed or `seq` is outdated, that action does not tap or type, though earlier actions in a list may already have run. The turn returns an `error` starting with `stale_ref:`, and `output` holds the failed result JSON with `code: "stale_ref"`, `expectedSeq`, `currentSeq`, and the fresh `screen` when available. If `screen` is absent because the automatic refresh failed, run a fresh `state` call before retrying. If another turn is already running on the same local `--id`, the overlapping command exits with code `2` and a `busy:` error.
 
 <Note>
 Snapshot-ref persistence, `stale_ref` recovery, and concurrent turn locking are available in `lusor-ai` on npm (`npx lusor-ai interact`).
