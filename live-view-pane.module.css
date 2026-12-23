@@ -1,0 +1,272 @@
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-x-small, 0.375rem);
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: var(--semantic-dimension-space-padding-small, 0.5rem);
+  box-sizing: border-box;
+  color: var(--semantic-color-text-primary, inherit);
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-x-small, 0.375rem);
+  min-inline-size: 0;
+}
+
+.picker {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: var(--semantic-dimension-size-medium, 2rem);
+  padding-inline: var(--semantic-dimension-space-padding-small, 0.5rem);
+  border: var(--semantic-dimension-border-width-small, 1px) solid var(--semantic-color-border-secondary, currentColor);
+  border-radius: var(--semantic-dimension-radius-small, 0.375rem);
+  background: var(--semantic-color-background-surface, transparent);
+  color: var(--semantic-color-text-primary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.picker:focus-visible,
+.button:focus-visible,
+.iconButton:focus-visible,
+.link:focus-visible {
+  outline: var(--semantic-dimension-border-width-focus-halo, 2px) solid var(--semantic-color-focus-halo, currentColor);
+  outline-offset: 2px;
+}
+
+.iconButton,
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--semantic-dimension-space-gap-xx-small, 0.25rem);
+  block-size: var(--semantic-dimension-size-medium, 2rem);
+  border: var(--semantic-dimension-border-width-small, 1px) solid var(--semantic-color-border-secondary, currentColor);
+  border-radius: var(--semantic-dimension-radius-small, 0.375rem);
+  background: var(--semantic-color-background-surface, transparent);
+  color: var(--semantic-color-text-primary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+  cursor: pointer;
+}
+
+.iconButton {
+  inline-size: var(--semantic-dimension-size-medium, 2rem);
+  padding: 0;
+}
+
+.button {
+  padding-inline: var(--semantic-dimension-space-padding-small, 0.625rem);
+  white-space: nowrap;
+}
+
+.iconButton:hover:not(:disabled),
+.button:hover:not(:disabled) {
+  background: var(--semantic-color-background-fill-ghost-neutral-hover, transparent);
+}
+
+.iconButton:disabled,
+.button:disabled,
+.picker:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.dangerButton {
+  color: var(--semantic-color-text-negative, inherit);
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--semantic-dimension-size-icon-small, 1rem);
+  block-size: var(--semantic-dimension-size-icon-small, 1rem);
+}
+
+.icon > svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.statusBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-xx-small, 0.25rem);
+  padding-block: var(--semantic-dimension-space-padding-xx-small, 0.125rem);
+  padding-inline: var(--semantic-dimension-space-padding-small, 0.5rem);
+  border-radius: var(--semantic-dimension-radius-full, 999px);
+  background: var(--semantic-color-background-fill-secondary, transparent);
+  color: var(--semantic-color-text-secondary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+  white-space: nowrap;
+}
+
+.statusDot {
+  display: inline-block;
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: var(--semantic-dimension-radius-full, 999px);
+  background: var(--semantic-color-icon-secondary, currentColor);
+}
+
+.statusBadge[data-status="streaming"] .statusDot,
+.statusBadge[data-status="cloud_run"] .statusDot {
+  background: var(--semantic-color-icon-information, currentColor);
+}
+
+.statusBadge[data-status="error"] {
+  color: var(--semantic-color-text-negative, inherit);
+}
+
+.statusBadge[data-status="error"] .statusDot {
+  background: var(--semantic-color-text-negative, currentColor);
+}
+
+.taskBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-x-small, 0.375rem);
+  padding-block: var(--semantic-dimension-space-padding-x-small, 0.25rem);
+  padding-inline: var(--semantic-dimension-space-padding-small, 0.5rem);
+  border: var(--semantic-dimension-border-width-small, 1px) solid var(--semantic-color-border-secondary, currentColor);
+  border-radius: var(--semantic-dimension-radius-small, 0.375rem);
+  background: var(--semantic-color-background-surface, transparent);
+}
+
+.taskLabel {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--semantic-color-text-secondary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-xx-small, 0.25rem);
+  color: var(--semantic-color-text-link, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  border: var(--semantic-dimension-border-width-small, 1px) solid var(--semantic-color-border-secondary, currentColor);
+  border-radius: var(--semantic-dimension-radius-medium, 0.5rem);
+  background: #0b0d10;
+}
+
+.cloudFrame {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  background: #0b0d10;
+}
+
+.screenImage,
+.screenInteractive {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.screenInteractive {
+  cursor: pointer;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--semantic-dimension-space-gap-small, 0.5rem);
+  max-inline-size: 22rem;
+  padding: var(--semantic-dimension-space-padding-medium, 0.75rem);
+  text-align: center;
+  color: var(--semantic-color-text-secondary, #a3aab4);
+  font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.emptyIcon {
+  display: inline-flex;
+  inline-size: var(--semantic-dimension-size-medium, 2rem);
+  block-size: var(--semantic-dimension-size-medium, 2rem);
+  color: var(--semantic-color-icon-secondary, #a3aab4);
+}
+
+.emptyIcon > svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--semantic-dimension-space-gap-small, 0.5rem);
+}
+
+.controls {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--semantic-dimension-space-gap-x-small, 0.375rem);
+}
+
+.hint {
+  flex: none;
+  color: var(--semantic-color-text-secondary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.errors {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--semantic-dimension-space-gap-xx-small, 0.25rem);
+}
+
+.centered {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--semantic-dimension-space-gap-small, 0.5rem);
+  padding: var(--semantic-dimension-space-padding-medium, 0.75rem);
+  color: var(--semantic-color-text-secondary, inherit);
+  font: var(--semantic-typography-ui-secondary, inherit);
+  text-align: center;
+}
