@@ -1,0 +1,148 @@
+{
+  "name": "Lusor Webhook Trigger to Slack",
+  "nodes": [
+    {
+      "id": "sticky-setup-webhook-trigger",
+      "name": "Setup Instructions",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [140, 100],
+      "parameters": {
+        "content": "## Lusor Webhook Trigger to Slack\n\n1. Make sure your n8n instance uses a public `https://` `WEBHOOK_URL` (Lusor requires HTTPS webhook targets).\n2. Attach your **Lusor API** credential (`X-Api-Key` and `https://api.lusor.ai`) to **On Lusor Run Finished**.\n3. Activate the workflow. Lusor Trigger registers a `/v1/webhooks` subscription and always enforces raw-body HMAC-SHA256 signature verification over `${timestamp}.${rawBody}`.\n4. Lusor Trigger automatically deduplicates retried deliveries using the verified JSON body's top-level `id` field (`$json.id`), never the unsigned `lusor-event-id` header.\n5. **Fetch Full Result** is enabled in node options so payloads larger than 256 KB load the complete run record. Connect your **Slack** credential and set your target channel ID in both Slack nodes.",
+        "width": 500,
+        "height": 280
+      }
+    },
+    {
+      "id": "trigger-lusor-run-finished",
+      "name": "On Lusor Run Finished",
+      "type": "n8n-nodes-lusor.lusorTrigger",
+      "typeVersion": 1,
+      "position": [180, 420],
+      "webhookId": "lusor-run-webhook-placeholder",
+      "credentials": {
+        "lusorApi": {
+          "id": "lusor-api-placeholder",
+          "name": "Lusor API"
+        }
+      },
+      "parameters": {
+        "events": ["run.completed", "run.failed"],
+        "kinds": ["agent", "crawl", "scrape", "search"],
+        "additionalOptions": {
+          "fetchFullResult": true
+        }
+      }
+    },
+    {
+      "id": "if-run-completed",
+      "name": "Did Run Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [460, 420],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.type }}",
+              "operation": "equal",
+              "value2": "run.completed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "slack-run-completed",
+      "name": "Send Slack Completion Notice",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [760, 320],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-api-placeholder",
+          "name": "Slack Account"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ 'Lusor ' + $json.run.kind + ' run ' + $json.run.id + ' completed (credits used: ' + ($json.run.creditsUsed ?? 0) + '). Result: ' + $json.run.resultUrl }}",
+        "otherOptions": {}
+      }
+    },
+    {
+      "id": "slack-run-failed",
+      "name": "Send Slack Failure Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [760, 520],
+      "credentials": {
+        "slackApi": {
+          "id": "slack-api-placeholder",
+          "name": "Slack Account"
+        }
+      },
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SLACK_CHANNEL_ID",
+          "mode": "id"
+        },
+        "text": "={{ 'Lusor ' + $json.run.kind + ' run ' + $json.run.id + ' failed: ' + ($json.run.error?.message ?? 'Unknown error') }}",
+        "otherOptions": {}
+      }
+    }
+  ],
+  "connections": {
+    "On Lusor Run Finished": {
+      "main": [
+        [
+          {
+            "node": "Did Run Complete?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Did Run Complete?": {
+      "main": [
+        [
+          {
+            "node": "Send Slack Completion Notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Slack Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    {
+      "name": "Lusor"
+    },
+    {
+      "name": "Webhooks"
+    }
+  ]
+}

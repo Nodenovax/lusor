@@ -1,0 +1,30 @@
+{
+  "node": "n8n-nodes-lusor.lusorTrigger",
+  "nodeVersion": "1.0",
+  "codexVersion": "1.0",
+  "categories": ["Development", "Data & Storage"],
+  "resources": {
+    "credentialDocumentation": [
+      {
+        "url": "https://docs.lusor.ai/api-reference/introduction"
+      }
+    ],
+    "primaryDocumentation": [
+      {
+        "url": "https://docs.lusor.ai"
+      }
+    ]
+  },
+  "alias": [
+    "webhook",
+    "trigger",
+    "mobile",
+    "phone",
+    "lusor",
+    "run",
+    "agent",
+    "crawl",
+    "scrape",
+    "search"
+  ]
+}

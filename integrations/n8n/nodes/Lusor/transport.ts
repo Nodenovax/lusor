@@ -1,11 +1,15 @@
 import type {
 	IDataObject,
 	IExecuteFunctions,
+	IHookFunctions,
 	IHttpRequestMethods,
 	IHttpRequestOptions,
+	IWebhookFunctions,
 	JsonObject,
 } from 'n8n-workflow';
 import { NodeApiError, NodeOperationError, sleep } from 'n8n-workflow';
+
+export type LusorHookContext = IHookFunctions | IWebhookFunctions;
 
 export interface LusorCredentials {
 	apiKey: string;
@@ -34,7 +38,28 @@ export interface PollTaskOptions {
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-const SENSITIVE_HEADER_KEYS = new Set(['x-api-key', 'authorization', 'cookie', 'set-cookie']);
+const SENSITIVE_HEADER_KEYS = new Set([
+	'x-api-key',
+	'authorization',
+	'cookie',
+	'set-cookie',
+	'lusor-signature',
+	'signingsecret',
+]);
+const MAX_CALLBACK_URL_LENGTH = 2_048;
+const HTTPS_AUTHORITY_RE = /^https:\/\/([^/?#\\]*)/i;
+const WHITESPACE_RE = /\s/;
+
+function hasControlOrWhitespace(value: string): boolean {
+	if (WHITESPACE_RE.test(value)) return true;
+	for (let i = 0; i < value.length; i++) {
+		const code = value.charCodeAt(i);
+		if (code <= 0x1f || code === 0x7f) {
+			return true;
+		}
+	}
+	return false;
+}
 
 export const SCRAPE_TERMINAL_STATUSES: ReadonlySet<string> = new Set([
 	'completed',
@@ -136,6 +161,67 @@ export function validateBaseUrl(raw: unknown): string {
 	return result.url;
 }
 
+export function parseCallbackUrl(
+	raw: unknown,
+	fieldLabel = 'Callback URL',
+): BaseUrlValidationResult {
+	if (typeof raw !== 'string' || raw.length === 0) {
+		return { ok: false, error: `${fieldLabel} must be a non-empty HTTPS URL.` };
+	}
+	if (raw.length > MAX_CALLBACK_URL_LENGTH) {
+		return {
+			ok: false,
+			error: `${fieldLabel} must be at most ${MAX_CALLBACK_URL_LENGTH} characters.`,
+		};
+	}
+	if (hasControlOrWhitespace(raw)) {
+		return {
+			ok: false,
+			error: `${fieldLabel} must not contain whitespace or control characters.`,
+		};
+	}
+	const authorityMatch = HTTPS_AUTHORITY_RE.exec(raw);
+	if (!authorityMatch) {
+		return { ok: false, error: `${fieldLabel} must use HTTPS.` };
+	}
+	if (authorityMatch[1].includes('@')) {
+		return { ok: false, error: `${fieldLabel} must not contain embedded credentials.` };
+	}
+
+	let parsed: URL | null = null;
+	try {
+		parsed = new URL(raw);
+	} catch {
+		parsed = null;
+	}
+	if (parsed === null) {
+		return { ok: false, error: `${fieldLabel} is not a valid HTTPS URL.` };
+	}
+	if (parsed.protocol !== 'https:') {
+		return { ok: false, error: `${fieldLabel} must use HTTPS.` };
+	}
+	if (parsed.username !== '' || parsed.password !== '') {
+		return { ok: false, error: `${fieldLabel} must not contain embedded credentials.` };
+	}
+	if (parsed.hostname.trim().length === 0) {
+		return { ok: false, error: `${fieldLabel} must include a valid host.` };
+	}
+
+	const normalized = parsed.toString();
+	if (normalized.length > MAX_CALLBACK_URL_LENGTH || hasControlOrWhitespace(normalized)) {
+		return { ok: false, error: `${fieldLabel} is not a valid HTTPS URL.` };
+	}
+	return { ok: true, url: normalized };
+}
+
+export function validateCallbackUrl(raw: unknown, fieldLabel = 'Callback URL'): string {
+	const result = parseCallbackUrl(raw, fieldLabel);
+	if (!result.ok) {
+		throw new Error(result.error);
+	}
+	return result.url;
+}
+
 export function redactSecret(text: string, secret: string): string {
 	let output = text;
 	const trimmed = secret.trim();
@@ -147,6 +233,8 @@ export function redactSecret(text: string, secret: string): string {
 	}
 	output = output.replace(/(x-api-key\s*[:=]\s*)([^\s"',;]+)/gi, '$1[REDACTED]');
 	output = output.replace(/(authorization\s*[:=]\s*bearer\s+)([^\s"',;]+)/gi, '$1[REDACTED]');
+	output = output.replace(/(lusor-signature\s*[:=]\s*)([^\s"';]+)/gi, '$1[REDACTED]');
+	output = output.replace(/whsec_[A-Za-z0-9_-]+/g, '[REDACTED]');
 	return output;
 }
 
@@ -232,31 +320,46 @@ export function extractErrorMessage(error: unknown, secret: string): string {
 	return redactSecret(String(error), secret);
 }
 
+function parseCredentialsObject(raw: IDataObject): { ok: true; credentials: LusorCredentials } | { ok: false; error: string } {
+	const apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '';
+	if (apiKey.length === 0) {
+		return { ok: false, error: 'Lusor API key is required.' };
+	}
+	const parsedBaseUrl = parseBaseUrl(raw.baseUrl ?? 'https://api.lusor.ai');
+	if (!parsedBaseUrl.ok) {
+		return { ok: false, error: parsedBaseUrl.error };
+	}
+	return { ok: true, credentials: { apiKey, baseUrl: parsedBaseUrl.url } };
+}
+
 export async function readCredentials(
 	ctx: IExecuteFunctions,
 	itemIndex: number,
 ): Promise<LusorCredentials> {
 	const raw = await ctx.getCredentials('lusorApi', itemIndex);
-	const apiKey = typeof raw.apiKey === 'string' ? raw.apiKey.trim() : '';
-	if (apiKey.length === 0) {
-		throw new NodeOperationError(ctx.getNode(), 'Lusor API key is required.', { itemIndex });
+	const parsed = parseCredentialsObject(raw);
+	if (!parsed.ok) {
+		throw new NodeOperationError(ctx.getNode(), parsed.error, { itemIndex });
 	}
-	const parsedBaseUrl = parseBaseUrl(raw.baseUrl ?? 'https://api.lusor.ai');
-	if (!parsedBaseUrl.ok) {
-		throw new NodeOperationError(ctx.getNode(), parsedBaseUrl.error, { itemIndex });
-	}
-	return { apiKey, baseUrl: parsedBaseUrl.url };
+	return parsed.credentials;
 }
 
-export async function lusorApiRequest(
-	ctx: IExecuteFunctions,
-	itemIndex: number,
+export async function readHookCredentials(ctx: LusorHookContext): Promise<LusorCredentials> {
+	const raw = await ctx.getCredentials('lusorApi');
+	const parsed = parseCredentialsObject(raw);
+	if (!parsed.ok) {
+		throw new NodeOperationError(ctx.getNode(), parsed.error);
+	}
+	return parsed.credentials;
+}
+
+function buildHttpRequestOptions(
+	baseUrl: string,
 	request: LusorRequestOptions,
-): Promise<unknown> {
-	const credentials = await readCredentials(ctx, itemIndex);
+): IHttpRequestOptions {
 	const options: IHttpRequestOptions = {
 		method: request.method,
-		url: `${credentials.baseUrl}${request.path}`,
+		url: `${baseUrl}${request.path}`,
 		json: true,
 		disableFollowRedirect: true,
 	};
@@ -269,6 +372,16 @@ export async function lusorApiRequest(
 	if (request.headers && Object.keys(request.headers).length > 0) {
 		options.headers = request.headers;
 	}
+	return options;
+}
+
+export async function lusorApiRequest(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	request: LusorRequestOptions,
+): Promise<unknown> {
+	const credentials = await readCredentials(ctx, itemIndex);
+	const options = buildHttpRequestOptions(credentials.baseUrl, request);
 
 	try {
 		return await ctx.helpers.httpRequestWithAuthentication.call(ctx, 'lusorApi', options);
@@ -277,6 +390,24 @@ export async function lusorApiRequest(
 		const safeMessage = extractErrorMessage(error, credentials.apiKey);
 		throw new NodeApiError(ctx.getNode(), safePayload, {
 			itemIndex,
+			message: safeMessage,
+		});
+	}
+}
+
+export async function lusorHookApiRequest(
+	ctx: LusorHookContext,
+	request: LusorRequestOptions,
+): Promise<unknown> {
+	const credentials = await readHookCredentials(ctx);
+	const options = buildHttpRequestOptions(credentials.baseUrl, request);
+
+	try {
+		return await ctx.helpers.httpRequestWithAuthentication.call(ctx, 'lusorApi', options);
+	} catch (error) {
+		const safePayload = sanitizeErrorPayload(error, credentials.apiKey);
+		const safeMessage = extractErrorMessage(error, credentials.apiKey);
+		throw new NodeApiError(ctx.getNode(), safePayload, {
 			message: safeMessage,
 		});
 	}

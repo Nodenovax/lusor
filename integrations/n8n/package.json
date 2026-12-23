@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-lusor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "n8n community node for Lusor mobile app data and real iPhone and Android automation",
   "keywords": [
     "n8n-community-node-package",
@@ -12,7 +12,9 @@
     "app-data",
     "scrape",
     "crawl",
-    "ai-agent"
+    "ai-agent",
+    "webhook",
+    "trigger"
   ],
   "license": "MIT",
   "homepage": "https://lusor.ai",
@@ -47,7 +49,8 @@
       "dist/credentials/LusorApi.credentials.js"
     ],
     "nodes": [
-      "dist/nodes/Lusor/Lusor.node.js"
+      "dist/nodes/Lusor/Lusor.node.js",
+      "dist/nodes/LusorTrigger/LusorTrigger.node.js"
     ]
   },
   "peerDependencies": {

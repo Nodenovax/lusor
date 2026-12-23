@@ -21,6 +21,7 @@ import {
 	extractTaskId,
 	isPlainObject,
 	lusorApiRequest,
+	parseCallbackUrl,
 	parseJsonObjectField,
 	parseStringList,
 	pollLusorTask,
@@ -48,6 +49,20 @@ function getOptionalPositiveInt(collection: IDataObject, key: string): number | 
 function getOptionalBoolean(collection: IDataObject, key: string): boolean | undefined {
 	const value = collection[key];
 	return typeof value === 'boolean' ? value : undefined;
+}
+
+function getOptionalCallbackUrl(
+	ctx: IExecuteFunctions,
+	itemIndex: number,
+	collection: IDataObject,
+): string | undefined {
+	const raw = collection.callbackUrl;
+	if (raw === undefined || raw === null || raw === '') return undefined;
+	const parsed = parseCallbackUrl(raw, 'Callback URL');
+	if (!parsed.ok) {
+		throw new NodeOperationError(ctx.getNode(), parsed.error, { itemIndex });
+	}
+	return parsed.url;
 }
 
 function buildScrapeFormats(
@@ -197,6 +212,7 @@ async function executeScrape(
 	const expiresIn = getOptionalPositiveInt(additional, 'expiresIn');
 	const freshLaunch = getOptionalBoolean(additional, 'freshLaunch');
 	const captureCaptions = getOptionalBoolean(additional, 'captureCaptions');
+	const callbackUrl = getOptionalCallbackUrl(ctx, itemIndex, additional);
 
 	if (app) body.app = app;
 	if (device) body.device = device;
@@ -209,6 +225,7 @@ async function executeScrape(
 	}
 	if (expiresIn !== undefined) body.expiresIn = expiresIn;
 	if (freshLaunch === true) body.freshLaunch = true;
+	if (callbackUrl) body.callbackUrl = callbackUrl;
 
 	const started = await lusorApiRequest(ctx, itemIndex, {
 		method: 'POST',
@@ -306,6 +323,7 @@ async function executeSearch(
 	const expiresIn = getOptionalPositiveInt(additional, 'expiresIn');
 	const freshLaunch = getOptionalBoolean(additional, 'freshLaunch');
 	const captureCaptions = getOptionalBoolean(additional, 'captureCaptions');
+	const callbackUrl = getOptionalCallbackUrl(ctx, itemIndex, additional);
 
 	if (device) body.device = device;
 	if (workspaceId) body.workspaceId = workspaceId;
@@ -314,6 +332,7 @@ async function executeSearch(
 	if (captureCaptions !== undefined) body.captureCaptions = captureCaptions;
 	if (freshLaunch === true) body.freshLaunch = true;
 	if (expiresIn !== undefined) body.expiresIn = expiresIn;
+	if (callbackUrl) body.callbackUrl = callbackUrl;
 
 	const started = await lusorApiRequest(ctx, itemIndex, {
 		method: 'POST',
@@ -401,6 +420,7 @@ async function executeCrawl(
 	const haltOnInterruption = getOptionalBoolean(additional, 'haltOnInterruption');
 	const freshLaunch = getOptionalBoolean(additional, 'freshLaunch');
 	const expiresIn = getOptionalPositiveInt(additional, 'expiresIn');
+	const callbackUrl = getOptionalCallbackUrl(ctx, itemIndex, additional);
 
 	if (typeof additional.maxDiscoveryDepth === 'number') {
 		body.maxDiscoveryDepth = Math.trunc(additional.maxDiscoveryDepth);
@@ -427,6 +447,7 @@ async function executeCrawl(
 	if (device) body.device = device;
 	if (workspaceId) body.workspaceId = workspaceId;
 	if (expiresIn !== undefined) body.expiresIn = expiresIn;
+	if (callbackUrl) body.callbackUrl = callbackUrl;
 
 	const started = await lusorApiRequest(ctx, itemIndex, {
 		method: 'POST',
@@ -708,6 +729,7 @@ async function executeAgent(
 	const maxCredits = getOptionalPositiveInt(additional, 'maxCredits');
 	const expiresIn = getOptionalPositiveInt(additional, 'expiresIn');
 	const schema = parseJsonObjectField(ctx, itemIndex, additional.schema, 'Output JSON Schema');
+	const callbackUrl = getOptionalCallbackUrl(ctx, itemIndex, additional);
 
 	if (schema && Object.keys(schema).length > 0) body.schema = schema;
 	if (device) body.device = device;
@@ -715,6 +737,7 @@ async function executeAgent(
 	if (read) body.read = read;
 	if (maxCredits !== undefined) body.maxCredits = maxCredits;
 	if (expiresIn !== undefined) body.expiresIn = expiresIn;
+	if (callbackUrl) body.callbackUrl = callbackUrl;
 
 	const started = await lusorApiRequest(ctx, itemIndex, {
 		method: 'POST',

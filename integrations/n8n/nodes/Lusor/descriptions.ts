@@ -372,6 +372,15 @@ export const fieldProperties: INodeProperties[] = [
 				description: 'App name or package ID used to open an HTTPS URL on Android',
 			},
 			{
+				displayName: 'Callback URL',
+				name: 'callbackUrl',
+				type: 'string',
+				default: '',
+				placeholder: 'https://example.com/webhooks/lusor',
+				description:
+					'Optional HTTPS URL to receive a signed run.completed or run.failed webhook when this scrape finishes',
+			},
+			{
 				displayName: 'Capture Captions',
 				name: 'captureCaptions',
 				type: 'boolean',
@@ -570,6 +579,15 @@ export const fieldProperties: INodeProperties[] = [
 		},
 		options: [
 			{
+				displayName: 'Callback URL',
+				name: 'callbackUrl',
+				type: 'string',
+				default: '',
+				placeholder: 'https://example.com/webhooks/lusor',
+				description:
+					'Optional HTTPS URL to receive a signed run.completed or run.failed webhook when this search finishes',
+			},
+			{
 				displayName: 'Capture Captions',
 				name: 'captureCaptions',
 				type: 'boolean',
@@ -708,6 +726,15 @@ export const fieldProperties: INodeProperties[] = [
 			},
 		},
 		options: [
+			{
+				displayName: 'Callback URL',
+				name: 'callbackUrl',
+				type: 'string',
+				default: '',
+				placeholder: 'https://example.com/webhooks/lusor',
+				description:
+					'Optional HTTPS URL to receive a signed run.completed or run.failed webhook when this crawl finishes',
+			},
 			{
 				displayName: 'Capture Captions',
 				name: 'captureCaptions',
@@ -1713,6 +1740,15 @@ export const fieldProperties: INodeProperties[] = [
 			},
 		},
 		options: [
+			{
+				displayName: 'Callback URL',
+				name: 'callbackUrl',
+				type: 'string',
+				default: '',
+				placeholder: 'https://example.com/webhooks/lusor',
+				description:
+					'Optional HTTPS URL to receive a signed run.completed or run.failed webhook when this agent run finishes',
+			},
 			{
 				displayName: 'Device ID',
 				name: 'device',
