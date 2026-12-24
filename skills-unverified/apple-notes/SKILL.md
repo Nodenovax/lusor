@@ -28,9 +28,9 @@ Use only for an explicit request about one note. Confirm the title and text if u
 
 ## Verify without duplicating
 
-1. Go back to the list, or search for the exact title, and count matching rows once each, ignoring rows from the list underneath the search results.
-2. Require exactly one matching row, and a folder count one higher than before, before considering any retry.
-3. If the note is missing or the result is uncertain, read fresh state again and report it. Never tap `New note` again blindly.
+1. Go back to the list, or search for the exact title, and count matching active rows once each, ignoring rows from the list underneath the search results and ignoring `Recently Deleted`.
+2. One matching active row and a folder count one higher than before mean success. Stop there instead of considering a retry.
+3. If the count or match is uncertain, refresh state and report the uncertainty without creating another note. Never tap `New note` again blindly.
 
 ## Edit
 
@@ -42,9 +42,11 @@ Use only for an explicit request about one note. Confirm the title and text if u
 ## Delete
 
 1. Ask the user before deleting. Open only the confirmed note, check that the open text view is that note, tap `More` (id `TopOverflowBarButtonItem`), then tap `Delete`. There is no confirmation on this step.
-2. The note moves to Recently Deleted, and search still finds it there. After deleting, Notes may open the next note. Do not read or change that note.
-3. To delete permanently, ask the user again. Open the deleted note, tap `Delete Note`, and confirm the sheet `This note will be deleted. This action cannot be undone.` with `Delete Note`. `Move Note` on a deleted note moves it elsewhere, so do not use it unless asked.
-4. Search for the title again and require no matching row.
+2. The note moves to Recently Deleted, and search can still show it there as `In folder Recently Deleted`. After deleting, Notes may open the next note. Do not read or change that note.
+3. End a normal deletion once you verify the target note is no longer in the active folder.
+4. Continue to permanent deletion only when the user explicitly requests it and separately confirms it. Before deleting permanently, check whether another note in Recently Deleted has the same title; if so, stop unless the exact target can be distinguished by its preview or timestamp.
+5. Open only that confirmed deleted note, tap `Delete Note`, and confirm the sheet `This note will be deleted. This action cannot be undone.` with `Delete Note`. `Move Note` on a deleted note moves it elsewhere, so do not use it unless asked.
+6. Afterward, verify that specific target note is gone from Recently Deleted rather than expecting every note with that title to be absent.
 
 ## State and refs
 
