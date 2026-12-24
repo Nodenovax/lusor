@@ -223,7 +223,11 @@ function parseAdbDevices(stdout: string): ParsedAdbDevice[] {
   return stdout.split(/\r?\n/).flatMap((line): ParsedAdbDevice[] => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("List of devices") || trimmed.startsWith("*")) return [];
-    const [serial, state, ...rest] = trimmed.split(/\s+/);
+    const [serial, ...words] = trimmed.split(/\s+/);
+    // adb writes "no permissions" as a two-word state, followed by a parenthesised hint.
+    const twoWord = words[0] === "no" && words[1] === "permissions";
+    const state = twoWord ? "no permissions" : words[0];
+    const rest = twoWord ? words.slice(2) : words.slice(1);
     if (!serial || !state) return [];
     const fields = Object.fromEntries(
       rest
@@ -240,6 +244,22 @@ function parseAdbDevices(stdout: string): ParsedAdbDevice[] {
       ...(fields.model ? { model: fields.model } : {}),
     }];
   });
+}
+
+const ADB_RECOVERY_STEPS: Readonly<Record<string, string>> = {
+  unauthorized:
+    "Accept the debugging authorization prompt on your Android phone (Wireless Debugging over Wi-Fi or USB debugging)",
+  offline:
+    "Reconnect the offline Android phone over USB, re-establish Wireless Debugging or adb connect, or restart the emulator",
+  "no permissions":
+    "Give your user permission to access the phone over USB (on Linux, install the Android udev rules and add your user to the plugdev group)",
+};
+const ADB_OTHER_STATE_STEP =
+  "Check the state adb reports for the phone, then reconnect it over USB or Wi-Fi, or restart the emulator";
+
+function adbRecoverySteps(devices: readonly ParsedAdbDevice[]): string[] {
+  const steps = [...new Set(devices.map((d) => d.state))].map((state) => ADB_RECOVERY_STEPS[state] ?? ADB_OTHER_STATE_STEP);
+  return [...new Set(steps)];
 }
 
 async function checkAdb(execImpl: ExecFn): Promise<DoctorCheck> {
@@ -297,7 +317,7 @@ async function checkAdb(execImpl: ExecFn): Promise<DoctorCheck> {
       label: "Android (adb)",
       status: "warn",
       detail: `${other.length} Android device${other.length === 1 ? "" : "s"} found, none authorized: ${details}`,
-      fix: "Accept the debugging authorization prompt on your Android phone (Wireless Debugging over Wi-Fi or USB debugging), then re-run lusor doctor.",
+      fix: `${adbRecoverySteps(other).join(". ")}, then re-run lusor doctor.`,
       meta,
     };
   }

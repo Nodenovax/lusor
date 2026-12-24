@@ -13,6 +13,8 @@
   <a href="https://discord.gg/9tET4gQPV4"><img src="https://img.shields.io/badge/Join%20the%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
+**English** · [한국어](README.ko.md)
+
 **Drive real iPhone and Android apps from Claude, ChatGPT, Cursor, Codex, Grok, Hermes, or Pi, or from code with `@lusor/sdk` and `npx lusor-ai`.** Scrape, crawl, and interact with real iOS and Android apps on your own phone or on a Lusor Phone in the cloud. Run deterministic Playwright-style `page.*` scripts when a flow is known, fall back to an AI agent when screens change, or connect Playwright itself to Chrome on Android over CDP.
 
 | Start with | Command or URL |

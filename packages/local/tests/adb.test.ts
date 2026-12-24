@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { readClipboard, writeClipboard } from "../src/clipboard.js";
 import type { ClipboardOutcome, OpenIntentOutcome, OpenIntentRequest } from "../src/device-driver.js";
 import { AdbDriver, parseAndroidWindowLockState } from "../src/drivers/adb.js";
+import { CLIP_HELPER_CLASS, CLIP_HELPER_DEX_SHA256 } from "../src/drivers/android-clip-helper/clip-helper-dex.js";
 import { parseUiautomatorXml, uiautomatorRotation } from "../src/drivers/uiautomator.js";
+import { CLIPBOARD_MAX_BYTES } from "../src/shortcuts.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lusor-adb-"));
 const fakeAdb = join(dir, "adb");
@@ -497,5 +499,369 @@ describe("AdbDriver app launch", () => {
       ["-s", "emulator-5554", "shell", "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "com.example.app"],
       ["-s", "emulator-5554", "shell", "am", "start", "-W", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", "-n", "'com.example.app/.MainActivity'"],
     ]);
+  });
+});
+
+describe("AdbDriver dynamic foldable screenSize", () => {
+  function makeCaptureStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
+    const bin = join(dir, name);
+    const logPath = `${bin}.log`;
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${logPath}"; done\necho -- >> "${logPath}"\n${scriptBody}\n`,
+      { mode: 0o755 },
+    );
+    const readCalls = (): string[][] =>
+      existsSync(logPath)
+        ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
+        : [];
+    return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls };
+  }
+
+  test("refreshes wm size across capture() calls on foldable unfold and Override size changes without dropping expanded nodes", async () => {
+    const sizeFile = join(dir, "wm-size.txt");
+    const foldableXml = `<hierarchy rotation="0">`
+      + `<node class="android.widget.FrameLayout" text="" bounds="[0,0][1856,2160]">`
+      + `<node class="android.widget.TextView" text="Left pane" bounds="[40,100][900,300]" />`
+      + `<node class="android.widget.TextView" text="Mid pane" bounds="[1050,100][1400,300]" />`
+      + `<node class="android.widget.TextView" text="Right pane" bounds="[1500,100][1820,300]" />`
+      + `</node></hierarchy>`;
+
+    const { driver: stub, readCalls } = makeCaptureStub(
+      "adb-foldable-wm-size",
+      `if [ "$3" = "shell" ] && [ "$4" = "wm" ] && [ "$5" = "size" ]; then\n`
+        + `  cat "${sizeFile}"\n`
+        + `elif [ "$3" = "exec-out" ] && [ "$4" = "uiautomator" ]; then\n`
+        + `  printf '%s\\n' '${foldableXml}'\n`
+        + `fi`,
+    );
+
+    writeFileSync(sizeFile, "Physical size: 968x2376\n");
+    const folded = await stub.capture({ captureType: "state" });
+    expect(folded.answered).toBe(true);
+    if (!folded.answered) throw new Error("expected capture reply");
+    expect(folded.reply.screen_dimensions).toBe("968x2376");
+    expect(folded.reply.screen_width).toBe(968);
+    expect(folded.reply.screen_height).toBe(2376);
+    expect(folded.reply.nodes?.map((n) => n.text).filter(Boolean)).toEqual(["Left pane"]);
+
+    writeFileSync(sizeFile, "Physical size: 1856x2160\n");
+    const unfolded = await stub.capture({ captureType: "state" });
+    expect(unfolded.answered).toBe(true);
+    if (!unfolded.answered) throw new Error("expected capture reply");
+    expect(unfolded.reply.screen_dimensions).toBe("1856x2160");
+    expect(unfolded.reply.screen_width).toBe(1856);
+    expect(unfolded.reply.screen_height).toBe(2160);
+    expect(unfolded.reply.nodes?.map((n) => n.text).filter(Boolean)).toEqual(["Left pane", "Mid pane", "Right pane"]);
+
+    writeFileSync(sizeFile, "Physical size: 1856x2160\nOverride size: 1440x2160\n");
+    const overridden = await stub.capture({ captureType: "state" });
+    expect(overridden.answered).toBe(true);
+    if (!overridden.answered) throw new Error("expected capture reply");
+    expect(overridden.reply.screen_dimensions).toBe("1440x2160");
+    expect(overridden.reply.screen_width).toBe(1440);
+    expect(overridden.reply.screen_height).toBe(2160);
+    expect(overridden.reply.nodes?.map((n) => n.text).filter(Boolean)).toEqual(["Left pane", "Mid pane"]);
+
+    const wmCalls = readCalls().filter((c) => c[2] === "shell" && c[3] === "wm" && c[4] === "size");
+    expect(wmCalls).toHaveLength(3);
+  });
+
+  test("propagates abort during screenSize() instead of swallowing it", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("cancelled"));
+    const { driver: stub, readCalls } = makeCaptureStub("adb-wm-abort", "exit 0");
+    const out = await stub.capture({ captureType: "state" }, controller.signal);
+    expect(out).toMatchObject({ answered: false, status: 503 });
+    expect(readCalls()).toEqual([]);
+  });
+});
+
+describe("AdbDriver Unicode/Hangul typing and ClipHelper fallback", () => {
+  const expectedDexPath = `/data/local/tmp/lusor-clip-${CLIP_HELPER_DEX_SHA256.slice(0, 12)}.dex`;
+
+  function makeAdbStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
+    const bin = join(dir, name);
+    const logPath = `${bin}.log`;
+    writeFileSync(
+      bin,
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${logPath}"; done\necho -- >> "${logPath}"\n${scriptBody}\n`,
+      { mode: 0o755 },
+    );
+    const readCalls = (): string[][] =>
+      existsSync(logPath)
+        ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
+        : [];
+    return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls };
+  }
+
+  test("keeps pure ASCII type and type_secret strictly on adb shell input text with zero clipboard calls", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-ascii-only", "exit 0");
+    expect(await stub.dispatch({ verb: "type", params: { text: "hello world" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(await stub.dispatch({ verb: "type_secret", params: { text: "s3cr3t-pass" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(readCalls()).toEqual([
+      ["-s", "emulator-5554", "shell", "input", "text", "hello%sworld"],
+      ["-s", "emulator-5554", "shell", "input", "text", "s3cr3t\\-pass"],
+    ]);
+  });
+
+  test("types Korean Hangul, mixed Unicode, multi-line, leading dash, quotes, and emoji via cmd clipboard when supported", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-cmd-clip-ok", "exit 0");
+
+    expect(await stub.dispatch({ verb: "type", params: { text: "강남 맛집" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(await stub.dispatch({ verb: "type", params: { text: "쿠팡" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(await stub.dispatch({ verb: "type", params: { text: "강남 맛집\nASCII line\n-쿠팡 'quote' \"dbl\" 🔥" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+
+    expect(readCalls()).toEqual([
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", "'강남 맛집'"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "279"],
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", "'쿠팡'"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "279"],
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", "'강남 맛집'"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "279"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "66"],
+      ["-s", "emulator-5554", "shell", "input", "text", "ASCII%sline"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "66"],
+      ["-s", "emulator-5554", "shell", "'cmd'", "'clipboard'", "'set-text'", "'-쿠팡 '\\''quote'\\'' \"dbl\" 🔥'"],
+      ["-s", "emulator-5554", "shell", "input", "keyevent", "279"],
+    ]);
+  });
+
+  test("falls back automatically to ClipHelper when cmd clipboard returns No shell command implementation and caches helper backend", async () => {
+    const dexStagedFlag = join(dir, "dex-staged.flag");
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-clip-helper-fallback",
+      `if [ "$3" = "shell" ] && [ "$4" = "'cmd'" ] && [ "$5" = "'clipboard'" ]; then\n`
+        + `  printf 'No shell command implementation.\\n'\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "shell" ] && [ "$4" = "test" ] && [ "$5" = "-f" ]; then\n`
+        + `  [ -f "${dexStagedFlag}" ] && exit 0 || exit 1\n`
+        + `elif [ "$3" = "push" ]; then\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "shell" ]; then\n`
+        + `  case "$4" in\n`
+        + `    chmod\\ 0444*)\n`
+        + `      touch "${dexStagedFlag}"\n`
+        + `      exit 0\n`
+        + `      ;;\n`
+        + `    *"${CLIP_HELPER_CLASS} get"*)\n`
+        + `      printf 'text:%s\\n' "${Buffer.from("강남 맛집", "utf8").toString("base64")}"\n`
+        + `      exit 0\n`
+        + `      ;;\n`
+        + `  esac\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+
+    const first = await stub.dispatch({ verb: "type", params: { text: "강남 맛집" } });
+    expect(first).toMatchObject({ answered: true, reply: { ok: true } });
+
+    const second = await stub.dispatch({ verb: "type", params: { text: "쿠팡" } });
+    expect(second).toMatchObject({ answered: true, reply: { ok: true } });
+
+    const readBack = await readClipboard({ driver: stub, platform: "android" });
+    expect(readBack).toEqual({ ok: true, text: "강남 맛집" });
+
+    const all = readCalls();
+    const cmdProbeCalls = all.filter((c) => c[3] === "'cmd'" && c[4] === "'clipboard'");
+    expect(cmdProbeCalls).toHaveLength(1);
+
+    const pushCalls = all.filter((c) => c[2] === "push");
+    expect(pushCalls).toHaveLength(1);
+    expect(pushCalls[0]![4]).toMatch(/^\/data\/local\/tmp\/\.lusor-clip-[0-9a-f-]{36}\.tmp$/);
+
+    const installCall = all.find((c) => c[2] === "shell" && c[3]?.startsWith("chmod 0444 "));
+    expect(installCall?.[3]).toContain(`mv -f '${pushCalls[0]![4]}' '${expectedDexPath}'`);
+
+    const helperSetCalls = all.filter((c) => c[2] === "shell" && c[3]?.includes(`${CLIP_HELPER_CLASS} set `));
+    expect(helperSetCalls.map((c) => c[3])).toEqual([
+      `CLASSPATH='${expectedDexPath}' app_process / ${CLIP_HELPER_CLASS} set '${Buffer.from("강남 맛집", "utf8").toString("base64")}'`,
+      `CLASSPATH='${expectedDexPath}' app_process / ${CLIP_HELPER_CLASS} set '${Buffer.from("쿠팡", "utf8").toString("base64")}'`,
+    ]);
+
+    const pasteCalls = all.filter((c) => c[2] === "shell" && c[3] === "input" && c[4] === "keyevent" && c[5] === "279");
+    expect(pasteCalls).toHaveLength(2);
+  });
+
+  test("type_secret with Hangul routes directly to ClipHelper set-secret-file with umask 077 pre-create, cleans local/remote temps, and clears clipboard", async () => {
+    const secret = "비밀번호-강남-2026!";
+    const capturedSecretFile = join(dir, "pushed-secret.txt");
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-secret-hangul",
+      `if [ "$3" = "shell" ] && [ "$4" = "test" ] && [ "$5" = "-f" ]; then\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "push" ]; then\n`
+        + `  cp "$4" "${capturedSecretFile}"\n`
+        + `  exit 0\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+
+    const out = await stub.dispatch({ verb: "type_secret", params: { text: secret } });
+    expect(out).toMatchObject({ answered: true, reply: { ok: true } });
+
+    const all = readCalls();
+    expect(all.some((c) => c[3] === "'cmd'" && c[4] === "'clipboard'")).toBe(false);
+
+    const flatCmds = all.map((c) => c.join(" "));
+    const secretB64 = Buffer.from(secret, "utf8").toString("base64");
+    for (const cmd of flatCmds) {
+      expect(cmd).not.toContain(secret);
+      expect(cmd).not.toContain(secretB64);
+    }
+
+    expect(readFileSync(capturedSecretFile, "utf8")).toBe(secret);
+
+    const pushIdx = all.findIndex((c) => c[2] === "push");
+    expect(pushIdx).toBeGreaterThan(-1);
+    const localTemp = all[pushIdx]![3]!;
+    const remoteTemp = all[pushIdx]![4]!;
+    expect(remoteTemp).toMatch(/^\/data\/local\/tmp\/\.lusor-clip-secret-[0-9a-f-]{36}\.txt$/);
+    expect(existsSync(localTemp)).toBe(false);
+
+    const preCreateIdx = all.findIndex((c) =>
+      c[2] === "shell" && c[3] === `umask 077 && : > '${remoteTemp}'`,
+    );
+    expect(preCreateIdx).toBeGreaterThan(-1);
+    expect(preCreateIdx).toBeLessThan(pushIdx);
+
+    const setSecretIdx = all.findIndex((c) =>
+      c[2] === "shell" && c[3] === `chmod 0600 '${remoteTemp}' && CLASSPATH='${expectedDexPath}' app_process / ${CLIP_HELPER_CLASS} set-secret-file '${remoteTemp}'`,
+    );
+    expect(setSecretIdx).toBeGreaterThan(pushIdx);
+
+    const rmIdx = all.findIndex((c) => c[2] === "shell" && c[3] === "rm" && c[4] === "-f" && c[5] === `'${remoteTemp}'`);
+    expect(rmIdx).toBeGreaterThan(setSecretIdx);
+
+    const pasteIdx = all.findIndex((c) => c[2] === "shell" && c[3] === "input" && c[4] === "keyevent" && c[5] === "279");
+    expect(pasteIdx).toBeGreaterThan(rmIdx);
+
+    const clearIdx = all.findIndex((c) =>
+      c[2] === "shell" && c[3] === `CLASSPATH='${expectedDexPath}' app_process / ${CLIP_HELPER_CLASS} set ''`,
+    );
+    expect(clearIdx).toBeGreaterThan(pasteIdx);
+  });
+
+  test("type_secret does not push secret bytes when remote umask 077 pre-create fails, and still cleans up", async () => {
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-secret-precreate-fail",
+      `if [ "$3" = "shell" ] && [ "$4" = "test" ] && [ "$5" = "-f" ]; then\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "shell" ]; then\n`
+        + `  case "$4" in\n`
+        + `    umask\\ 077*)\n`
+        + `      printf 'Read-only file system\\n' >&2\n`
+        + `      exit 1\n`
+        + `      ;;\n`
+        + `  esac\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+
+    const out = await stub.dispatch({ verb: "type_secret", params: { text: "비밀번호" } });
+    expect(out).toMatchObject({
+      answered: true,
+      reply: { ok: false, error: expect.stringContaining("could not create input") },
+    });
+
+    const all = readCalls();
+    expect(all.some((c) => c[2] === "push")).toBe(false);
+    expect(all.some((c) => c[2] === "shell" && c[3] === "rm" && c[4] === "-f")).toBe(true);
+    expect(all.some((c) => c[2] === "shell" && c[3] === "input" && c[4] === "keyevent" && c[5] === "279")).toBe(false);
+  });
+
+  test("type_secret still clears clipboard to empty string in finally when KEYCODE_PASTE fails", async () => {
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-secret-paste-fail",
+      `if [ "$3" = "shell" ] && [ "$4" = "input" ] && [ "$5" = "keyevent" ] && [ "$6" = "279" ]; then\n`
+        + `  printf 'Error: paste failed\\n' >&2\n`
+        + `  exit 1\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+
+    const out = await stub.dispatch({ verb: "type_secret", params: { text: "비밀번호" } });
+    expect(out).toMatchObject({ answered: true, reply: { ok: false, error: "Error: paste failed" } });
+
+    const all = readCalls();
+    expect(
+      all.some((c) => c[2] === "shell" && c[3] === `CLASSPATH='${expectedDexPath}' app_process / ${CLIP_HELPER_CLASS} set ''`),
+    ).toBe(true);
+  });
+
+  test("returns explicit error without silently dropping text when both cmd clipboard and ClipHelper fail", async () => {
+    const { driver: stub, readCalls } = makeAdbStub(
+      "adb-clip-both-fail",
+      `if [ "$3" = "shell" ] && [ "$4" = "'cmd'" ] && [ "$5" = "'clipboard'" ]; then\n`
+        + `  printf 'No shell command implementation.\\n'\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "shell" ] && [ "$4" = "test" ]; then\n`
+        + `  exit 0\n`
+        + `elif [ "$3" = "shell" ]; then\n`
+        + `  case "$4" in\n`
+        + `    *"${CLIP_HELPER_CLASS}"*)\n`
+        + `      printf 'UnsupportedOperationException: no compatible setPrimaryClip method on IClipboard\\n' >&2\n`
+        + `      exit 1\n`
+        + `      ;;\n`
+        + `  esac\n`
+        + `fi\n`
+        + `exit 0`,
+    );
+
+    const out = await stub.dispatch({ verb: "type", params: { text: "강남 맛집" } });
+    expect(out).toMatchObject({
+      answered: true,
+      reply: { ok: false, error: expect.stringContaining("clipboard helper") },
+    });
+    const pasteCalls = readCalls().filter((c) => c[2] === "shell" && c[3] === "input" && c[4] === "keyevent" && c[5] === "279");
+    expect(pasteCalls).toEqual([]);
+  });
+
+  test("rejects oversized non-ASCII text before calling adb", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-oversized-unicode", "exit 0");
+    const huge = "가".repeat(Math.ceil(CLIPBOARD_MAX_BYTES / 3) + 1);
+    const out = await stub.dispatch({ verb: "type", params: { text: huge } });
+    expect(out).toMatchObject({
+      answered: true,
+      reply: { ok: false, error: expect.stringContaining(`at most ${CLIPBOARD_MAX_BYTES} fit`) },
+    });
+    expect(readCalls()).toEqual([]);
+  });
+
+  test("uses ClipHelper set-file (not set-secret-file) for large non-secret payloads over 16384 bytes", async () => {
+    const large = "가".repeat(6000);
+    const { driver: stub, readCalls } = makeAdbStub("adb-large-clip", "exit 0");
+    const res = await writeClipboard({ driver: stub, platform: "android", text: large });
+    expect(res).toEqual({ ok: true });
+
+    const all = readCalls();
+    expect(all.some((c) => c[3] === "'cmd'" && c[4] === "'clipboard'")).toBe(false);
+    expect(all.some((c) => c[2] === "shell" && c[3]?.includes(`${CLIP_HELPER_CLASS} set-file `))).toBe(true);
+    expect(all.some((c) => c[2] === "shell" && c[3]?.includes(`${CLIP_HELPER_CLASS} set-secret-file `))).toBe(false);
+    expect(all.some((c) => c[2] === "shell" && c[3] === "rm" && c[4] === "-f")).toBe(true);
+  });
+
+  test("supports key verb with 'paste' key name (KEYCODE_PASTE = 279)", async () => {
+    const { driver: stub, readCalls } = makeAdbStub("adb-key-paste", "exit 0");
+    expect(await stub.dispatch({ verb: "key", params: { key: "paste" } })).toMatchObject({
+      answered: true,
+      reply: { ok: true },
+    });
+    expect(readCalls()).toEqual([["-s", "emulator-5554", "shell", "input", "keyevent", "279"]]);
   });
 });

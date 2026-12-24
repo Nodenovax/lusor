@@ -4,10 +4,18 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.7 (2026-12-24)
+
+- **Local Android Hangul/Unicode typing and foldable display sizing (`packages/local`, `packages/cli`, `lusor-ai@0.2.7`).** Local Android `adb` runs now type Korean Hangul and full Unicode via an embedded MIT clipboard helper and `KEYCODE_PASTE` (with `EXTRA_IS_SENSITIVE` marking and clipboard cleanup for Unicode secrets, while pure ASCII stays on `input text`), and refresh `wm size` on every capture so foldables update bounds mid-run without clipping.
+- **Korean app recognition and Korean README (`packages/format`, `README.ko.md`, `README.md`).** Added 9 Korean app names (Baemin, CatchTable, Coupang, KakaoMap, KakaoTalk, KORAIL, Naver, Naver Map, Olive Young) to `@lusor/format`, added `README.ko.md`, and linked it from the top of `README.md`.
+- Updated lusor doctor to show different recovery steps for offline Android devices, missing USB permissions and pending authorization. [#87](https://github.com/lusor-ai/lusor/pull/87) by [@leonhelfinger](https://github.com/leonhelfinger).
+
 ## 0.7.6 (2026-12-23)
 
 - **MIT License for root, CLI, local driver, and agent runner (`LICENSE`, `NOTICE`, `packages/cli`, `packages/local`, `apps/agent-service`).** Switched the repository root, `lusor-ai` CLI, `@lusor/local`, and `apps/agent-service` to the MIT License while keeping `BSD-3-Clause` on `apps/ios-wda`.
-- **CLI `--code-file` and Android XML parser fixes (`packages/cli`, `packages/local`, `lusor-ai@0.2.6`).** Added `--code-file` (and `-` for stdin) for multi-line `lusor interact` scripts, clarified direct-action vs snapshot field names, preserved Android `uiautomator` nodes with single-quoted attributes, and parsed Android 16+ `drawing-order` for layered visibility checks.
+- **CLI `--code-file` and snapshot field docs (`packages/cli`, `lusor-ai@0.2.6`).** Added `--code-file` (and `-` for stdin) for multi-line `lusor interact` scripts and clarified direct-action vs snapshot field names.
+- Fixed Android screen reads that skipped elements with single-quoted XML attributes. [#71](https://github.com/lusor-ai/lusor/pull/71) by [@kaustumbh7](https://github.com/kaustumbh7).
+- Added Android 16 drawing order to local screen reads so Lusor can compare overlapping controls. [#77](https://github.com/lusor-ai/lusor/pull/77) by [@kaustumbh7](https://github.com/kaustumbh7).
 - **Mobile README preview and integrations (`README.md`, `integrations/n8n/`, `skills-unverified/`).** Replaced the bare hero video URL in `README.md` with a clickable animated GIF preview for mobile web, added `n8n-nodes-lusor@0.2.0` webhook triggers, and merged new community app skills.
 
 ## 0.7.5 (2026-12-22)

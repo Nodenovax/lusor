@@ -625,3 +625,54 @@ describe("runDoctor", () => {
     }
   });
 });
+
+describe("runDoctor adb recovery", () => {
+  async function adbCheck(lines: string[]) {
+    const report = await runDoctor({
+      homeDir: makeTempDir(),
+      cwd: makeTempDir(),
+      env: {},
+      whichImpl: () => undefined,
+      execImpl: makeExec({
+        adb: { ok: true, code: 0, stderr: "", stdout: ["List of devices attached", ...lines].join("\n") + "\n" },
+      }),
+      fetchImpl: mockFetch({}),
+    });
+    return report.checks.find((c) => c.id === "adb");
+  }
+
+  test("keeps the authorization prompt advice for an unauthorized phone", async () => {
+    const check = await adbCheck(["R3CN123456A            unauthorized usb:1-1"]);
+    expect(check?.status).toBe("warn");
+    expect(check?.detail).toBe("1 Android device found, none authorized: R3CN123456A (unauthorized)");
+    expect(check?.fix).toBe(
+      "Accept the debugging authorization prompt on your Android phone (Wireless Debugging over Wi-Fi or USB debugging), then re-run lusor doctor.",
+    );
+  });
+
+  test("tells an offline phone to reconnect instead of asking for the authorization prompt", async () => {
+    const check = await adbCheck(["R3CN123456A            offline usb:1-1"]);
+    expect(check?.status).toBe("warn");
+    expect(check?.detail).toBe("1 Android device found, none authorized: R3CN123456A (offline)");
+    expect(check?.fix).toContain("Reconnect the offline Android phone");
+    expect(check?.fix).not.toContain("authorization prompt");
+  });
+
+  test("reads the two-word no permissions state and points to USB permissions", async () => {
+    const check = await adbCheck([
+      "R3CN123456A            no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html] usb:1-1",
+    ]);
+    expect(check?.detail).toBe("1 Android device found, none authorized: R3CN123456A (no permissions)");
+    expect(check?.meta?.devices).toEqual([{ serial: "R3CN123456A", state: "no permissions", connection: "usb" }]);
+    expect(check?.fix).toContain("udev rules");
+    expect(check?.fix).not.toContain("authorization prompt");
+  });
+
+  test("gives one recovery step per state when offline and unauthorized phones are mixed", async () => {
+    const check = await adbCheck(["R3CN123456A            offline usb:1-1", "ZY22BBBBBBB            unauthorized usb:1-2", "emulator-5554          offline"]);
+    expect(check?.detail).toBe("3 Android devices found, none authorized: R3CN123456A (offline), ZY22BBBBBBB (unauthorized), emulator-5554 (offline)");
+    expect(check?.fix).toContain("Reconnect the offline Android phone");
+    expect(check?.fix).toContain("authorization prompt");
+    expect(check?.fix?.match(/Reconnect the offline Android phone/g)?.length).toBe(1);
+  });
+});

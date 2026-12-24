@@ -13,9 +13,12 @@ import { ANDROID_FOREGROUND_COMMAND, foregroundActivity, foregroundPackage } fro
 import { boundedStreamPull, pinnedFileConfinement } from "../file-confinement.js";
 import { LAUNCHABLE_APPS_COMMAND } from "../launchable-apps.js";
 import {
-  buildAmStartArgs, CLIPBOARD_MAX_BYTES, decodeFileBase64, DEVICE_FILE_MAX_BYTES, parseAndroidNotifications, shQuote,
-  validateOpenIntent,
+  buildAmStartArgs, CLIPBOARD_MAX_BYTES, decodeFileBase64, DEVICE_FILE_MAX_BYTES, isCanonicalBase64,
+  parseAndroidNotifications, shQuote, validateOpenIntent,
 } from "../shortcuts.js";
+import {
+  CLIP_HELPER_CLASS, CLIP_HELPER_DEX_BASE64, CLIP_HELPER_DEX_SHA256,
+} from "./android-clip-helper/clip-helper-dex.js";
 import { parseUiautomatorXml, uiautomatorPackage, uiautomatorRotation, type ScreenSize } from "./uiautomator.js";
 
 interface AdbResult {
@@ -27,6 +30,7 @@ interface AdbResult {
 
 type Params = Record<string, unknown>;
 type Step = { ok: true; detail?: Record<string, unknown> } | { ok: false; error: string; unsupported?: true };
+type ClipHelperSetMode = "inline" | "file" | "secret-file";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const CAPTURE_TIMEOUT_MS = 20_000;
@@ -35,13 +39,18 @@ const FILE_TIMEOUT_MS = 120_000;
 const CDP_VERSION_TIMEOUT_MS = 5_000;
 const PULL_HEADER_MAX_BYTES = 64;
 const CLIPBOARD_UNSUPPORTED = /No shell command implementation|Unknown command|Can't find service|not supported|unsupported/i;
+const CLIP_HELPER_DEVICE_PATH = `${pinnedFileConfinement.runtimeRoot}lusor-clip-${CLIP_HELPER_DEX_SHA256.slice(0, 12)}.dex`;
+const CLIP_HELPER_INLINE_MAX_BYTES = 16_384;
+const CLIP_HELPER_MISSING = /ClassNotFoundException|No such file|Unable to open|Failed to open/i;
+const SECRET_PASTE_CLEAR_DELAY_MS = 150;
 const KEYCODE_ENTER = 66;
 const KEYCODE_DEL = 67;
 const KEYCODE_MOVE_END = 123;
+const KEYCODE_PASTE = 279;
 const KEYS: Record<string, number> = {
   home: 3, back: 4, enter: 66, return: 66, delete: 67, backspace: 67, del: 67, tab: 61, space: 62, escape: 111,
   recent: 187, recents: 187, app_switch: 187, menu: 82, search: 84, power: 26, volume_up: 24, volume_down: 25,
-  up: 19, down: 20, left: 21, right: 22, dpad_up: 19, dpad_down: 20, dpad_left: 21, dpad_right: 22,
+  up: 19, down: 20, left: 21, right: 22, dpad_up: 19, dpad_down: 20, dpad_left: 21, dpad_right: 22, paste: 279,
 };
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$/;
 const ACTIVITY = /^\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/;
@@ -167,8 +176,42 @@ function adbTextArgs(text: string): string[] {
 function textProblem(verb: string, text: string): string | undefined {
   if (text === "") return `${verb} params missing 'text'`;
   if (text.includes("\0")) return `${verb}: text may not contain NUL bytes`;
-  if (/[^\x00-\x7f]/.test(text)) return `${verb}: adb input types ASCII text only`;
+  if (/[^\x00-\x7f]/.test(text)) {
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > CLIPBOARD_MAX_BYTES) {
+      return `${verb}: text is ${bytes} bytes of UTF-8; at most ${CLIPBOARD_MAX_BYTES} fit`;
+    }
+  }
   return undefined;
+}
+
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function clipboardRefusal(status: number, reason: string, unsupported?: "driver"): ClipboardOutcome {
+  return { answered: false, status, body: JSON.stringify(unsupported ? { unsupported, reason } : { reason }) };
+}
+
+function clipboardOutcomeError(outcome: Extract<ClipboardOutcome, { answered: false }>): string {
+  try {
+    const parsed: unknown = JSON.parse(outcome.body);
+    if (typeof parsed === "object" && parsed !== null && "reason" in parsed && typeof parsed.reason === "string" && parsed.reason !== "") {
+      return parsed.reason;
+    }
+  } catch {}
+  return `clipboard failed (HTTP ${outcome.status})`;
 }
 
 function int(params: Params, ...names: string[]): number | undefined {
@@ -244,7 +287,9 @@ function parseResolvedLauncherActivity(stdout: string, expectedPkg: string): str
 }
 
 export class AdbDriver implements DeviceDriver {
-  private physicalSize: Promise<ScreenSize | undefined> | undefined;
+  private clipboardBackend: "cmd" | "helper" = "cmd";
+  private clipHelperStaged = false;
+  private clipHelperStaging: Promise<void> | undefined;
 
   constructor(readonly serial: string, readonly artifactDir: string, private readonly adbPath = "adb") {}
 
@@ -283,20 +328,61 @@ export class AdbDriver implements DeviceDriver {
     return this.keys(Array<number>(200).fill(KEYCODE_DEL), signal);
   }
 
-  private async typeText(text: string, signal?: AbortSignal): Promise<Step> {
-    const lines = text.split(/\r?\n/);
-    for (const [i, line] of lines.entries()) {
-      if (i > 0) {
-        const enter = await this.keys([KEYCODE_ENTER], signal);
-        if (!enter.ok) return enter;
-      }
-      if (line === "") continue;
-      for (const arg of adbTextArgs(line)) {
-        const typed = await this.input(["text", arg], signal, DEFAULT_TIMEOUT_MS + arg.length * 50);
-        if (!typed.ok) return typed;
-      }
+  private async typeAsciiLine(line: string, signal?: AbortSignal): Promise<Step> {
+    for (const arg of adbTextArgs(line)) {
+      const typed = await this.input(["text", arg], signal, DEFAULT_TIMEOUT_MS + arg.length * 50);
+      if (!typed.ok) return typed;
     }
     return { ok: true };
+  }
+
+  private async typeText(verb: string, text: string, signal?: AbortSignal, secret = false): Promise<Step> {
+    const lines = text.split(/\r?\n/);
+    if (!/[^\x00-\x7f]/.test(text)) {
+      for (const [i, line] of lines.entries()) {
+        if (i > 0) {
+          const enter = await this.keys([KEYCODE_ENTER], signal);
+          if (!enter.ok) return enter;
+        }
+        if (line === "") continue;
+        const typed = await this.typeAsciiLine(line, signal);
+        if (!typed.ok) return typed;
+      }
+      return { ok: true };
+    }
+
+    let clipboardTouched = false;
+    try {
+      for (const [i, line] of lines.entries()) {
+        if (i > 0) {
+          const enter = await this.keys([KEYCODE_ENTER], signal);
+          if (!enter.ok) return enter;
+        }
+        if (line === "") continue;
+        if (!/[^\x00-\x7f]/.test(line)) {
+          const typed = await this.typeAsciiLine(line, signal);
+          if (!typed.ok) return typed;
+          continue;
+        }
+        const written = await this.setClipboardText(line, signal, secret);
+        if (!written.answered) {
+          if (signal?.aborted) {
+            clipboardTouched = true;
+            throw signal.reason ?? new Error("aborted");
+          }
+          return { ok: false, error: `${verb}: ${clipboardOutcomeError(written)}` };
+        }
+        clipboardTouched = true;
+        const pasted = await this.keys([KEYCODE_PASTE], signal);
+        if (!pasted.ok) return pasted;
+        if (secret) await delay(SECRET_PASTE_CLEAR_DELAY_MS, signal);
+      }
+      return { ok: true };
+    } finally {
+      if (secret && clipboardTouched) {
+        await this.clipHelperSet("", "inline").catch(() => undefined);
+      }
+    }
   }
 
   private async swipe(verb: "swipe" | "drag", p: Params, defaultMs: number, signal?: AbortSignal): Promise<Step> {
@@ -373,7 +459,7 @@ export class AdbDriver implements DeviceDriver {
           const cleared = await this.clearFocused(signal);
           if (!cleared.ok) return cleared;
         }
-        return this.typeText(text, signal);
+        return this.typeText(verb, text, signal, verb === "type_secret");
       }
       case "clear": {
         const focus = await this.focusTarget(p, signal);
@@ -466,16 +552,20 @@ export class AdbDriver implements DeviceDriver {
     return { answered: true, reply };
   }
 
-  private screenSize(signal?: AbortSignal): Promise<ScreenSize | undefined> {
-    this.physicalSize ??= this.adb(["shell", "wm", "size"], signal).then((r) => {
+  private async screenSize(signal?: AbortSignal): Promise<ScreenSize | undefined> {
+    try {
+      const r = await this.adb(["shell", "wm", "size"], signal);
+      if (r.code !== 0) return undefined;
       const printed = r.stdout.toString("utf8");
-      const m = /Override size: (\d+)x(\d+)/.exec(printed) ?? /Physical size: (\d+)x(\d+)/.exec(printed);
-      return m ? { width: Number(m[1]), height: Number(m[2]) } : undefined;
-    }).catch(() => undefined);
-    return this.physicalSize.then((size) => {
-      if (!size) this.physicalSize = undefined;
-      return size;
-    });
+      const m = /Override size:\s*(\d+)x(\d+)/.exec(printed) ?? /Physical size:\s*(\d+)x(\d+)/.exec(printed);
+      if (!m) return undefined;
+      const width = Number(m[1]);
+      const height = Number(m[2]);
+      return width > 0 && height > 0 ? { width, height } : undefined;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      return undefined;
+    }
   }
 
   private async dumpXml(signal?: AbortSignal): Promise<string> {
@@ -634,30 +724,168 @@ export class AdbDriver implements DeviceDriver {
     return { ok: true, detail: { notification } };
   }
 
-  async clipboard(request: ClipboardRequest, signal?: AbortSignal): Promise<ClipboardOutcome> {
-    const refuse = (status: number, reason: string, unsupported?: "driver"): ClipboardOutcome =>
-      ({ answered: false, status, body: JSON.stringify(unsupported ? { unsupported, reason } : { reason }) });
-    let args: string[];
-    if (request?.action === "get") {
-      args = ["cmd", "clipboard", "get-text"];
-    } else if (request?.action === "set" && typeof request.text === "string") {
-      if (request.text.includes("\0")) return refuse(400, "the clipboard text may not contain NUL bytes");
-      const bytes = Buffer.byteLength(request.text, "utf8");
-      if (bytes > CLIPBOARD_MAX_BYTES) return refuse(413, `the text is ${bytes} bytes of UTF-8; at most ${CLIPBOARD_MAX_BYTES} fit`);
-      args = ["cmd", "clipboard", "set-text", request.text];
-    } else {
-      return refuse(400, "the clipboard request must be get, or set with text");
+  private async stageClipHelper(signal?: AbortSignal): Promise<void> {
+    const exists = await this.adb(["shell", "test", "-f", shQuote(CLIP_HELPER_DEVICE_PATH)], signal);
+    if (exists.code === 0) return;
+    const remoteTmp = `${pinnedFileConfinement.runtimeRoot}.lusor-clip-${randomUUID()}.tmp`;
+    let dir: string | undefined;
+    let pushAttempted = false;
+    let placedOk = false;
+    try {
+      dir = await mkdtemp(join(tmpdir(), "lusor-clip-"));
+      const localDex = join(dir, "clip-helper.dex");
+      await writeFile(localDex, Buffer.from(CLIP_HELPER_DEX_BASE64, "base64"), { mode: 0o600 });
+      pushAttempted = true;
+      const pushed = await this.adb(["push", localDex, remoteTmp], signal);
+      if (pushed.code !== 0) throw new Error(`push clip helper failed (${firstLine(pushed)})`);
+      const placed = await this.adb(
+        ["shell", `chmod 0444 ${shQuote(remoteTmp)} && mv -f ${shQuote(remoteTmp)} ${shQuote(CLIP_HELPER_DEVICE_PATH)}`],
+        signal,
+      );
+      if (placed.code !== 0) throw new Error(`install clip helper failed (${firstLine(placed)})`);
+      placedOk = true;
+    } finally {
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      if (pushAttempted && !placedOk) await this.adb(["shell", "rm", "-f", shQuote(remoteTmp)]).catch(() => undefined);
+    }
+  }
+
+  private async ensureClipHelper(signal?: AbortSignal): Promise<void> {
+    if (this.clipHelperStaged) return;
+    if (this.clipHelperStaging) {
+      await this.clipHelperStaging;
+      return;
+    }
+    const staging = this.stageClipHelper(signal);
+    this.clipHelperStaging = staging;
+    try {
+      await staging;
+      this.clipHelperStaged = true;
+    } finally {
+      if (this.clipHelperStaging === staging) this.clipHelperStaging = undefined;
+    }
+  }
+
+  private clipHelperFailure(r: AdbResult): ClipboardOutcome {
+    const combined = `${r.stdout.toString("utf8")}\n${r.stderr}`;
+    if (CLIP_HELPER_MISSING.test(combined)) this.clipHelperStaged = false;
+    if (/UnsupportedOperationException/i.test(combined)) {
+      return clipboardRefusal(501, `this Android build does not support the clipboard helper (${firstLine(r)})`, "driver");
+    }
+    return clipboardRefusal(503, `the clipboard helper failed (${firstLine(r)})`);
+  }
+
+  private async clipHelperGet(signal?: AbortSignal): Promise<ClipboardOutcome> {
+    try {
+      await this.ensureClipHelper(signal);
+      const r = await this.adb(
+        ["shell", `CLASSPATH=${shQuote(CLIP_HELPER_DEVICE_PATH)} app_process / ${CLIP_HELPER_CLASS} get`],
+        signal,
+      );
+      if (r.code !== 0) return this.clipHelperFailure(r);
+      const line = r.stdout.toString("utf8").split(/\r?\n/).find((l) => l.startsWith("text:"));
+      if (line === undefined) return clipboardRefusal(503, `the clipboard helper returned unexpected output (${firstLine(r)})`);
+      const encoded = line.slice("text:".length).trim();
+      if (!isCanonicalBase64(encoded)) return clipboardRefusal(503, "the clipboard helper returned malformed base64");
+      return { answered: true, reply: { text: Buffer.from(encoded, "base64").toString("utf8") } };
+    } catch (err) {
+      return clipboardRefusal(503, `adb: ${errorText(err)}`);
+    }
+  }
+
+  private async clipHelperSet(text: string, mode: ClipHelperSetMode, signal?: AbortSignal): Promise<ClipboardOutcome> {
+    try {
+      await this.ensureClipHelper(signal);
+      if (mode === "file" || mode === "secret-file") {
+        const prefix = mode === "secret-file" ? ".lusor-clip-secret-" : ".lusor-clip-in-";
+        const remotePath = `${pinnedFileConfinement.runtimeRoot}${prefix}${randomUUID()}.txt`;
+        let dir: string | undefined;
+        let remoteTouched = false;
+        try {
+          dir = await mkdtemp(join(tmpdir(), "lusor-clip-in-"));
+          const localPath = join(dir, "text.txt");
+          await writeFile(localPath, Buffer.from(text, "utf8"), { mode: 0o600 });
+          remoteTouched = true;
+          if (mode === "secret-file") {
+            const created = await this.adb(["shell", `umask 077 && : > ${shQuote(remotePath)}`], signal);
+            if (created.code !== 0) return clipboardRefusal(503, `the clipboard helper could not create input (${firstLine(created)})`);
+          }
+          const pushed = await this.adb(["push", localPath, remotePath], signal);
+          if (pushed.code !== 0) return clipboardRefusal(503, `the clipboard helper could not push input (${firstLine(pushed)})`);
+          const helperCmd = mode === "secret-file" ? "set-secret-file" : "set-file";
+          const r = await this.adb(
+            ["shell", `chmod 0600 ${shQuote(remotePath)} && CLASSPATH=${shQuote(CLIP_HELPER_DEVICE_PATH)} app_process / ${CLIP_HELPER_CLASS} ${helperCmd} ${shQuote(remotePath)}`],
+            signal,
+          );
+          if (r.code !== 0) return this.clipHelperFailure(r);
+          return { answered: true, reply: { ok: true } };
+        } finally {
+          if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+          if (remoteTouched) await this.adb(["shell", "rm", "-f", shQuote(remotePath)]).catch(() => undefined);
+        }
+      }
+      const encoded = Buffer.from(text, "utf8").toString("base64");
+      const r = await this.adb(
+        ["shell", `CLASSPATH=${shQuote(CLIP_HELPER_DEVICE_PATH)} app_process / ${CLIP_HELPER_CLASS} set ${shQuote(encoded)}`],
+        signal,
+      );
+      if (r.code !== 0) return this.clipHelperFailure(r);
+      return { answered: true, reply: { ok: true } };
+    } catch (err) {
+      return clipboardRefusal(503, `adb: ${errorText(err)}`);
+    }
+  }
+
+  private async setClipboardText(text: string, signal?: AbortSignal, secret = false): Promise<ClipboardOutcome> {
+    if (text.includes("\0")) return clipboardRefusal(400, "the clipboard text may not contain NUL bytes");
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > CLIPBOARD_MAX_BYTES) return clipboardRefusal(413, `the text is ${bytes} bytes of UTF-8; at most ${CLIPBOARD_MAX_BYTES} fit`);
+    if (secret) {
+      return this.clipHelperSet(text, "secret-file", signal);
+    }
+    if (bytes > CLIP_HELPER_INLINE_MAX_BYTES) {
+      return this.clipHelperSet(text, "file", signal);
+    }
+    if (this.clipboardBackend === "helper") {
+      return this.clipHelperSet(text, "inline", signal);
     }
     let r: AdbResult;
     try {
-      r = await this.adb(["shell", ...args.map(shQuote)], signal);
+      r = await this.adb(["shell", ...["cmd", "clipboard", "set-text", text].map(shQuote)], signal);
     } catch (err) {
-      return refuse(503, `adb: ${errorText(err)}`);
+      return clipboardRefusal(503, `adb: ${errorText(err)}`);
     }
     const unsupported = clipboardUnsupported(r);
-    if (unsupported) return refuse(501, `this Android build has no clipboard shell command (${unsupported})`, "driver");
-    if (r.code !== 0) return refuse(503, `the clipboard command failed (${firstLine(r)})`);
-    if (request.action === "set") return { answered: true, reply: { ok: true } };
+    if (unsupported) {
+      this.clipboardBackend = "helper";
+      return this.clipHelperSet(text, "inline", signal);
+    }
+    if (r.code !== 0) return clipboardRefusal(503, `the clipboard command failed (${firstLine(r)})`);
+    return { answered: true, reply: { ok: true } };
+  }
+
+  async clipboard(request: ClipboardRequest, signal?: AbortSignal): Promise<ClipboardOutcome> {
+    if (request?.action === "set" && typeof request.text === "string") {
+      return this.setClipboardText(request.text, signal, false);
+    }
+    if (request?.action !== "get") {
+      return clipboardRefusal(400, "the clipboard request must be get, or set with text");
+    }
+    if (this.clipboardBackend === "helper") {
+      return this.clipHelperGet(signal);
+    }
+    let r: AdbResult;
+    try {
+      r = await this.adb(["shell", ...["cmd", "clipboard", "get-text"].map(shQuote)], signal);
+    } catch (err) {
+      return clipboardRefusal(503, `adb: ${errorText(err)}`);
+    }
+    const unsupported = clipboardUnsupported(r);
+    if (unsupported) {
+      this.clipboardBackend = "helper";
+      return this.clipHelperGet(signal);
+    }
+    if (r.code !== 0) return clipboardRefusal(503, `the clipboard command failed (${firstLine(r)})`);
     return { answered: true, reply: { text: r.stdout.toString("utf8").replace(/\r?\n$/, "") } };
   }
 
