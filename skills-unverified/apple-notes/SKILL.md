@@ -48,6 +48,4 @@ Use only for an explicit request about one note. Confirm the title and text if u
 
 ## State and refs
 
-Read fresh state after each transition. A ref from an earlier turn can fail with `stale_ref` because the screen refreshes between turns, sometimes with the same sequence number. On `stale_ref`, read fresh state, check what already happened, and use the current `ref` and `seq`. Refs work only inside the same interact session. A text selector such as `Done` does not need a stored ref. Use `seq` only together with a `ref`. Prefer labels and ids over coordinates. The `Dictate` and dictation buttons and some scroll bars appear twice in the tree, so do not treat them as two separate control
-s.
-
+Read fresh state after each transition. A ref from an earlier turn can fail with `stale_ref` because the screen refreshes between turns, sometimes with the same sequence number. On `stale_ref`, read fresh state, check what already happened, and use the current `ref` and `seq`. Refs work only inside the same interact session. A text selector such as `Done` does not need a stored ref. Use `seq` only together with a `ref`. Prefer labels and ids over coordinates. The `Dictate` and dictation buttons and some scroll bars appear twice in the tree, so do not treat them as two separate controls.
