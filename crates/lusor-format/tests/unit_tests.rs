@@ -187,7 +187,7 @@ fn all_app_names_have_valid_identifiers_and_include_korean_apps() {
 #[test]
 fn is_valid_app_id_enforces_grammar_and_max_len() {
     assert_eq!(APP_ID_MAX_LEN, 255);
-    assert!(!APP_ID_RE.is_empty());
+    assert_ne!(APP_ID_RE, "");
 
     for valid in [
         "com.android.settings",
@@ -237,8 +237,8 @@ fn sanitize_neutralizes_envelopes_tags_and_jailbreak_phrases() {
 
 #[test]
 fn filter_and_format_preserve_indices_and_block_forged_lines() {
-    assert!(!STATE_MARKERS_SOURCE.is_empty());
-    assert!(!EDITABLE_CLASS.is_empty());
+    assert_ne!(STATE_MARKERS_SOURCE, "");
+    assert_ne!(EDITABLE_CLASS, "");
 
     let mut wifi = sample_node("wifi", "android.widget.Button", 300);
     wifi.text = Some("Wi-Fi".to_owned());

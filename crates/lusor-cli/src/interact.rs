@@ -2504,7 +2504,7 @@ mod tests {
         assert_eq!(body2["output"]["mode"], "set_value");
         assert_eq!(body2["output"]["x"], 80);
         assert_eq!(body2["output"]["y"], 390);
-        assert!(engine.backend().tap_calls.is_empty());
+        assert_eq!(engine.backend().tap_calls, Vec::<Point>::new());
         assert_eq!(
             engine.backend().set_value_calls,
             vec![([20, 300, 120, 180], "11".to_string())]
