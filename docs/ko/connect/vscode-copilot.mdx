@@ -1,0 +1,94 @@
+---
+title: "VS Code Copilot"
+description: ".vscode/mcp.json 또는 사용자 프로필 mcp.json을 사용해 VS Code의 GitHub Copilot에 Lusor를 추가합니다."
+---
+
+VS Code Copilot은 `.vscode/mcp.json`(워크스페이스) 또는 VS Code 사용자 프로필 `mcp.json`의 최상위 `servers` 키 아래에 구성된 원격 Streamable HTTP MCP 서버에 연결합니다. 이 형식은 `~/.copilot/mcp-config.json` 또는 `.mcp.json`에서 `mcpServers`를 읽는 [GitHub Copilot CLI](/ko/connect/copilot-cli)와 다릅니다.
+
+## 사전 요구 사항
+
+- GitHub Copilot Chat이 활성화된 Visual Studio Code.
+- [app.lusor.ai](https://app.lusor.ai)의 Lusor 계정과 하나 이상의 연결된 iPhone, Android phone 또는 Lusor Phone.
+- 엔터프라이즈 플랜에서는 조직의 MCP 정책이 `https://mcp.lusor.ai/mcp`를 허용하는지 확인합니다.
+
+## OAuth로 VS Code에 Lusor 추가
+
+<Steps>
+  <Step title="사용자 또는 워크스페이스 mcp.json 열기">
+    Command Palette를 열고(macOS에서는 `Cmd+Shift+P`, Windows와 Linux에서는 `Ctrl+Shift+P`) 모든 워크스페이스에 적용하려면 **MCP: Open User Configuration**을 실행하거나, 하나의 워크스페이스에 `.vscode/mcp.json`을 만듭니다. `servers` 아래에 `"type": "http"`와 함께 `lusor`를 추가합니다:
+
+    ```json .vscode/mcp.json
+    {
+      "servers": {
+        "lusor": {
+          "type": "http",
+          "url": "https://mcp.lusor.ai/mcp"
+        }
+      }
+    }
+    ```
+
+    VS Code는 Streamable HTTP를 먼저 시도하고 Client ID Metadata Documents 또는 Dynamic Client Registration을 통해 MCP OAuth를 자동으로 처리합니다.
+  </Step>
+  <Step title="서버 시작 및 로그인">
+    `mcp.json`의 `lusor` 위에 있는 **Start** CodeLens를 선택하거나 Copilot Chat을 **Agent** 모드로 엽니다. VS Code가 브라우저를 열어 Lusor에 로그인하고 워크스페이스를 선택하게 합니다. OAuth 로그인은 20개의 도구를 노출합니다.
+  </Step>
+  <Step title="크레딧 없는 읽기 전용 확인 시도">
+    Copilot Chat(**Agent** 모드)에서 *"내 Lusor phone 목록을 보여주고 연결 상태를 확인해 줘."*라고 요청합니다.
+
+    예상 결과: Copilot이 앱을 열지 않고 크레딧 비용 없이 `lusor_list_phones`와 `lusor_check_connection`을 호출합니다.
+  </Step>
+  <Step title="읽기 전용 화면 읽기 시도">
+    `app://settings/general/about`(영어 iPhone Settings 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 대체) 같은 화면을 스크레이핑하도록 Copilot에 요청합니다. 다단계 에이전트 실행의 경우 원격 MCP `lusor_agent`는 `maxCredits`가 아닌 `max_duration_seconds`를 받아들이고, `lusor_agent_status`로 추적할 작업 `id`를 반환합니다.
+  </Step>
+</Steps>
+
+## VS Code 입력 프롬프트와 함께 API 키 사용
+
+`.vscode/mcp.json`에 평문 토큰을 커밋하지 마세요. VS Code에서 27개의 API 키 도구(로그인 도구 20개와 Lusor Phone 관리 및 `/v1` API 도구 7개)를 모두 사용해야 한다면, 사용자 프로필 `mcp.json`에서 비밀번호 `promptString` 입력을 사용해 VS Code가 키를 SecretStorage에 저장하도록 합니다:
+
+```json mcp.json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "lusor-api-key",
+      "description": "Lusor API key",
+      "password": true
+    }
+  ],
+  "servers": {
+    "lusor": {
+      "type": "http",
+      "url": "https://mcp.lusor.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:lusor-api-key}"
+      }
+    }
+  }
+}
+```
+
+<Note>
+VS Code는 구성된 MCP 서버를 Copilot Agent Host로 전달하지만, 대화형 `${input:...}` 변수에 의존하는 서버는 제외합니다. Agent Host 자동 전달을 원하면 위의 브라우저 OAuth를 선호하거나, [GitHub Copilot CLI 가이드](/ko/connect/copilot-cli)에 따라 이식 가능한 `.mcp.json` / `~/.copilot/mcp-config.json`을 사용하세요.
+</Note>
+
+## Kits, App Skills, 로컬 CLI 추가
+
+Copilot이 검증된 모바일 앱 흐름을 따르도록 Lusor의 오픈 소스 Kits와 App Skills를 설치합니다:
+
+```bash
+npx skills add lusor-ai/lusor
+```
+
+Copilot은 VS Code의 통합 터미널에서 [Local CLI](/ko/core/local-cli) 명령(`npx lusor-ai`)을 실행해 로컬 Android phone(Wi-Fi `adb connect`와 Wireless Debugging, USB `adb`, 또는 Android Emulators), 로컬 iPhone(`--wda-url`로 WebDriverAgent를 실행하는 Xcode가 있는 Mac, USB `iproxy`, 또는 iOS Simulators), 또는 Lusor Cloud Phones를 대상으로 작업할 수도 있습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| `.vscode/mcp.json`에서 서버가 무시됨 | `"servers"` 대신 `"mcpServers"`를 사용함 | `.vscode/mcp.json` 또는 사용자 `mcp.json`의 최상위 키를 `"servers"`로 이름을 바꿉니다. |
+| Copilot Chat에 도구가 표시되지 않음 | Copilot Chat이 Agent 모드가 아닌 Ask 또는 Edit 모드이거나 서버가 중지됨 | Copilot Chat을 **Agent** 모드로 전환하고 `mcp.json` 또는 **MCP SERVERS - INSTALLED** 보기에서 **Start**를 클릭합니다. |
+| Agent Host에 서버가 없음 | `${input:...}` 대화형 헤더가 Agent Host로 전달되지 않음 | `inputs`와 `headers`를 제거해 브라우저 OAuth를 사용하거나, `${LUSOR_API_KEY}`와 함께 이식 가능한 `.mcp.json`을 구성합니다. |
+
+Lusor가 MCP를 통해 허용하는 내용은 [AI 앱 연결](/ko/connect)을 참고하세요.

@@ -1,0 +1,197 @@
+---
+title: "Playwright 스타일 코드 턴"
+sidebarTitle: "코드 턴"
+description: "에이전트 모델 없이 네이티브 iPhone 및 Android 앱의 페이지 핸들에서 Playwright 스타일 JavaScript 스크립트를 실행합니다. 로케이터로 요소를 찾은 다음 탭하거나 입력하거나 읽습니다."
+---
+
+`code` 턴은 에이전트 모델 없이 `page` 핸들에서 JavaScript를 실행합니다. 네이티브 앱에서 Playwright 스타일 로케이터를 사용합니다. 요소를 찾은 다음 탭하거나 입력하거나 읽습니다. 네이티브 앱에는 DOM이 없으므로 Lusor는 접근성 트리와 화면을 기준으로 로케이터를 매칭합니다. Android의 Chrome에 Playwright 자체를 실행하는 방법은 [실제 휴대폰에서의 Playwright](/ko/playwright)를 참고하세요. 값을 반환하는 스크립트는 그 값을 `output`으로 응답하며, 텍스트로 렌더링됩니다.
+
+## 스크립트 실행
+
+`POST /v1/interact`로 주소에서 시작합니다. 이 스크립트는 Android 설정 앱을 검색하고 배터리 잔량을 읽습니다:
+
+<CodeGroup>
+
+```bash cURL
+curl "https://api.lusor.ai/v1/interact" \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d @- <<'EOF'
+{
+  "url": "app://settings",
+  "code": "await page.getByTestId(\"com.android.settings:id/search_action_bar\").tap();\nawait page.getByText(\"Search settings\").fill(\"battery\");\nawait page.keyboard.press(\"Enter\");\nawait page.getByText(\"Battery\").first().tap();\nreturn await page.getByDescription(\"the battery percentage at the top\").textContent();"
+}
+EOF
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const battery = await lusor.interact("app://settings", {
+  code: `
+    await page.getByTestId("com.android.settings:id/search_action_bar").tap();
+    await page.getByText("Search settings").fill("battery");
+    await page.keyboard.press("Enter");
+    await page.getByText("Battery").first().tap();
+    return await page.getByDescription("the battery percentage at the top").textContent();
+  `,
+});
+console.log(battery.output);
+```
+
+</CodeGroup>
+
+다음 스크립트는 `POST /v1/interact/{id}`로 같은 작업에 보냅니다. 마지막 턴이 끝난 화면에서 시작합니다. 여기서는 설정을 다시 열고, 휴대전화 정보로 스크롤한 뒤 Android 버전을 읽습니다:
+
+<CodeGroup>
+
+```bash cURL
+curl "https://api.lusor.ai/v1/interact/$TASK_ID" \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d @- <<'EOF'
+{
+  "code": "await page.goto(\"app://settings\");\nawait page.scroll(\"down\");\nawait page.getByLabel(\"About phone\").tap();\nreturn await page.getByDescription(\"the Android version number\").textContent();",
+  "formats": ["markdown"]
+}
+EOF
+```
+
+```ts TypeScript
+const about = await lusor.interact(battery.id, {
+  code: `
+    await page.goto("app://settings");
+    await page.scroll("down");
+    await page.getByLabel("About phone").tap();
+    return await page.getByDescription("the Android version number").textContent();
+  `,
+  formats: ["markdown"],
+});
+console.log(about.output, about.data?.markdown);
+```
+
+</CodeGroup>
+
+스크립트가 예외를 던지면 턴이 실패하고 `error`에 메시지가 담깁니다. 휴대폰이 거부한 경우에는 `passcode_prompt` 같은 자체 코드가 유지됩니다.
+
+CLI에서는 `npx lusor-ai interact`가 인라인 `--code` 외에 `--code-file <path>`(표준 입력은 `--code-file -`)를 받습니다. 여러 줄 스크립트에는 `--code-file`을 사용해 셸 인용 문제와 Windows `.cmd` 심의 줄바꿈 잘림을 피하세요. 호스팅 세션을 이어가려면 `--cloud`를 넘기고, 로컬 세션을 이어갈 때는 `--cloud`를 생략합니다:
+
+```bash
+npx lusor-ai interact --cloud --id "$TASK_ID" --code-file ./steps.js
+printf 'const snap = await page.snapshot();\nreturn snap.elements.map((e) => e.text);\n' | npx lusor-ai interact --cloud --id "$TASK_ID" --code-file -
+```
+
+## `page` 핸들
+
+다섯 가지 로케이터 중 하나로 요소를 찾습니다:
+
+| 로케이터 | 찾는 대상 |
+| --- | --- |
+| `page.getByRef(ref, seq?)` | `page.snapshot()`의 세대별 스냅샷 `ref`(`"e0"`, `"@e0"`, `"s1:e0"` 또는 `{ ref, seq }`)로 요소를 찾습니다. |
+| `page.getByText(text)` | 화면에 그려진 단어로 찾습니다. |
+| `page.getByLabel(label)` | 접근성 레이블로 찾습니다. Android에서는 요소의 텍스트, 텍스트가 없으면 콘텐츠 설명을 사용합니다. |
+| `page.getByTestId(id)` | 요소 id로 찾습니다. Android 리소스 id 또는 iPhone 접근성 식별자입니다. Android에서는 마지막 `/` 뒤의 부분만 비교합니다. |
+| `page.getByDescription(words)` | `"the search field at the top"`처럼 평문으로 설명된 요소를 찾습니다. 화면 검사기가 찾아줍니다. |
+
+로케이터에는 다음 메서드가 있습니다:
+
+| 메서드 | 하는 일 |
+| --- | --- |
+| `tap()`, `click()` | 요소를 탭합니다. |
+| `longTap({ duration })` | 요소를 길게 탭합니다. `duration`은 밀리초 단위입니다. |
+| `fill(value)` | 텍스트 필드의 텍스트를 바꾸거나, 지원되는 슬라이더를 설정합니다(예: `"30%"`). |
+| `press(key)` | 요소에 포커스를 둔 상태로 키를 누릅니다. |
+| `textContent()` | 요소의 텍스트를 반환합니다. |
+| `isVisible()` | 요소가 화면에 있으면 `true`를 반환합니다. |
+| `count()` | 일치하는 요소 수를 반환합니다. |
+| `waitFor({ state })` | 요소가 `"visible"`(기본값) 또는 `"hidden"`(또는 `"detached"`)이 될 때까지 기다립니다. `getByRef` 로케이터에서는 해당 스냅샷 ref에 대해 가시성을 한 번 확인하며, 가시성이 맞지 않으면 `TimeoutError`를, ref가 오래되었으면 `StaleRefError`를 던집니다. |
+| `scrollIntoViewIfNeeded()` | 요소가 화면에 올 때까지 스크롤합니다. [요소까지 스크롤](#요소까지-스크롤)을 참고하세요. |
+| `first()`, `nth(i)` | `getByText`, `getByLabel`, `getByTestId` 로케이터에서 `text`, `desc`, `res` 셀렉터의 첫 번째 일치 항목 또는 0 기반 인덱스 `i`의 일치 항목을 고릅니다. `getByRef` 또는 `getByDescription`에서는 지원되지 않습니다. |
+
+`tap`, `click`, `longTap`, `fill`, `press`, `waitFor`, `scrollIntoViewIfNeeded`는 밀리초 단위의 `timeout`을 받습니다.
+
+`page` 자체에는 다음 메서드가 있습니다:
+
+| 메서드 | 하는 일 |
+| --- | --- |
+| `page.snapshot(options?)` | 현재 화면을 읽고 단조 증가하는 `seq`와 함께 `{ seq, app, title, elements }`를 반환합니다. 각 요소는 `"e0"`, `"e1"`, ... 같은 세대별 `ref`와 함께 `{ ref, type, text, desc, res, box }`를 사용합니다(`direct` `state`의 `class`, `frame`, `id`와 달리 여기서는 `type`, `box`, `res`입니다). iPhone에서는 기본 필터링된 트리에 요소가 없을 때 `{ full: true }`를 넘겨 전체 접근성 트리를 포함하세요. |
+| `page.tap(target, { timeout }?)` | `"e0"` 또는 `{ ref, seq? }` 같은 스냅샷 ref, `{ text }`, `{ desc }`, `{ res }`, `{ describe }` 같은 선언적 대상, 또는 `{ x, y }` 좌표를 탭합니다. 선택적 0 기반 `index`는 `{ text }`, `{ desc }`, `{ res }` 셀렉터에 적용되며 `{ ref }`나 `{ describe }`에는 적용되지 않습니다. |
+| `page.longTap(target, { duration, timeout }?)` | 스냅샷 ref 또는 대상에 길게 탭합니다. `duration`은 밀리초 단위입니다. |
+| `page.fill(target, value, { timeout }?)` | 스냅샷 ref 또는 대상에 포커스를 주고 텍스트 필드의 텍스트를 바꾸거나, 지원되는 슬라이더를 설정합니다(예: `"30%"`). |
+| `page.goto(url, { app, freshLaunch })` | 주소에서 시작할 때와 같은 방식으로 주소를 엽니다. `app`은 웹 주소를 여는 앱을 지정합니다. `freshLaunch: true`는 앱을 중지한 뒤 콜드로 먼저 실행합니다. 휴대폰이 앱을 중지할 수 없거나 중지가 실패 또는 거부되면, 열기는 기본값처럼 되돌아갑니다. [앱을 콜드로 열기](/ko/interact#앱을-콜드로-열기)를 참고하세요. |
+| `page.goBack()` | 한 화면 뒤로 갑니다. |
+| `page.keyboard.press(key)` | `"Enter"` 같은 키를 누릅니다. |
+| `page.scroll(direction)` | 반 화면을 스크롤합니다. `direction`은 `"up"`, `"down"`, `"left"`, `"right"`이며 보여줄 콘텐츠를 가리키므로, `"down"`은 아래쪽 행을 보여줍니다. |
+| `page.swipe({ from: { x, y }, to: { x, y } })` | 화면의 두 지점 사이를 스와이프합니다. |
+| `page.waitForTimeout(ms)` | `ms` 밀리초를 기다립니다. |
+
+## 스냅샷 ref와 StaleRefError
+
+`await page.snapshot()`을 호출해 현재 화면을 살펴봅니다. `{ seq, app, title, elements }`를 반환하며, 각 요소는 세대별 `ref`(`"e0"`, `"e1"`, ...)와 함께 `{ ref, type, text, desc, res, box }`를 사용합니다. `class`, `frame`, `id`를 쓰는 `direct` `state`와 달리 `page.snapshot()`은 `type`, `box`, `res`를 사용합니다. ref는 `page.tap`, `page.longTap`, `page.fill`, `page.getByRef(ref, seq?)`에 바로 넘길 수 있습니다:
+
+```js
+const snap = await page.snapshot();
+const search = snap.elements.find((el) => el.text === "Search settings");
+await page.fill({ ref: search.ref, seq: snap.seq }, "battery");
+await page.keyboard.press("Enter");
+
+const results = await page.snapshot();
+const battery = results.elements.find((el) => el.text === "Battery");
+await page.getByRef(battery.ref, results.seq).tap();
+```
+
+각 `ref`는 해당 스냅샷 `seq`에 묶여 있습니다. 화면을 바꾸는 모든 동작은 이전 ref를 무효화하므로, 다른 ref를 대상으로 삼기 전에 탭, 입력, 스크롤, 탐색 후 `await page.snapshot()`을 다시 호출하세요.
+
+스크립트가 더 오래되었거나 무효화된 스냅샷의 ref를 대상으로 삼거나, 휴대폰이 바뀐 뒤 이전 턴의 ref를 대상으로 삼으면 아무것도 탭되거나 입력되지 않습니다. 호출은 메시지가 `StaleRefError:`로 시작하는 오류를 던지며, 구조화된 스냅샷 객체 대신 최신 화면 텍스트를 포함할 수 있습니다. 이를 잡아서 같은 스크립트 안에서 구조적으로 복구하려면 `page.snapshot()`을 호출하세요:
+
+```js
+try {
+  await page.tap({ ref: target.ref, seq: snap.seq });
+} catch (err) {
+  if (String(err?.message ?? "").startsWith("StaleRefError:")) {
+    const fresh = await page.snapshot();
+    const updated = fresh.elements.find((el) => el.text === "Battery");
+    if (updated) await page.tap({ ref: updated.ref, seq: fresh.seq });
+  } else {
+    throw err;
+  }
+}
+```
+
+`StaleRefError`를 잡지 않으면 턴은 `failed`로 끝나고 `error`에 `StaleRefError:` 메시지가 담깁니다.
+
+## 러너가 모르는 메서드와 옵션
+
+`page`, 로케이터, `page.keyboard`에 없는 메서드는 `is not supported in interact code yet`와 함께 턴을 실패시킵니다. 예를 들어 `page.mouse`나 `locator.dblclick()`이 그렇습니다.
+
+옵션은 다릅니다. 메서드는 위에 나열된 옵션만 읽고 옵션 객체의 다른 속성은 무시합니다. `tap({ force: true })`는 `tap()`과 똑같이 탭하고, `click({ button: "right" })`도 일반 탭입니다. 지원되지 않는 옵션이 턴을 실패시킬 것이라고 기대하지 마세요. 두 옵션은 거부됩니다:
+
+- `page.scroll(direction, { behavior })`는 턴을 실패시킵니다. 스크롤에는 `behavior`가 없습니다.
+- `page.swipe({ from, to, duration })`는 턴을 실패시킵니다. 스와이프에는 `duration`이 없습니다.
+
+## 요소까지 스크롤
+
+`scrollIntoViewIfNeeded()`는 요소를 기다리고 목록을 스크롤해 찾습니다. 스크롤 방식은 턴의 `read`에 따라 달라집니다:
+
+- **`"hybrid"`(기본값)와 `"tree"`.** 모든 로케이터가 요소가 나타날 때까지 목록을 스크롤합니다.
+- **`"screen"`.** `getByText`, `getByLabel`, `getByTestId`로 만든 로케이터는 화면 그림을 스크롤해 요소를 찾습니다. `getByDescription` 로케이터는 요소가 나타나기를 기다리기만 하고 스크롤하지 않습니다. 설명된 요소가 화면 밖에 있으면 먼저 `page.scroll()`을 호출하세요.
+
+## 코드 턴 비용
+
+`code` 턴은 스크립트 러너가 시작된 분당 2 크레딧이므로 최소 2(1분 1초 = 4)이고, 러너가 시작되지 않으면 0입니다. AI 검사는 포함됩니다. `formats`는 추가로 청구됩니다. [턴 비용](/ko/interact#턴-비용)을 참고하세요.
+
+## 관련 문서
+
+<CardGroup cols={2}>
+  <Card title="프롬프트 턴" icon="comments" href="/ko/interact/prompt">
+    스크립트 대신 평문으로 지시를 내립니다.
+  </Card>
+  <Card title="턴과 세션" icon="layer-group" href="/ko/interact/sessions">
+    작업을 이어가고, 턴을 중지하고, 안전하게 재시도합니다.
+  </Card>
+  <Card title="실제 휴대폰에서의 Playwright" icon="code" href="/ko/playwright">
+    Android의 Chrome에 Playwright를 연결하거나 네이티브 앱에서 Playwright 스타일 로케이터를 사용합니다.
+  </Card>
+</CardGroup>

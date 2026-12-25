@@ -1,0 +1,243 @@
+---
+title: "소개"
+description: "실제 iOS 및 Android 휴대폰에서 AI 에이전트를 실행하고, Android의 Chrome에 Playwright를 연결하며, 네이티브 앱에서 Playwright 스타일 로케이터를 사용합니다."
+---
+
+Lusor는 AI 에이전트에게 실제 휴대폰을 제공합니다. 워크스페이스의 휴대폰은 iPhone이나 Android 휴대폰 같은 직접 소유한 휴대폰과, Lusor가 대신 운영하는 클라우드 휴대폰인 Lusor Phone입니다.
+
+```mermaid
+flowchart LR
+  subgraph callers ["Your code or AI app"]
+    sdk["TypeScript and Python SDKs"]
+    rest["REST API\napi.lusor.ai"]
+    cli["CLI\nnpx lusor-ai"]
+    mcp["MCP (mcp.lusor.ai)\nChatGPT, Claude, Cursor, Codex, Pi"]
+  end
+
+  lusor["Lusor"]
+
+  subgraph phones ["Runs on a real phone"]
+    own["Your own iPhone or Android"]
+    cloud["Lusor Cloud Phone"]
+  end
+
+  output["Structured output\nMarkdown, JSON\nScreenshots, recordings"]
+
+  sdk --> lusor
+  rest --> lusor
+  cli --> lusor
+  mcp --> lusor
+  lusor --> own
+  lusor --> cloud
+  own --> output
+  cloud --> output
+```
+
+Lusor Core부터 시작하세요. 휴대폰 앱을 조작하고 그 데이터를 Markdown, JSON 필드, 스크린샷 같은 문서로 반환하는 호출입니다.
+
+<CardGroup cols={3}>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    화면을 열고 스크립트 또는 자연어로 단계를 실행합니다.
+  </Card>
+  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
+    `app://` 주소를 알고 있는 화면 하나를 읽습니다.
+  </Card>
+  <Card title="Map" icon="sitemap" href="/ko/core/map">
+    Lusor가 이미 알고 있는 앱 내 주소를 나열합니다.
+  </Card>
+  <Card title="Crawl" icon="layer-group" href="/ko/core/crawl">
+    한 번의 호출로 앱의 여러 페이지를 읽습니다.
+  </Card>
+  <Card title="Agent" icon="robot" href="/ko/core/agent">
+    작업을 자연어로 설명하고 답을 받습니다.
+  </Card>
+  <Card title="호출 선택" icon="signs-post" href="/ko/core/overview">
+    화면에 대해 알고 있는 정보에 맞는 호출을 고릅니다.
+  </Card>
+</CardGroup>
+
+API는 영구 에이전트와 직접 턴도 제공합니다.
+
+<CardGroup cols={2}>
+  <Card title="에이전트 및 세션" icon="comments" href="/ko/agents/create-an-agent">
+    이름, 모델, 기록을 가진 어시스턴트를 만들고 턴을 보냅니다.
+  </Card>
+  <Card title="휴대폰 직접 제어" icon="mobile" href="/ko/interact/direct">
+    화면 읽기, 탭, 입력, 스와이프, 앱 실행 같은 정확한 동작으로 휴대폰을 직접 조작합니다.
+  </Card>
+</CardGroup>
+
+## 실제 휴대폰에서의 Playwright
+
+CDP를 통해 Android 휴대폰의 Chrome에 대해 Playwright를 실행하거나, 네이티브 iPhone 및 Android 앱에서 Playwright 스타일 로케이터를 사용하세요. [실제 휴대폰에서의 Playwright](/ko/playwright)를 참고하세요.
+
+## 첫 번째 요청
+
+[Lusor 앱](https://app.lusor.ai)의 **Settings → API Keys**에서 API 키를 만든 다음, 워크스페이스의 휴대폰을 나열하세요.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/devices \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+```python Python
+import os, requests
+
+r = requests.get(
+    "https://api.lusor.ai/v1/devices",
+    headers={"X-Api-Key": os.environ["LUSOR_API_KEY"]},
+)
+print(r.json())
+```
+
+```javascript Node.js
+const res = await fetch("https://api.lusor.ai/v1/devices", {
+  headers: { "X-Api-Key": process.env.LUSOR_API_KEY },
+});
+console.log(await res.json());
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const phones = await lusor.devices.list();
+for (const phone of phones) console.log(phone.id, phone.name, phone.connected);
+```
+
+</CodeGroup>
+
+응답은 각 휴대폰의 `id`와 `connected` 여부를 나열합니다. [Quickstart](/ko/quickstart)에서 첫 번째 에이전트 작업까지 이어서 진행합니다.
+
+## TypeScript SDK
+
+`@lusor/sdk`는 API용 TypeScript 클라이언트입니다. Node 18.17 이상 또는 `fetch`를 지원하는 모든 런타임이 필요합니다.
+
+```bash
+npm install @lusor/sdk
+```
+
+각 Lusor Core 호출은 하나의 메서드입니다. `agent`, `scrape`, `crawl`, `interact`는 작업을 시작하고 결과를 기다리며, `map`은 즉시 응답합니다. `lusor.device(id)`는 휴대폰 하나에 대한 핸들이고, `lusor.session(id)`는 실행 하나에 대한 핸들입니다.
+
+<CodeGroup>
+
+```ts Agent
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const task = await lusor.agent({
+  prompt: "Open Settings and tell me which software version this phone runs.",
+});
+console.log(task.data, task.recordingUrl);
+```
+
+```ts Scrape
+const doc = await lusor.scrape("app://settings/general/about", {
+  formats: ["markdown", "screenshot"],
+});
+console.log(doc.markdown, doc.screenshot);
+```
+
+```ts Map
+const map = await lusor.map("app://settings", { search: "about" });
+console.log(map.links);
+```
+
+```ts Crawl
+const general = await lusor.crawl("app://settings/general", { limit: 30, maxDiscoveryDepth: 1 });
+for (const page of general.data) console.log(page.metadata.url, page.markdown);
+```
+
+```ts Interact
+const turn = await lusor.interact("app://settings", {
+  code: 'await page.getByText("General").tap();',
+  formats: ["markdown"],
+});
+const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
+console.log(next.output);
+```
+
+```ts Phone
+const turn = await lusor.interact({
+  device: deviceId,
+  direct: [{ type: "home" }, { type: "screenshot" }],
+});
+const { apps } = await lusor.device(deviceId).listApps();
+```
+
+```ts Session
+const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
+const run = lusor.session(id);
+const { status } = await run.status();
+console.log(status);
+```
+
+</CodeGroup>
+
+[TypeScript SDK](/ko/sdks/typescript)에서 설치, 오류, 타임아웃을 다루고, 패키지의 [README](https://www.npmjs.com/package/@lusor/sdk)에서 모든 메서드를 다룹니다.
+
+## 기본 URL
+
+```
+https://api.lusor.ai
+```
+
+모든 엔드포인트는 `/v1` 아래에 버전이 지정되어 있습니다. 엔드포인트에서 별도로 명시하지 않는 한 요청과 응답은 JSON입니다. 예를 들어 스크린샷 엔드포인트는 PNG 바이트를 반환합니다.
+
+## Lusor Local, Kits, 안전
+
+가입 없이 직접 소유한 Android 휴대폰이나 iPhone에서 Lusor를 로컬로 실행하거나, MIT Kits와 App Skills를 설치하거나, Pi에서 Lusor가 실행되는 방식과 민감한 동작을 보호하는 방식을 살펴보세요.
+
+<CardGroup cols={2}>
+  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
+    npx lusor-ai로 로컬 Android 휴대폰과 iPhone을 조작하거나, --cloud를 추가해 Lusor Cloud를 사용합니다.
+  </Card>
+  <Card title="Kits 및 App Skills" icon="box-open" href="/ko/core/kits-and-app-skills">
+    npx skills add lusor-ai/lusor로 App Skills를 설치하고 다섯 개의 MIT Kit을 실행합니다.
+  </Card>
+  <Card title="Pi 기반" icon="microchip" href="/ko/core/built-on-pi">
+    Pi 확장, codemode, InteractEngine, 세대별 스냅샷 참조가 동작하는 방식입니다.
+  </Card>
+  <Card title="비디오 스크래핑" icon="video" href="/ko/core/video-scraping">
+    --formats video로 숏폼 앱 비디오를 로컬에서 시청하고 전사합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield-halved" href="/ko/core/safety-and-human-approvals">
+    런타임 가드, Vault 비밀 격리, maxCredits 지출 상한, awaiting_human 게이트입니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    Lusor의 원격 MCP 서버를 20개의 AI 앱, 코딩 에이전트, 프레임워크에 추가합니다.
+  </Card>
+</CardGroup>
+
+## 문서 살펴보기
+
+<CardGroup cols={2}>
+  <Card title="시작하기" icon="rocket" href="/ko/quickstart">
+    API 키를 만들고, 첫 번째 작업을 보내고, 핵심 개념을 배웁니다.
+  </Card>
+  <Card title="Lusor Core" icon="table-list" href="/ko/core/overview">
+    휴대폰 앱과 상호작용하고, 스크래핑, 매핑, 크롤링하며 에이전트 작업을 실행합니다.
+  </Card>
+  <Card title="에이전트 및 세션" icon="robot" href="/ko/agents/create-an-agent">
+    에이전트를 만들고, 턴을 보내고, 세션을 추적하고, 에이전트의 질문에 답합니다.
+  </Card>
+  <Card title="휴대폰" icon="mobile" href="/ko/phones/overview">
+    워크스페이스의 휴대폰과 이를 직접 제어하는 방법입니다.
+  </Card>
+  <Card title="결제 및 한도" icon="credit-card" href="/ko/billing/credits-and-minutes">
+    크레딧, Lusor Phone 분, 속도 제한입니다.
+  </Card>
+  <Card title="API 레퍼런스" icon="code" href="/ko/api-reference/introduction">
+    모든 엔드포인트와 인터랙티브 플레이그라운드입니다.
+  </Card>
+</CardGroup>
+
+## GitHub 오픈 소스
+
+<Card title="GitHub에서 Lusor에 스타 주기" icon="github" href="https://github.com/lusor-ai/lusor" arrow>
+  소스를 보고, 이슈를 보고하거나, 저장소에 스타를 남기세요.
+</Card>

@@ -1,0 +1,229 @@
+---
+title: "LangGraph"
+description: "Lusor MCP 도구와 @tool REST 노드를 명시적인 LangGraph StateGraph, ToolNode 및 체크포인트 워크플로에 연결합니다."
+---
+
+명시적인 LangGraph `StateGraph` 워크플로를 Lusor에 연결하는 방법은 두 가지입니다. `MultiServerMCPClient`(또는 `langchain[mcp]`의 `MCPAdapter`)를 통해 Lusor의 원격 Streamable HTTP MCP 서버(`https://mcp.lusor.ai/mcp`)를 `ToolNode`에 로드하거나, `https://api.lusor.ai/v1` 엔드포인트를 `httpx` 기반 `@tool` 함수로 감싸 결정적 노드와 REST `maxCredits` 지출 한도를 사용합니다.
+
+커스텀 `StateGraph`를 직접 구성하는 대신 상위 수준의 `create_agent` / `createAgent` 래퍼를 사용하려면 [LangChain](/ko/connect/langchain)을 참고하세요.
+
+## 사전 준비
+
+- Python 3.10 이상(`langchain[mcp]>=1.4.0`의 `langchain.mcp.MCPAdapter`로 마이그레이션하는 경우 Python 3.11 이상), 그리고 `langgraph>=0.4.0`, `langchain-core>=0.3.0`, `langchain-mcp-adapters>=0.1.0`, `langchain`, `httpx`, 선택한 채팅 모델 제공자 패키지가 필요합니다.
+- [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 발급한 Lusor 워크스페이스 API 키를 시크릿 관리자 또는 런타임 환경에서 `LUSOR_API_KEY`로 로드합니다(키를 셸 기록, 저장소 파일, 정적 헤더에 남기지 마세요). [인증](/ko/authentication)을 참고하세요.
+- **Phones** 아래에 연결된 휴대폰이 하나 이상 있어야 합니다. 페어링된 개인 iPhone 또는 Android 휴대폰, 또는 Cloud Android나 Cloud iPhone [Lusor Phone](/ko/phones/personal-vs-cloud)입니다.
+- `LANGGRAPH_MODEL`(`provider:model` 형식)과 해당 제공자의 API 키는 `RUN_GRAPH=1`로 모델 기반 그래프 실행을 명시적으로 활성화할 때만 구성합니다.
+
+게시된 패키지를 설치합니다:
+
+```bash
+pip install "langgraph>=0.4.0" "langchain-core>=0.3.0" "langchain-mcp-adapters>=0.1.0" langchain httpx
+```
+
+시크릿 관리자 또는 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`(모델 턴을 실행할 때는 `LANGGRAPH_MODEL`과 제공자 키 포함)를 로드합니다.
+
+## 옵션 1: `MultiServerMCPClient`와 `StateGraph` + `ToolNode`
+
+`Authorization: Bearer <key>`로 `https://mcp.lusor.ai/mcp`를 인증하면 27개의 API 키 도구가 노출됩니다(대화형 클라이언트의 OAuth 로그인은 20개 도구를 노출합니다). 아래 스크립트는 먼저 크레딧을 소모하지 않는 결정적 `lusor_list_phones.ainvoke({})` 확인을 실행하고, 발견된 목록을 `model.bind_tools()`와 `ToolNode`에 전달하기 전에 읽기 전용 도구로 필터링하며, `RUN_GRAPH=1`과 `LANGGRAPH_MODEL`이 설정된 경우에만 그래프를 실행합니다.
+
+```python langgraph_mcp.py
+from __future__ import annotations
+
+import asyncio
+import os
+from typing import Any
+
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+
+READ_ONLY_TOOLS = {"lusor_list_phones", "lusor_check_connection"}
+SYSTEM_PROMPT = (
+    "You control real iPhone and Android phones through Lusor MCP tools. "
+    "Report concise, verified answers."
+)
+
+
+def build_react_graph(model: Any, tools: list[Any]) -> Any:
+    model_with_tools = model.bind_tools(tools)
+
+    def call_model(state: MessagesState) -> dict[str, Any]:
+        messages = [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]]
+        return {"messages": [model_with_tools.invoke(messages)]}
+
+    builder = StateGraph(MessagesState)
+    builder.add_node("agent", call_model)
+    builder.add_node("tools", ToolNode(tools))
+    builder.add_edge(START, "agent")
+    builder.add_conditional_edges("agent", tools_condition, {"tools": "tools", END: END})
+    builder.add_edge("tools", "agent")
+    return builder.compile()
+
+
+async def main() -> None:
+    api_key = os.environ["LUSOR_API_KEY"].strip()
+    if not api_key:
+        raise ValueError("Set LUSOR_API_KEY in your environment.")
+
+    mcp_client = MultiServerMCPClient(
+        {
+            "lusor": {
+                "transport": "streamable_http",
+                "url": "https://mcp.lusor.ai/mcp",
+                "headers": {"Authorization": f"Bearer {api_key}"},
+            }
+        }
+    )
+
+    # Deterministic zero-credit discovery and phone check before any LLM call
+    all_tools = await mcp_client.get_tools()
+    print("Discovered Lusor MCP tools:", len(all_tools))
+    scoped_tools = [tool for tool in all_tools if tool.name in READ_ONLY_TOOLS]
+    list_phones = next(tool for tool in scoped_tools if tool.name == "lusor_list_phones")
+    print("Phones:", await list_phones.ainvoke({}))
+
+    model_name = os.environ.get("LANGGRAPH_MODEL", "").strip()
+    if os.environ.get("RUN_GRAPH") == "1" and model_name:
+        graph = build_react_graph(init_chat_model(model_name), scoped_tools)
+        result = await graph.ainvoke(
+            {"messages": [HumanMessage(content="List my Lusor phones without opening any app.")]}
+        )
+        print(result["messages"][-1].content)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+`StateGraph`가 명시적이므로 체크포인터(`MemorySaver` 또는 데이터베이스 체크포인터 등)를 연결하고, 휴대폰을 변경하는 노드 앞이나 `awaiting_human` 실행을 재개할 때 승인 엣지를 삽입할 수 있습니다. `READ_ONLY_TOOLS`는 해당 서브그래프에 필요한 정확한 이름의 도구(예: `lusor_scrape`, `lusor_interact`, `lusor_agent`, `lusor_agent_status`)로만 확장하세요.
+
+Python 3.11 이상에서 `langchain[mcp]>=1.4.0`을 사용하는 팀은 `langchain.mcp.MCPAdapter`를 통해 Lusor의 MCP 도구를 로드할 수도 있으며, 이 어댑터는 MCP elicitation을 LangGraph interrupt와 통합합니다. 원격 MCP에서는 `lusor_agent`가 `maxCredits`가 아닌 `max_duration_seconds`를 받습니다. `lusor_agent`를 다시 호출하지 말고 동일한 `id`로 `lusor_agent_status`를 폴링하세요. Cloud Phone 구매 및 제거 도구는 먼저 미리보기 확인을 반환하며, `lusor_wipe_phone`은 휴대폰의 정확한 이름을 요구합니다.
+
+## 옵션 2: `httpx` 기반 커스텀 `@tool` REST 노드
+
+그래프 노드에 `POST /v1/agent`의 REST `maxCredits` 지출 한도, 기본 기기 고정, 또는 전체 MCP 도구 카탈로그를 노출하지 않는 제한된 GET 폴링이 필요하면 `langchain_core.tools`의 `@tool`로 Python 함수를 데코레이션하세요.
+
+```python lusor_graph_tools.py
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any
+
+import httpx
+from langchain_core.tools import tool
+
+
+def build_lusor_graph_tools(api_key: str, default_device: str | None = None) -> list[Any]:
+    headers = {"X-Api-Key": api_key}
+    pinned = default_device.strip() if default_device and default_device.strip() else None
+
+    @tool
+    def lusor_list_devices() -> str:
+        """List connected phones in the Lusor workspace."""
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=30.0,
+            follow_redirects=False,
+        ) as client:
+            response = client.get("/v1/devices")
+            response.raise_for_status()
+            return json.dumps(response.json())
+
+    @tool
+    def lusor_scrape(url: str, device: str | None = None) -> str:
+        """Read one app screen as Markdown via POST /v1/scrape and bounded GET polling.
+
+        For example, app://settings/general/about is an English-language iPhone Settings path;
+        on Android or other languages, substitute an address that matches the phone.
+        """
+        payload: dict[str, Any] = {"url": url.strip(), "formats": ["markdown"]}
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/scrape", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(60):
+                status = client.get(f"/v1/scrape/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return json.dumps(body)
+                time.sleep(2)
+            raise TimeoutError(f"Scrape {task_id} still processing")
+
+    @tool
+    def lusor_agent(prompt: str, max_credits: int | None = None, device: str | None = None) -> str:
+        """Run an autonomous natural-language task on a phone via POST /v1/agent."""
+        payload: dict[str, Any] = {"prompt": prompt.strip()}
+        if max_credits is not None:
+            payload["maxCredits"] = max_credits
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/agent", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(120):
+                status = client.get(f"/v1/agent/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return json.dumps(body)
+                time.sleep(2)
+            raise TimeoutError(f"Agent task {task_id} still processing")
+
+    return [lusor_list_devices, lusor_scrape, lusor_agent]
+
+
+if __name__ == "__main__":
+    key = os.environ["LUSOR_API_KEY"].strip()
+    tools = build_lusor_graph_tools(key, default_device=os.environ.get("LUSOR_DEVICE_ID"))
+    print("Registered LangGraph tools:", [t.name for t in tools])
+    print("Devices:", tools[0].invoke({}))
+```
+
+`X-Api-Key`가 리디렉션을 통해 유출되지 않도록 `follow_redirects=False`를 유지하고, 워크스페이스에 휴대폰이 여러 대 있으면 선택적 `device`를 전달하며, HTTP `202` 이후에는 일치하는 `GET` 라우트만 폴링하세요. `POST /v1/interact`에서는 0 기반 스냅샷 ref(`{"ref": "e0", "seq": 1}`), 0 기반 선택자, 또는 `{"x": 540, "y": 240}` 좌표를 사용하세요. 레거시 1 기반의 단순 `index` 타깃팅은 거부됩니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 그래프가 의도하지 않은 휴대폰 작업을 호출함 | 27개의 MCP 도구가 모두 `ToolNode`에 직접 바인딩됨 | `model.bind_tools()`와 `ToolNode` 전에 `await mcp_client.get_tools()`를 노드별 허용 목록으로 필터링하세요. |
+| MCP 또는 REST 요청에서 `401` 발생 | `LUSOR_API_KEY`가 누락, 폐기 또는 잘못된 형식임 | [app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 `LUSOR_API_KEY`를 확인하세요. MCP에는 `Authorization: Bearer`를, `/v1`에는 `X-Api-Key`를 전송하세요. |
+| `400 device_required` | 워크스페이스에 휴대폰이 여러 대 있는데 `device`를 생략함 | `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 대상 휴대폰 id를 전달하세요. |
+| `lusor_agent`가 MCP에서 `maxCredits`를 거부함 | 원격 MCP는 `maxCredits`가 아닌 `max_duration_seconds`를 사용함 | MCP에서는 `max_duration_seconds`를 전달하거나, `maxCredits`를 위해 REST `POST /v1/agent`를 호출하는 `@tool` 래퍼를 사용하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="LangChain" icon="link" href="/ko/connect/langchain">
+    Python 또는 TypeScript에서 MCPAdapter와 함께 상위 수준의 create_agent / createAgent 헬퍼를 사용합니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    27개의 API 키 MCP 도구와 읽기 전용 확인을 모두 검토합니다.
+  </Card>
+  <Card title="상호작용" icon="arrow-pointer" href="/ko/interact">
+    0 기반 스냅샷 ref와 선택자로 멀티턴 휴대폰 세션을 제어합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    REST maxCredits 지출 한도를 설정하고 휴대폰 안전 경계를 검토합니다.
+  </Card>
+</CardGroup>

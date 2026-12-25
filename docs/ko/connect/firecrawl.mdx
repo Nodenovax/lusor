@@ -1,0 +1,186 @@
+---
+title: "Firecrawl + Lusor"
+description: "공개 웹 스크래핑에는 Firecrawl을, 로그인된 모바일 앱에는 Lusor를 사용해 하나의 에이전트 워크플로로 연결합니다."
+---
+
+Firecrawl은 공개 웹 페이지를 Markdown과 구조화된 JSON으로 변환합니다. Lusor는 실제 iPhone 또는 Android 기기를 조작하고 로그인된 모바일 앱을 읽습니다. 워크플로가 공개 웹에서 시작해 모바일 앱 안에서 끝나는 경우, 두 도구를 하나의 스크립트나 코딩 에이전트에서 함께 사용하세요.
+
+## 함께 사용하는 경우
+
+Firecrawl은 공개 웹 페이지, 문서, 검색 결과, 가격 페이지를 휴대폰 없이 깔끔한 Markdown 또는 JSON으로 읽습니다. 다음 단계가 로그인된 iPhone 또는 Android 앱 안에 있을 때는 Lusor가 이어받습니다. 모바일 전용 가격, 크리에이터 분석, 인앱 메시지, 푸시 인증 계정, 네이티브 결제나 QA 등이 여기에 해당합니다.
+
+| 단계 | 도구 | 일반적인 작업 |
+| --- | --- | --- |
+| 공개 웹 | **Firecrawl** | 공개 제품 페이지, 문서, 검색 결과, 공개 가격표를 Markdown 또는 JSON으로 가져옵니다. |
+| 로그인된 모바일 앱 | **Lusor** | 모바일 전용 가격, 크리에이터 분석, 인앱 메시지, 푸시 인증 계정, 네이티브 결제 또는 QA를 처리합니다. |
+
+## 사전 준비
+
+- **Firecrawl API 키.** [firecrawl.dev](https://firecrawl.dev)에서 발급받아 `FIRECRAWL_API_KEY`를 설정합니다.
+- **Lusor API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성한 뒤 `LUSOR_API_KEY`를 설정합니다. 자세한 내용은 [Authentication](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** iOS 27에서는 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)으로, 이전 iOS에서는 [Lusor for Mac](/ko/help/connect-your-iphone)으로 본인 iPhone을 페어링하거나, [Lusor Launcher](/ko/help/connect-your-android)로 본인 Android 휴대폰을 페어링하거나, Cloud Android [Lusor Phone](/ko/phones/personal-vs-cloud)을 워크스페이스에 추가합니다.
+
+## 엔드투엔드 TypeScript 예제
+
+두 SDK를 설치합니다:
+
+```bash
+npm install @mendable/firecrawl-js @lusor/sdk
+```
+
+셸에서 두 키와 실제 공개 제품 페이지 URL을 설정합니다:
+
+```bash
+export FIRECRAWL_API_KEY="fc-..."
+export LUSOR_API_KEY="lusor_..."
+export PRODUCT_URL="https://<store-domain>/<product-path>"
+```
+
+이 스크립트는 Firecrawl로 공개 제품 페이지를 스크래핑해 제품 이름과 웹 가격을 JSON으로 추출하고, 그 레코드를 로그인된 휴대폰의 `lusor.agent()`에 그대로 전달해 앱 안의 모바일 전용 가격과 재고를 확인합니다:
+
+```ts check-app-price.ts
+import Firecrawl from "@mendable/firecrawl-js";
+import { LusorClient } from "@lusor/sdk";
+
+const firecrawl = new Firecrawl({ apiKey: process.env.FIRECRAWL_API_KEY! });
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+// Substitute PRODUCT_URL with a real public product page URL and replace
+// <your-installed-app> below with the matching signed-in app on your phone.
+const productUrl = process.env.PRODUCT_URL;
+if (!productUrl) {
+  throw new Error("Set PRODUCT_URL to a real public product page URL.");
+}
+
+const webDoc = await firecrawl.scrape(productUrl, {
+  formats: [
+    {
+      type: "json",
+      schema: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          webPrice: { type: "string" },
+          sku: { type: "string" },
+        },
+        required: ["name", "webPrice"],
+      },
+    },
+  ],
+});
+
+if (!webDoc.json || typeof webDoc.json !== "object") {
+  throw new Error(`Firecrawl returned no JSON for ${productUrl}`);
+}
+
+const task = await lusor.agent({
+  prompt: [
+    "Open <your-installed-app> on this phone.",
+    `Find the item matching this web listing: ${JSON.stringify(webDoc.json)}.`,
+    "Read the mobile-only price, any member discount, and whether it is in stock.",
+  ].join(" "),
+  schema: {
+    type: "object",
+    properties: {
+      appPrice: { type: "string" },
+      memberDiscount: { type: "string" },
+      inStock: { type: "boolean" },
+    },
+    required: ["appPrice", "inStock"],
+  },
+});
+
+if (task.status !== "completed") {
+  throw new Error(`Lusor task ended ${task.status}: ${task.error ?? "no details"}`);
+}
+
+console.log({
+  web: webDoc.json,
+  mobile: task.data,
+  recordingUrl: task.recordingUrl,
+});
+```
+
+워크스페이스에 휴대폰이 여러 대 있으면 `await lusor.devices.list()`로 id 목록을 확인하고 `lusor.agent()` 요청에 `device`를 전달하세요. 완료된 모든 작업은 JSON Schema에 맞는 `task.data`와 전체 실행 녹화를 위한 `task.recordingUrl`을 반환합니다.
+
+### Interact로 알려진 화면에서 이어가기
+
+앱을 바로 열고 같은 세션에서 후속 턴을 계속 보내고 싶다면 `app://` 주소로 `lusor.interact()`를 호출하고 다음 턴에 `turn.id`를 전달하세요:
+
+```ts
+const turn = await lusor.interact("app://amazon", {
+  prompt: "Search for noise canceling headphones and open the first result.",
+  formats: ["markdown"],
+});
+
+console.log(turn.id, turn.output, turn.data?.markdown, turn.recordingUrl);
+
+const next = await lusor.interact(turn.id, {
+  prompt: "Read the delivery date and seller name shown on this product page.",
+});
+
+console.log(next.status, next.output);
+```
+
+`prompt`, `code`, `direct` 턴에 대해서는 [Interact](/ko/interact)를 참고하세요.
+
+## Firecrawl MCP와 Lusor MCP 함께 사용하기
+
+두 원격 MCP 서버를 Claude Code, Cursor, Codex에 연결하면 하나의 코딩 에이전트가 Firecrawl로 공개 웹 페이지를 조사하고, Lusor로 실제 휴대폰의 로그인된 앱 안에서 확인하거나 작업을 수행할 수 있습니다.
+
+<CodeGroup>
+
+```bash Claude Code
+claude mcp add --transport http firecrawl https://mcp.firecrawl.dev/v2/mcp-oauth
+claude mcp add --transport http lusor https://mcp.lusor.ai/mcp
+```
+
+```json Cursor (.cursor/mcp.json)
+{
+  "mcpServers": {
+    "firecrawl": {
+      "url": "https://mcp.firecrawl.dev/v2/mcp-oauth"
+    },
+    "lusor": {
+      "url": "https://mcp.lusor.ai/mcp"
+    }
+  }
+}
+```
+
+```bash Codex
+codex mcp add firecrawl --url https://mcp.firecrawl.dev/v2/mcp-oauth
+codex mcp add lusor --url https://mcp.lusor.ai/mcp
+```
+
+</CodeGroup>
+
+클라이언트에서 각 서버의 브라우저 로그인을 완료하세요. Claude Code에서는 `/mcp`를 실행하고, Cursor에서는 **Cursor Settings**를 열어 **MCP**를 선택하고, Codex에서는 로그인 창이 열리도록 두면 됩니다(건너뛰었다면 `codex mcp login lusor`).
+
+브라우저 로그인 대신 API 키로 무인 실행을 하려면 Firecrawl은 `https://mcp.firecrawl.dev/v2/mcp`에, Lusor는 `https://mcp.lusor.ai/mcp`에 `Authorization: Bearer <key>`를 보내세요. 두 키는 커밋되는 설정 파일이 아니라 환경 변수에 저장하세요.
+
+두 서버가 모두 연결되면 하나의 프롬프트에서 양쪽을 함께 실행하세요:
+
+```text Example prompt
+Use Firecrawl to scrape <your-competitor-pricing-url> and extract every plan name and web price.
+Then use Lusor on my phone to open <your-installed-app>, check the in-app subscription screen, and compare the mobile prices against the web page.
+```
+
+클라이언트별 설정 방법과 Lusor MCP 도구 권한은 [Claude](/ko/connect/claude), [Cursor](/ko/connect/cursor), [Codex](/ko/connect/codex), [Connect an AI app](/ko/connect)을 참고하세요.
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/ko/quickstart">
+    API 키를 만들고 휴대폰을 찾은 뒤 첫 에이전트 작업을 실행합니다.
+  </Card>
+  <Card title="TypeScript SDK" icon="code" href="/ko/sdks/typescript">
+    @lusor/sdk를 설치하고 Lusor Core, 기기 핸들, 세션 헬퍼를 살펴봅니다.
+  </Card>
+  <Card title="Connect an AI app" icon="plug" href="/ko/connect">
+    Lusor MCP 인증, 사용 가능한 도구, 지원되는 AI 앱을 확인합니다.
+  </Card>
+  <Card title="Agent" icon="robot" href="/ko/core/agent">
+    Lusor Agent에 프롬프트, JSON 스키마, maxCredits 지출 한도를 전달합니다.
+  </Card>
+</CardGroup>

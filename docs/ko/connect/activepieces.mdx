@@ -1,0 +1,157 @@
+---
+title: "Activepieces"
+description: "Activepieces Cloud 또는 자체 호스팅 플로우에서 기본 제공되는 HTTP, Delay, Code, MCP Client 피스를 사용해 지금 바로 Lusor를 연결합니다."
+---
+
+커스텀 패키지 설치 없이 Activepieces Cloud와 자체 호스팅 플로우 안에서 실제 iPhone 및 Android 앱을 지금 바로 자동화할 수 있습니다. Activepieces의 기본 제공 **HTTP**, **Delay**, **Code**, **MCP Client** 피스를 사용해 모든 Lusor `/v1` 엔드포인트와 27개 API 키 MCP 도구 전체를 호출합니다.
+
+<Note>
+전용 Lusor 피스는 아직 Activepieces 공개 피스 카탈로그나 npm에 게시되지 않았습니다. 지금은 Activepieces의 기본 제공 **HTTP**, **Delay**, **Code**, **MCP Client** 피스를 사용하세요. 이 피스들은 Activepieces Cloud와 자체 호스팅 배포 모두에서 동작합니다.
+</Note>
+
+## 사전 준비
+
+- **Activepieces Cloud** 또는 **자체 호스팅 Activepieces** 인스턴스.
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성합니다. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [인증](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** 본인의 iPhone 또는 Android 휴대폰을 페어링하거나, **Phones**에서 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 추가합니다. 휴대폰이 하나뿐인 워크스페이스는 `device`를 생략하면 해당 휴대폰을 사용합니다. 워크스페이스에 휴대폰이 여러 대 있으면 `GET /v1/devices` 또는 `lusor_list_phones`에서 id를 읽고 `device`(REST) 또는 `phone_id`(MCP)를 포함하세요.
+
+## 옵션 1: 기본 제공 HTTP 및 Delay 피스 (`/v1` REST API)
+
+동기 라우트(`GET /v1/devices`, `POST /v1/map`)는 즉시 HTTP `200`을 반환합니다. 비동기 작업 시작(`POST /v1/scrape`, 활성화된 워크스페이스의 `POST /v1/search`, `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/interact`)은 작업 `id`와 함께 HTTP `202`를 반환합니다.
+
+### 1. 작업을 한 번만 시작 (`HTTP > Send HTTP request`)
+
+1. 플로우에 **HTTP > Send HTTP request**를 추가합니다.
+2. **Method**를 `POST`로, **URL**을 `https://api.lusor.ai/v1/scrape`(또는 `/v1/agent`, `/v1/search`, `/v1/crawl`, `/v1/interact`)로 설정합니다.
+3. **Headers**를 추가합니다:
+   - `X-Api-Key`: `lusor_...` 워크스페이스 API 키
+   - `Content-Type`: `application/json`
+4. **Body Type**을 `JSON`으로 설정합니다. 아래 예시 경로 `app://settings/general/about`은 영어로 설정된 iPhone에서 Settings를 엽니다. 리터럴 `app://` 경로는 해당 휴대폰의 플랫폼과 언어에서 보이는 화면 제목과 일치하므로, Android나 다른 언어에서는 보이는 경로로 바꾸세요(예: Android Settings에 "About phone"이 표시되는 경우 `app://settings/about-phone`).
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+워크스페이스에 휴대폰이 여러 대 있으면 `"device": "<phone-id>"`를 포함하세요. 1단계는 `body.id`와 함께 HTTP `202`를 반환합니다.
+
+### 2. `Delay For`로 일시 중지하고 `GET` 상태 읽기
+
+1. **Delay > Delay For**를 추가합니다(예: 스크레이프는 `10`초, 에이전트 실행은 `30`~`60`초).
+2. 두 번째 **HTTP > Send HTTP request** 단계를 추가합니다:
+   - **Method**: `GET`
+   - **URL**: `https://api.lusor.ai/v1/scrape/{{step_1.body.id}}` (1단계의 `body.id` 출력을 매핑)
+   - **Headers**: `X-Api-Key: <your-lusor-api-key>`
+
+| 시작 요청 | 대응 상태 라우트 | 실행 중 상태 | 완료 시 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search` (활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing` (`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact` | `GET /v1/interact/{id}` | `processing` (`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data` (`formats` 포함 시), `recordingUrl`, `error` |
+
+3. `status`(`completed`, `failed`, `cancelled`, `awaiting_human`, 또는 여전히 `processing` / `scraping`)를 기준으로 분기하는 **Router** 단계를 추가합니다. 폴링 중에 `POST` 단계로 다시 루프하지 마세요.
+
+`GET /v1/scrape/{id}`, `GET /v1/search/{id}`, `GET /v1/agent/{id}`가 HTTP `503` `result_unavailable`을 반환하면 이를 종료성 읽기 오류로 처리하고, 새 실행을 시작하기 전에 작업을 점검하세요.
+
+## 옵션 2: 기본 제공 MCP Client 피스 (Streamable HTTP)
+
+Activepieces는 LLM이 어떤 도구를 실행할지 결정하지 않고 외부 MCP 서버를 결정적으로 호출하는 기본 제공 **MCP Client** 피스(`Call Tool`)를 제공합니다.
+
+1. 플로우에 **MCP Client** 피스를 추가하고 **Call Tool**을 선택합니다.
+2. 새 **MCP Client** 연결을 만듭니다:
+   - **Transport**: `Streamable HTTP`
+   - **Server URL**: `https://mcp.lusor.ai/mcp`
+   - **Authentication**: `Bearer Token`과 `lusor_...` 워크스페이스 API 키(`Authorization: Bearer <key>`를 전송하며 **27개 도구** 전체를 노출합니다. 원격 MCP의 OAuth 연결은 **20개 도구**를 노출합니다).
+3. **Tool**로 `lusor_list_phones`를 선택하고 입력을 비운 뒤(`{}`) 단계를 테스트합니다. 읽기 전용 준비 상태 확인을 위해 `lusor_check_connection`을 호출할 수도 있습니다. 둘 다 Lusor 크레딧을 소비하지 않습니다.
+4. `lusor_scrape`, `lusor_map`, `lusor_interact`, `lusor_agent`를 위해 **MCP Client > Call Tool** 단계를 추가합니다.
+
+<Note>
+원격 MCP `lusor_agent`는 REST의 `maxCredits`가 아니라 `max_duration_seconds`(런타임 상한만)를 받습니다. `maxCredits` 지출 상한이 필요하면 옵션 1 또는 옵션 3(`POST /v1/agent`)을 사용하세요. Cloud Phone 구매(`lusor_add_phone`)와 제거(`lusor_remove_phone`)는 미리보기 확인이 필요하며, 초기화(`lusor_wipe_phone`)는 정확한 휴대폰 이름을 입력해야 합니다.
+</Note>
+
+## 옵션 3: Code 피스에서 제한된 폴링과 0 기반 interact
+
+단일 단계 안에서 제한된 다중 폴링 대기나 다중 턴 `/v1/interact` 호출이 필요하면 Activepieces의 TypeScript **Code** 피스를 사용하세요. Lusor API 키를 단계 입력으로 전달하고 절대 로그에 남기거나 반환하지 마세요.
+
+```ts
+export const code = async (inputs: { apiKey: string; url?: string }) => {
+  const headers = {
+    "X-Api-Key": inputs.apiKey,
+    "Content-Type": "application/json",
+  };
+
+  const startRes = await fetch("https://api.lusor.ai/v1/scrape", {
+    method: "POST",
+    headers,
+    redirect: "manual",
+    body: JSON.stringify({
+      // English-language iPhone Settings path; substitute visible path on Android or other languages
+      url: inputs.url || "app://settings/general/about",
+      formats: ["markdown"],
+    }),
+  });
+
+  if (!startRes.ok) {
+    throw new Error(`Lusor start failed: HTTP ${startRes.status}`);
+  }
+
+  const { id } = (await startRes.json()) as { id: string };
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const pollRes = await fetch(`https://api.lusor.ai/v1/scrape/${encodeURIComponent(id)}`, {
+      method: "GET",
+      headers: { "X-Api-Key": inputs.apiKey },
+      redirect: "manual",
+    });
+    if (pollRes.status === 503) {
+      return { id, status: "result_unavailable" };
+    }
+    const doc = (await pollRes.json()) as { status: string; markdown?: string; error?: string };
+    if (doc.status !== "processing") {
+      return { id, status: doc.status, markdown: doc.markdown ?? null, error: doc.error ?? null };
+    }
+  }
+
+  return { id, status: "processing" };
+};
+```
+
+`POST /v1/interact`의 `direct` 액션에는 0 기반 주소 지정만 사용하세요:
+
+- `state` 액션에서 얻은 세대별 스냅샷 ref: `{"type": "tap", "ref": "e0", "seq": 1}` 및 `{"type": "fill", "ref": "e0", "seq": 1, "text": "Wi-Fi"}`.
+- 0 기반 선언적 선택자: `{"type": "tap", "text": "Search", "index": 0}`.
+- 좌표: `{"type": "tap", "x": 200, "y": 400}`.
+
+레거시 1 기반의 단독 `index` 타깃 지정은 지원되지 않습니다. `X-Api-Key`가 교차 출처 리다이렉트를 따라가지 않도록 `fetch` 호출에서 항상 `redirect: "manual"`을 유지하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| Activepieces 카탈로그에서 Lusor 피스를 찾을 수 없음 | 독립형 Lusor 피스가 아직 npm이나 Activepieces 피스 카탈로그에 게시되지 않음 | 위에 설명한 대로 기본 제공 **HTTP**, **Delay**, **Code**, **MCP Client** 피스를 사용하세요. |
+| `401 unauthenticated` 또는 `invalid_api_key` | REST와 MCP의 인증 헤더가 잘못되었거나 키가 폐기됨 | `https://api.lusor.ai/v1/*`에는 `X-Api-Key: <key>`를, `https://mcp.lusor.ai/mcp`에는 `Authorization: Bearer <key>`를 전송하세요. |
+| `400 device_required` 또는 `unknown_device` | 워크스페이스에 휴대폰이 여러 대인데 `device`가 없음 | 먼저 `GET /v1/devices` 또는 `lusor_list_phones`를 호출하고 유효한 휴대폰 id를 전달하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지되어 작업을 대기열에 넣지 않음 | Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`를 보내 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않음 | 호스팅 비디오 검색이 활성화되어 있는지 확인하고 `app`을 `tiktok`, `instagram`, `youtube`로 설정해 `"format": "video"`를 전송하세요. |
+| 중복 실행 또는 추가 크레딧 소비 | 폴링 중 플로우가 `POST`를 다시 트리거함 | `POST`를 루프 밖에 두고 `id`로 대응하는 `GET` 상태 라우트만 폴링하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="인증" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 및 워크스페이스 범위 지정 규칙을 검토합니다.
+  </Card>
+  <Card title="스크레이프" icon="file-lines" href="/ko/core/scrape">
+    앱 화면을 Markdown, 페이지 검증된 JSON 필드, 스크린샷으로 읽습니다.
+  </Card>
+  <Card title="상호작용" icon="arrow-pointer" href="/ko/interact">
+    실제 휴대폰에서 다중 턴 프롬프트, 코드 또는 0 기반 직접 액션을 실행합니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    Lusor MCP 서버의 20개 OAuth 도구와 27개 API 키 도구 전체를 검토합니다.
+  </Card>
+</CardGroup>

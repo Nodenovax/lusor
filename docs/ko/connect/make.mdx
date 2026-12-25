@@ -1,0 +1,158 @@
+---
+title: "Make"
+description: "Make의 기본 제공 MCP Client, 서명된 아웃바운드 웹훅(callbackUrl 또는 /v1/webhooks), 또는 HTTP > Make a request와 Sleep 및 GET 폴링을 사용해 Make 시나리오를 Lusor에 연결합니다."
+---
+
+Make 시나리오를 실제 iPhone, Android 휴대폰, 호스팅된 Lusor Cloud Phone에 세 가지 방법으로 연결할 수 있습니다:
+
+- **Make MCP Client (기본 제공)**: Make의 기본 제공 **MCP Client** 앱을 `https://mcp.lusor.ai/mcp`에 Streamable HTTP로 연결해 고정된 도구 호출(`Call a tool`) 또는 AI 라우팅 호출(`Execute an action with AI`)을 실행합니다.
+- **HTTP > Make a request + Tools > Sleep**: 동기 Lusor `/v1` 라우트를 직접 호출하거나, 비동기 작업을 시작(`HTTP 202`)한 뒤 **Tools > Sleep**으로 일시 중지하고, 다시 POST하지 않고 작업 `id`에 해당하는 `GET` 상태 라우트를 폴링합니다.
+- **서명된 아웃바운드 웹훅(Webhooks > Custom webhook)**: 검증 가능한 HTTPS 수신 URL(또는 **Get request headers**와 **JSON pass-through**로 구성하고 페이로드를 처리하기 전에 서명 검증 단계를 두는 Make **Webhooks > Custom webhook**)을 `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, 또는 `POST /v1/search`(활성화된 워크스페이스)의 `callbackUrl`에 전달하거나 `/v1/webhooks`로 한 번 등록해, 실행이 끝나면 Lusor가 시나리오를 트리거하도록 합니다.
+
+<Note>
+Lusor는 검증 가능한 HTTPS 수신 URL로 푸시하는 서명된 아웃바운드 HTTP 콜백(`POST /v1/agent`, `/v1/crawl`, `/v1/scrape`, 활성화된 워크스페이스의 `/v1/search`에 대한 `callbackUrl`, 또는 영구 `/v1/webhooks` 구독)을 지원합니다. 이는 **Get request headers**, **JSON pass-through**, 그리고 페이로드를 처리하기 전 서명 검증 단계로 구성된 Make **Webhooks > Custom webhook**에도 전달할 수 있습니다. 이들은 네이티브 Lusor Make 트리거 앱이 아니라 일반적인 서명된 HTTP 웹훅입니다. `/v1/interact`는 실행 웹훅을 발생시키지 않으므로, `/v1/interact`에는 동기 단계나 `GET /v1/interact/{id}` 폴링을 사용하세요. [Webhooks](/ko/core/webhooks)를 참고하세요.
+</Note>
+
+## 사전 준비
+
+- 기본 제공 **MCP Client**, **HTTP**, **Tools** 앱에 접근할 수 있는 **Make 계정**.
+- **Lusor 워크스페이스 API 키**(27개 API 키 MCP 도구 전부와 모든 `/v1` REST 라우트용) 또는 Lusor 계정(20개 도구의 OAuth MCP용). API 키는 [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 생성합니다. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [Authentication](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** 본인의 iPhone 또는 Android 휴대폰을 페어링하거나, **Phones**에서 호스팅된 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 추가하세요. 휴대폰이 하나뿐인 워크스페이스는 `device`를 생략하면 그 휴대폰을 사용합니다. 워크스페이스에 휴대폰이 두 개 이상 있으면 `GET /v1/devices` 또는 `lusor_list_phones`에서 id를 읽고 `device`(REST) 또는 `phone_id`(MCP)를 포함하세요.
+
+## 옵션 1: Make의 기본 제공 MCP Client (Streamable HTTP)
+
+Make의 **MCP Client** 앱은 원시 HTTP 헤더나 JSON 본문을 직접 조립하지 않고도 시나리오를 원격 MCP 서버에 연결합니다. 현재 Lusor는 URL로 수동 추가합니다.
+
+### 1. Lusor MCP 연결 생성
+
+1. Make 시나리오에 **MCP Client** 모듈을 추가하고 **Create a connection**을 클릭합니다.
+2. **MCP Server**에서 **+ New MCP Server**를 선택합니다.
+3. **URL**을 입력합니다:
+
+```text
+https://mcp.lusor.ai/mcp
+```
+
+4. 인증 방법을 선택합니다:
+   - **API 키(27개 도구)**: `lusor_...` 워크스페이스 키를 **API Key / Access token**에 붙여넣습니다. 이는 27개 워크스페이스 API 키 도구 전부(20개 핵심 도구와 7개 Cloud Phone 관리, 카탈로그 앱 설치, `/v1` API 도구)를 허용합니다.
+   - **OAuth(20개 도구)**: Make가 OAuth 로그인을 요구하면 토큰 필드를 비워 두고 **Save**를 클릭한 뒤 브라우저에서 Lusor 워크스페이스를 승인합니다. Make의 MCP OAuth 리디렉트 URI는 `https://www.make.com/oauth/cb/mcp`입니다. OAuth는 20개 도구를 노출하며 API 키 전용 7개 도구는 거부합니다.
+
+### 2. AI 라우팅 전에 `Call a tool`로 검증
+
+1. **MCP Client > Call a tool**을 추가하고 Lusor 연결을 선택합니다.
+2. **Tool Name**으로 `lusor_list_phones`를 선택하고 인자를 비워 둔 뒤(`{}`) **Run once**를 실행합니다.
+3. 선택적으로 `lusor_check_connection`을 호출해 각 휴대폰이 `ready`인지(`busy`, `offline`, `paused`가 아닌지) 확인합니다. 두 확인 모두 완전한 읽기 전용이며 Lusor 크레딧을 전혀 소비하지 않습니다.
+4. 검증이 끝나면 결정적 단계에는 **Call a tool**을, AI 라우팅에는 **Tools**에서 작업에 필요한 특정 `lusor_*` 도구만 선택한 **Execute an action with AI**를 사용합니다.
+
+<Note>
+원격 MCP `lusor_agent`는 런타임만 제한하는 `max_duration_seconds`를 받으며, REST의 `maxCredits`는 받지 않습니다. 에이전트 실행에 `maxCredits` 지출 상한을 적용하려면 옵션 2를 사용해 `POST https://api.lusor.ai/v1/agent`를 호출하세요. Cloud Phone 구매(`lusor_add_phone`)와 제거(`lusor_remove_phone`)는 미리보기 확인이 필요하며, 초기화(`lusor_wipe_phone`)는 정확한 휴대폰 이름을 입력해야 합니다.
+</Note>
+
+## 옵션 2: HTTP > Make a request와 Sleep 및 GET 폴링
+
+결정적인 JSON 페이로드, `/v1/agent`의 REST `maxCredits` 상한, 또는 0 기반 `/v1/interact` 직접 턴이 필요하면 Make의 기본 제공 **HTTP** 앱을 사용하세요.
+
+### 1. Make HTTP 키체인에 `X-Api-Key` 저장
+
+워크스페이스 API 키를 일반 헤더 필드나 시나리오 메모가 아니라 Make의 암호화된 자격 증명 저장소에 보관하세요:
+
+1. **HTTP > Make a request** 모듈을 추가합니다.
+2. **Authentication type**을 **API key**로 설정하고 키체인을 생성합니다:
+   - **Key**: `lusor_...` 워크스페이스 API 키
+   - **API key placement**: `Header`
+   - **API key parameter name**: `X-Api-Key`
+3. **Allow redirects**를 **No**로 설정해 Make가 `X-Api-Key`를 다른 오리진으로 전달하지 않도록 합니다.
+4. 시작(`POST`)과 상태(`GET`) HTTP 모듈 모두에서 이 동일한 키체인을 재사용합니다.
+
+### 2. 동기 라우트를 실행하거나 비동기 작업을 한 번 시작
+
+`GET /v1/devices`와 `POST /v1/map`은 즉시 HTTP `200`을 반환합니다. 비동기 작업 시작(`POST /v1/scrape`, 활성화된 워크스페이스의 `POST /v1/search`, `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/interact`)은 작업 `id`와 함께 즉시 HTTP `202`를 반환합니다.
+
+**Module 1 (`HTTP > Make a request`)** 구성:
+
+- **URL**: `https://api.lusor.ai/v1/scrape`
+- **Method**: `POST`
+- **Body type**: `Raw`, **Content type**: `JSON (application/json)`
+- **Timeout**: `40`초(Make는 `1`~`300`초를 허용하며 기본값은 `40`초)
+- **Parse response**: `Yes`
+
+아래 예시 경로 `app://settings/general/about`은 영어 iPhone에서 Settings를 엽니다. 리터럴 `app://` 경로는 해당 휴대폰 플랫폼과 언어의 화면 제목과 일치하므로, Android나 다른 언어에서는 화면에 보이는 경로로 바꾸세요(예: Android Settings에 "About phone"이 표시되는 경우 `app://settings/about-phone`).
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+워크스페이스에 휴대폰이 두 개 이상 있으면 `"device": "<phone-id>"`를 포함하세요. `POST /v1/interact`의 `direct` 작업에는 0 기반 타깃팅만 사용하세요: 스냅샷 ref(`{"type": "tap", "ref": "e0", "seq": 1}`), 0 기반 선택자(`{"type": "tap", "text": "Search", "index": 0}`), 또는 `{ x, y }` 좌표. 레거시 1 기반의 단독 `index` 타깃팅은 지원되지 않습니다.
+
+### 3. `Tools > Sleep`으로 대기하고 다시 POST하지 않고 `GET` 폴링
+
+Make는 단일 시나리오 실행을 **Free 플랜에서 5분**, **유료 플랜(Core, Pro, Teams, Enterprise)에서 40분**으로 제한하며, 각 **Tools > Sleep** 모듈은 최대 **300초**(5분)까지 일시 중지합니다.
+
+1. Module 1(`POST`) 뒤에 **Tools > Set variable**로 완료 플래그를 초기화하거나(예: `done = false`), Lusor 작업 `id`를 키로 하는 **Make Data Store**를 준비합니다.
+2. **Flow Control > Repeater**를 추가해(예: `Initial value: 1`, `Repeats: 12`) 폴링 시도 횟수를 제한합니다.
+3. Make의 **Repeater**는 다운스트림 필터가 통과한 뒤에도 구성된 모든 번들을 항상 내보냅니다(12번 중 2번째 시도에서 스크레이프가 끝나도 나머지 10개 번들이 계속 실행됩니다). Repeater 바로 뒤에 `done`을 읽는 **Tools > Get variable**을 필터 `done != true`와 함께 배치하고, 이어서 **Tools > Sleep**(예: `10`초)과 동일한 `X-Api-Key` 키체인 및 시작 호출에 대응하는 상태 라우트를 사용하는 **HTTP > Make a request**(`GET`)를 배치합니다:
+   - **URL**: `https://api.lusor.ai/v1/scrape/{{1.data.id}}`
+   - **Method**: `GET`
+   - **Parse response**: `Yes`
+
+| 시작 요청 | 대응 상태 라우트 | 실행 중 상태 | 완료 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search`(활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact` | `GET /v1/interact/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data`(`formats` 포함), `recordingUrl`, `error` |
+
+4. `GET` 모듈 뒤에 `status`가 `processing`(crawl은 `scraping`)을 벗어났는지 확인하는 필터를 추가하고, 즉시 **Tools > Set variable**로 `done = true`를 설정하거나(또는 Make Data Store에 작업 `id`를 기록), 그런 다음 `completed`와 `failed`, `cancelled`, `awaiting_human`을 다운스트림 모듈로 라우팅합니다. 이렇게 하면 이후 Repeater 반복이 억제되어 각 작업이 한 번만 전달됩니다. 추가 안전 장치로, Lusor 작업 `id`를 대상 시스템의 upsert 또는 중복 제거 키로 전달하세요. 폴링 중에 Module 1(`POST`)로 되돌아가는 루프를 만들지 마세요. 중복 휴대폰 작업이 시작됩니다.
+
+각 휴대폰은 한 번에 하나의 작업을 실행하며, 추가 `scrape`, `search`, `agent`, `crawl`, 주소 시작 `interact` 작업을 휴대폰별로 최대 15분까지 대기열에 넣고, 만료되면 크레딧을 차감하지 않고 `queue_expired`로 종료합니다. 일시 중지된 휴대폰은 대기열에 넣지 않고 `409 device_paused`를 응답합니다. `GET /v1/scrape/{id}`, `GET /v1/search/{id}`, 또는 `GET /v1/agent/{id}`가 HTTP `503` `result_unavailable`을 반환하면 이를 종료성 읽기 오류로 처리하고 새 실행을 시작하기 전에 작업을 점검하세요.
+
+## 옵션 3: 서명된 아웃바운드 웹훅 (Webhooks > Custom webhook)
+
+`agent`, `crawl`, `scrape`, `search` 실행에 대해 Sleep과 Repeater 루프를 피하려면 Lusor의 서명된 HTTPS 콜백으로 Make 시나리오를 직접 트리거하세요. 이는 네이티브 Lusor Make 트리거 앱이 아니라 Lusor의 일반적인 서명된 HTTP 웹훅을 사용합니다.
+
+1. Make 시나리오용 검증된 HTTPS 수신기를 설정합니다:
+   - 페이로드를 파싱하기 전에 정확한 원시 요청 본문에 대해 `lusor-timestamp`(시각 편차 확인)와 `lusor-signature`(`${lusor-timestamp}.${rawBody}`에 대한 HMAC-SHA256) 서명 검증이 필수이며, 그 후 `event.type`을 확인하고, 검증된 JSON 본문의 최상위 `id`(`event.id`)를 중복 제거용으로 기록하고, 잘린 결과를 가져오거나 다운스트림으로 전달합니다.
+   - Make에서 **Webhooks > Custom webhook**은 **Advanced settings** 아래에서 **Get request headers**를 활성화하면 헤더를 노출하고, **JSON pass-through**를 활성화하면 원시 JSON 문자열을 노출합니다. Custom webhook 설정이 HMAC 검증에 필요한 정확한 원시 요청 본문을 노출하지 않는다면, `lusor-timestamp`와 `lusor-signature`를 확인한 뒤 `https://hook....make.com/...` URL로 전달하는 소형 HTTPS 검증 엔드포인트(예: Worker 또는 Edge function)를 통해 콜백을 라우팅하세요.
+2. HTTPS 수신기 URL을 Lusor에 두 가지 방법 중 하나로 연결합니다:
+   - **실행별 `callbackUrl`**: `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, 또는 `POST /v1/search`(활성화된 워크스페이스) 요청 본문에 `"callbackUrl": "https://..."`를 포함합니다. 워크스페이스 서명 시크릿은 `POST /v1/webhooks/signing-secret/rotate`로 한 번 초기화하세요.
+   - **워크스페이스 구독**: `POST /v1/webhooks`로 `"events": ["run.completed", "run.failed"]`와 선택적 `"kinds": ["agent", "crawl", "scrape", "search"]`를 사용해 URL을 한 번 등록한 뒤, `POST /v1/webhooks/{id}/test`로 0크레딧 합성 확인을 보내(워크스페이스/호출자 쌍당 분당 5회 요청, 초과 시 HTTP `429` 반환) Make가 페이로드 스키마를 학습하도록 합니다. HTTP `200`은 Lusor가 테스트 시도를 실행했다는 의미일 뿐이므로, `data.delivered === true`를 확인하고 실패 시 `data.httpStatus`와 `data.error`를 점검하세요.
+3. `webhook.test`를 처리하고, 재시도를 중복 제거하며, 서명 검증이 통과된 후에만 잘린 페이로드를 가져옵니다:
+   - 먼저 `event.type`을 확인합니다. 합성 테스트 전달은 `type: "webhook.test"`, `run.status: "completed"`, `run.deviceId: null`을 사용합니다. 비즈니스 처리 전에, 또는 **Flow Control > Router** 뒤의 모든 비즈니스 라우트에, `event.type`이 `run.completed` 또는 `run.failed`여야 하고 `event.type = webhook.test`를 명시적으로 제외하는 Make 필터를 배치하세요. 별도의 Router 분기에서 `webhook.test`에 대해 HTTP `2xx`로 **Webhooks > Webhook response**를 반환하더라도, 중복 제거와 잘린 결과 가져오기를 포함한 모든 비즈니스 라우트에서 `event.type != webhook.test`를 필터링해야 합니다. Make의 Router는 일치하는 모든 분기를 평가하며 Webhook Response가 시나리오 실행을 중단하지 않기 때문입니다.
+   - 검증이 성공한 후 재시도를 중복 제거하려면 **검증된 JSON 본문의 최상위 `id`**(`event.id`, 예: `evt_...`)를 Make Data Store에 저장하세요. 서명되지 않은 `lusor-event-id` 헤더만으로 의존하지 마세요. `lusor-event-id`는 HMAC 입력(서명 대상은 `lusor-timestamp`와 원시 본문뿐) 밖에 있습니다. 중복 제거에는 검증된 JSON 본문의 최상위 `id`(`event.id`)만 사용하세요.
+   - 직렬화된 웹훅 본문이 **256 KB**를 초과하면 Lusor는 `run.data`를 생략하고 `run.truncated: true`를 설정합니다. `run.truncated = true`와 허용 목록에 있는 `run.kind`(`agent`, `crawl`, `scrape`, 또는 `search`)로 필터링된 **Flow Control > Router** 분기를 추가해 **HTTP > Make a request**를 호출하세요(`https://api.lusor.ai/v1/{{run.kind}}/{{encodeURL(run.id)}}`에 `GET`, 검증된 `run.kind`와 `run.id`만 사용하고 `event.id`는 절대 사용하지 않으며, `X-Api-Key` 키체인과 **Allow redirects**를 **No**로 설정). 검증되지 않은 `run.resultUrl` 문자열로 Lusor API 키를 무작정 보내지 마세요. `GET` 호출은 전체 상태 응답을 반환합니다(`agent`와 `crawl`은 `data`, `scrape`와 `search`는 최상위 `markdown`, `json`, `videos`, `warning`, `metadata`, `error`).
+4. `/v1/interact`에는 옵션 1 또는 옵션 2를 계속 사용하세요. `/v1/interact`는 `callbackUrl`을 지원하지 않으며 실행 웹훅을 발생시키지 않습니다.
+
+검증 코드 예시, 헤더 세부 정보, 재시도 타이밍, 자동 비활성화 규칙은 [Webhooks](/ko/core/webhooks)를 참고하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| Make 시나리오 시간 초과 | 총 실행 시간이 Make의 Free 5분 제한 또는 유료 40분 제한을 초과 | 폴링 간격을 줄이거나 Repeater 반복 횟수를 제한하거나, 작업 `id`를 Make Data Store에 저장하고 다시 POST하지 않고 예약된 후속 시나리오에서 `GET`을 읽으세요. |
+| `401 unauthenticated` 또는 `invalid_api_key` | HTTP 키체인 또는 MCP 연결에서 헤더가 누락되었거나 이름이 잘못됨 | HTTP 키체인이 Header 배치로 `X-Api-Key`를 보내는지, 또는 **MCP Client**가 **API Key / Access token**에 유효한 `lusor_...` 키를 사용하는지 확인하세요. |
+| `400 device_required` 또는 `unknown_device` | 워크스페이스에 휴대폰이 여러 개인데 `device`가 없거나, 잘못된 휴대폰 id | 먼저 `GET /v1/devices` 또는 `lusor_list_phones`를 실행하고 유효한 휴대폰 id를 전달하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지됨 | Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`를 보내 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않음 | 호스팅 비디오 검색이 활성화되어 있는지 확인하고 `app`을 `tiktok`, `instagram`, 또는 `youtube`로 설정해 `"format": "video"`를 보내세요. |
+| 중복 실행 또는 추가 크레딧 소비 | 시나리오가 폴링 중에 `POST` 모듈을 다시 실행함 | 완료 플래그 확인, **Tools > Sleep**, `GET` 상태 모듈만 Repeater 안에 두고 `POST`는 밖에 두세요. |
+| 하나의 작업에 대해 다운스트림 작업이 여러 번 실행됨 | Make의 **Repeater**는 필터가 통과한 뒤에도 구성된 모든 번들을 내보냄 | `done` 변수(**Tools > Set variable** / **Get variable**) 또는 작업 `id`를 키로 하는 Make Data Store로 Repeater 분기를 보호하고, 다운스트림에서 작업 `id`로 upsert하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="Webhooks" icon="bolt" href="/ko/core/webhooks">
+    callbackUrl 또는 /v1/webhooks 구독을 설정하고, HMAC-SHA256 서명을 검증하며, 잘린 결과를 가져옵니다.
+  </Card>
+  <Card title="Authentication" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 및 워크스페이스 범위 지정 규칙을 검토합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    실제 휴대폰에서 멀티턴 프롬프트, 코드, 또는 0 기반 직접 작업을 실행합니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    Lusor MCP 서버의 20개 OAuth 도구와 27개 API 키 도구를 모두 검토합니다.
+  </Card>
+</CardGroup>

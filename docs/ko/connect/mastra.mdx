@@ -1,0 +1,162 @@
+---
+title: "Mastra"
+description: "@mastra/mcp MCPClient로 Streamable HTTP MCP를 통해 Mastra 에이전트를 Lusor에 연결하거나, @mastra/core createTool로 @lusor/sdk 호출을 감싸세요."
+---
+
+TypeScript Mastra 에이전트를 Lusor에 연결하는 방법은 두 가지입니다. `@mastra/mcp` `MCPClient`로 `https://mcp.lusor.ai/mcp`에서 Lusor의 27개 API 키 MCP 도구를 로드하거나, [`@lusor/sdk`](/ko/sdks/typescript)를 기반으로 `createTool`을 사용해 타입이 지정된 `@mastra/core` 도구를 정의합니다.
+
+## 사전 준비
+
+- Node.js 22.13.0 이상 (`@mastra/core` 1.x와 `@mastra/mcp` 2.x는 `node >=22.13.0` 및 `zod >=4.2.0`을 요구합니다).
+- [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 발급한 Lusor 워크스페이스 API 키. 시크릿 매니저 또는 런타임 환경에서 `LUSOR_API_KEY`로 로드합니다(키를 셸 기록, 저장소 파일, 정적 헤더에 남기지 마세요). [Authentication](/ko/authentication)을 참고하세요.
+- **Phones** 아래에 연결된 휴대폰이 하나 이상 있어야 합니다(페어링된 본인 iPhone 또는 Android 휴대폰, 또는 Cloud Android나 Cloud iPhone [Lusor Phone](/ko/phones/personal-vs-cloud)).
+- 모델 기반 `agent.generate()` 턴을 명시적으로 활성화할 때는 `MASTRA_MODEL`에 선택한 Mastra 모델 라우터 문자열을 설정합니다(해당 제공자 API 키도 런타임 환경에 함께 설정).
+
+게시된 npm 패키지를 설치합니다:
+
+```bash
+npm install @mastra/core @mastra/mcp @lusor/sdk zod
+```
+
+시크릿 매니저 또는 서버 환경에서 `LUSOR_API_KEY`를 로드합니다(모델 턴을 실행할 때만 `MASTRA_MODEL`과 제공자 키도 함께 로드합니다).
+
+## 옵션 1: Streamable HTTP MCP (`@mastra/mcp` `MCPClient`)
+
+`url: new URL("https://mcp.lusor.ai/mcp")`와 Bearer 토큰을 `requestInit.headers`에 전달합니다. 먼저 `await mcpClient.listTools()`를 호출하면 모델 비용이나 Lusor 크레딧 비용 없이 인증을 검증할 수 있습니다. 반환된 도구를 `Agent`에 전달하기 전에 최소한의 읽기 전용 허용 목록(`lusor_list_phones`, `lusor_check_connection`)으로 필터링하고, `agent.generate()`는 명시적 옵트인(`RUN_AGENT_TURN=1` 및 `MASTRA_MODEL`) 뒤에 두세요. 항상 `finally` 블록에서 `await mcpClient.disconnect()`를 호출합니다.
+
+```ts mastra-mcp.ts
+import { Agent } from "@mastra/core/agent";
+import { MCPClient } from "@mastra/mcp";
+
+const lusorApiKey = process.env.LUSOR_API_KEY?.trim();
+if (!lusorApiKey) {
+  throw new Error("Set LUSOR_API_KEY in your environment.");
+}
+
+const mcpClient = new MCPClient({
+  id: "lusor-mcp-client",
+  servers: {
+    lusor: {
+      url: new URL("https://mcp.lusor.ai/mcp"),
+      requestInit: {
+        headers: {
+          Authorization: `Bearer ${lusorApiKey}`,
+        },
+      },
+    },
+  },
+});
+
+try {
+  // Deterministic check with zero model or Lusor credit spend
+  const mcpTools = await mcpClient.listTools();
+  console.log("Loaded Lusor MCP tools:", Object.keys(mcpTools).length);
+
+  const readOnlyTools = Object.fromEntries(
+    Object.entries(mcpTools).filter(
+      ([name]) =>
+        name.endsWith("lusor_list_phones") || name.endsWith("lusor_check_connection"),
+    ),
+  );
+
+  const model = process.env.MASTRA_MODEL?.trim();
+  if (process.env.RUN_AGENT_TURN === "1" && model) {
+    const agent = new Agent({
+      id: "lusor-mobile-agent",
+      name: "Lusor Mobile Agent",
+      instructions:
+        "Use Lusor MCP tools to inspect phones and report concise, verified answers.",
+      model,
+      tools: readOnlyTools,
+    });
+    const response = await agent.generate(
+      "Call lusor_list_phones without opening any app.",
+    );
+    console.log(response.text);
+  }
+} finally {
+  await mcpClient.disconnect();
+}
+```
+
+### 정적 `listTools()` vs 요청별 `listToolsets()`
+
+- 하나의 서버 수준 Lusor 워크스페이스가 에이전트를 서비스할 때는 `await mcpClient.listTools()`를 사용하고, 해당 에이전트에 필요한 정확한 도구만 필터링합니다.
+- 각 호출자가 자체 워크스페이스 키를 가져오는 경우에는 요청 핸들러 안에서 `await userMcpClient.listToolsets()`를 사용하고, `{ toolsets }`를 `agent.generate(prompt, { toolsets })`에 전달한 뒤 `finally`에서 `await userMcpClient.disconnect()`를 호출합니다.
+
+원격 MCP에서 `lusor_agent`는 `phone_id`, `prompt`, 선택적 `schema`, 선택적 `wait_seconds`(최대 `50`), 선택적 `max_duration_seconds`를 받습니다. 원격 MCP `lusor_agent`는 `maxCredits`를 받지 않습니다. 진행 중에는 `id`와 `status`(`started`, `queued`, `running`, `executing`)를 반환합니다. 완료되면 `status`는 `completed`이고 `result`, 선택적 `data`(`schema`가 설정되어 반환된 경우에만), 선택적 `recording.urls`(녹화가 있을 때만)가 함께 반환됩니다. 두 필드가 항상 반환되는 것은 아닙니다. 동일한 `id`와 `wait_seconds: 50`으로 `lusor_agent_status`를 폴링하여 `status`가 종료 상태(`completed`, `failed`, `cancelled`)이거나 `awaiting_human`이 될 때까지 확인합니다. 폴링 용도로 `lusor_agent`를 다시 호출하지 마세요.
+
+## 옵션 2: `@lusor/sdk`와 타입이 지정된 `@mastra/core` `createTool`
+
+엄격한 `inputSchema` 및 `outputSchema` 검증, 명시적 `LUSOR_DEVICE_ID` 타깃 지정, 또는 `lusor.agent()`의 `maxCredits` 지출 상한이 필요할 때 특정 `@lusor/sdk` 메서드를 `createTool`로 감쌉니다. 아래 스키마에서 `app://settings/general/about`은 영어 iPhone의 설정을 읽습니다. Android나 다른 언어에서는 해당 휴대폰에 맞는 주소로 바꾸세요.
+
+```ts lusor-tool.ts
+import Lusor from "@lusor/sdk";
+import { createTool } from "@mastra/core/tools";
+import { z } from "zod";
+
+const lusorApiKey = process.env.LUSOR_API_KEY?.trim();
+if (!lusorApiKey) {
+  throw new Error("Set LUSOR_API_KEY in your environment.");
+}
+
+const lusor = new Lusor({ apiKey: lusorApiKey });
+const deviceId = process.env.LUSOR_DEVICE_ID?.trim();
+
+export const scrapeAppScreenTool = createTool({
+  id: "lusor-sdk-scrape",
+  description: "Read a mobile app screen via @lusor/sdk and return Markdown.",
+  inputSchema: z.object({
+    url: z
+      .string()
+      .min(1)
+      .describe(
+        "App address (for example app://settings/general/about on an English-language iPhone; on Android or other languages, substitute an address that matches the phone)",
+      ),
+    maxScreens: z.number().int().min(1).max(50).optional(),
+  }),
+  outputSchema: z.object({
+    url: z.string(),
+    markdown: z.string().nullable(),
+  }),
+  execute: async (input) => {
+    const doc = await lusor.scrape(input.url, {
+      formats: ["markdown"],
+      ...(deviceId ? { device: deviceId } : {}),
+      ...(typeof input.maxScreens === "number" ? { maxScreens: input.maxScreens } : {}),
+    });
+    return {
+      url: doc.metadata?.url ?? input.url,
+      markdown: doc.markdown ?? null,
+    };
+  },
+});
+```
+
+`scrapeAppScreenTool`만 단독으로 `Agent`에 연결하거나, `tools: { ...readOnlyTools, scrapeAppScreenTool }`를 전달해 필터링된 읽기 전용 MCP 도구와 함께 사용합니다. 에이전트 턴 전에 `await lusor.devices.list()`를 실행하면 크레딧을 소모하지 않고 워크스페이스를 확인할 수 있습니다.
+
+## 자주 발생하는 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| `MCPClient`가 `url`을 거부함 | `URL` 인스턴스 대신 원시 문자열을 전달함 | `servers.lusor`에 `url: new URL("https://mcp.lusor.ai/mcp")`를 전달합니다. |
+| `listTools()` 또는 `listToolsets()`에서 `401` | `LUSOR_API_KEY` 누락 또는 폐기됨 | [app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 `LUSOR_API_KEY`를 확인하고 `requestInit.headers`에 `Authorization: Bearer`를 전송합니다. |
+| 프로세스나 서버가 열린 연결을 누수함 | `mcpClient.disconnect()`를 호출하지 않음 | 항상 `finally` 블록 안에서 `await mcpClient.disconnect()`를 호출합니다. |
+| `createTool`에서 `400 device_required` | 휴대폰이 여러 대인데 `device`를 생략함 | `await lusor.devices.list()`에서 휴대폰 id를 읽고 런타임 환경에 `LUSOR_DEVICE_ID`를 설정합니다. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="TypeScript SDK" icon="code" href="/ko/sdks/typescript">
+    모든 @lusor/sdk 메서드, interact 세션, 기기 관리를 살펴봅니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    27개 API 키 MCP 도구와 OAuth 권한을 모두 살펴봅니다.
+  </Card>
+  <Card title="스크레이프" icon="file-lines" href="/ko/core/scrape">
+    앱 화면에서 Markdown, 구조화된 JSON, 스크린샷을 추출합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    REST 및 @lusor/sdk 에이전트 실행에 maxCredits 지출 상한을 설정하고 휴대폰 안전 경계를 검토합니다.
+  </Card>
+</CardGroup>

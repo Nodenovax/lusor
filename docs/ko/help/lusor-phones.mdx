@@ -1,0 +1,167 @@
+---
+title: "Lusor Phones"
+description: "Lusor Phone의 정의, 비용, 추가 및 제거 방법, 초기화와 재설정, 인터넷 위치 설정, 그리고 Lusor iPhone의 기능과 제한 사항을 설명합니다."
+---
+
+Lusor Phone은 Lusor가 대신 운영하는 클라우드 폰입니다. 워크스페이스 전용이며 항상 켜져 있고 에이전트가 바로 사용할 수 있어, 직접 들고 다니는 폰을 내려놓을 수 있습니다. 앱을 설치할 수 있으며, 에이전트는 자신의 폰을 사용할 때와 똑같은 방식으로 이 폰을 사용합니다.
+
+클라우드 폰 옵션은 세 가지이며, 모두 Lusor 앱의 **Add phone**에서 추가합니다:
+
+- **Lusor Android.** 국가, 고정 또는 순환 IP, 또는 자체 프록시를 선택할 수 있는 항상 켜져 있는 클라우드 Android 폰 구독입니다.
+- **Pay-as-you-go Android.** 전원이 켜져 있는 동안 크레딧으로 과금되는 미국 Android 17 클라우드 폰이며, 최대 7일까지 무료로 일시정지할 수 있습니다.
+- **Lusor iPhone.** 좌석별 엄격한 격리와 전체 Apple Services 지원을 갖춘 호스팅 iOS 27 가상 iPhone입니다. [Lusor iPhone 제한 사항](#lusor-iphone-제한-사항)을 참고하세요.
+
+## 비용
+
+월간 및 연간 Lusor Phone은 플랜과 별도로 폰당 과금되며, Pay-as-you-go Android는 전원이 켜져 있는 동안 워크스페이스 크레딧으로 과금됩니다. [lusor.ai/pricing](https://lusor.ai/pricing)을 참고하세요.
+
+- Lusor Android 구독은 월간 결제 시 월 $40, 연간 결제 시 월 $32입니다(연 $384, 20% 절감).
+- **Pay-as-you-go Android**(미국 Android 17)는 전원이 켜진 분당 **20 크레딧**을 워크스페이스 크레딧에서 차감합니다(실행 세션당 최소 1분, 잔액이 20 크레딧 아래로 떨어지면 자동 일시정지, 월간 Lusor Phone 분을 소모하지 않음). Pay-as-you-go는 Free 플랜에서 최소 $5의 일회성 충전이 필요합니다(Free의 $2.00/1,000 요율로 2,500 크레딧, 약 2시간 전원 사용, 실효 $0.04/분, 구매한 크레딧은 만료되지 않으며 모든 Lusor 리소스에 사용 가능). 유료 플랜은 Pay-as-you-go가 자동으로 해제됩니다(월 $1당 1,000 크레딧으로 평가되는 포함 월간 크레딧에서 $0.02/분, 추가 크레딧 팩은 플랜의 1,000당 요율을 따름). Pay-as-you-go 폰을 일시정지하면 7일 동안 무료로 분당 과금이 중지됩니다. Lusor는 5일째(삭제 48시간 전)부터 경고하며, 일시정지된 폰은 7일 후 자동으로 삭제됩니다.
+- Lusor iPhone은 월간 결제 시 월 $150, 연간 결제 시 월 $120입니다(연 $1,440, 20% 절감). 첫 Lusor iPhone이 활성화되면 워크스페이스에 10,000 크레딧의 일회성 보너스가 지급됩니다. 보너스 크레딧은 만료되지 않습니다.
+- 각 Lusor Phone(Pay-as-you-go 폰이 실행 중이거나 일시정지된 상태 포함)은 플랜의 폰 슬롯 하나를 사용합니다.
+- 월간 및 연간 Lusor Phone에서의 에이전트 시간은 플랜의 **Lusor Phone minutes**에 포함됩니다.
+- Lusor Phone이 주고받는 데이터는 에이전트가 실행 중이지 않을 때도 **Lusor Internet** GB에 포함됩니다.
+- 완료된 모든 Lusor iPhone 앱 설치마다 다운로드한 앱의 디스크상 IPA 크기(바이트)가 먼저 청구 계정(조직) 전체에 공유되는 월간 **Lusor Internet** GB 풀에서 차감되고, 그다음 플랜의 추가 GB 요율(Free의 $5.00/GB부터 Business의 $4.40/GB까지, **Overages** 설정 준수)로 크레딧이 차감됩니다. 이는 카탈로그 앱 설치(Dashboard, REST API, SDK 또는 API 키 MCP `lusor_install_app`에서 한 번에 하나씩)와 폰 내 기본 App Store 설치(폰의 App Store 앱에서 Install을 직접 탭하거나 에이전트가 주도하는 App Store 설치) 모두에 적용되며, 캐시된 앱도 포함됩니다. 실패한 설치는 과금되지 않습니다. 설치를 시작하기 전에 Lusor는 앱의 표시된 크기(누락 시 100 MB 하한)와 진행 중인 활성 설치를 남은 여유분과 비교하며, Overages가 꺼져 있을 때 예상 바이트가 포함 풀을 초과하면(풀이 0에 도달하기 전이라도) `402 internet_overages_disabled`로, 크레딧이 예상 초과분을 감당할 수 없으면 `402 credits_exhausted`로 요청을 거부합니다. 완료된 카탈로그 설치 기록은 `ipaBytes`와 `creditsUsed`를 반환합니다.
+- 구독형 Lusor Android는 자체 프록시도 사용할 수 있습니다. 자체 프록시를 통한 트래픽은 Lusor Internet 데이터를 사용하지 않으며 추가 비용이 없습니다. Pay-as-you-go Android는 관리형 미국 순환 Lusor Internet을 사용합니다(미국 전용, 자체 프록시 불가). Lusor iPhone은 항상 Lusor Internet을 사용합니다.
+
+각 플랜의 허용량은 [플랜과 크레딧](/ko/help/plans-and-credits)을 참고하세요.
+
+## Lusor Phone 추가
+
+폰을 구매하려면 워크스페이스 관리자여야 합니다.
+
+<Tabs>
+  <Tab title="Lusor Android">
+    1. **Phones** 탭을 열고 **Add phone**을 선택합니다.
+    2. **Phone type**에서 **Lusor Android**를 선택합니다.
+    3. **IP type**에서 다음을 선택합니다:
+       - **Persistent**(권장): 폰의 IP 주소가 동일하게 유지됩니다.
+       - **Rotating**: IP 주소가 최소 24시간마다 한 번 변경됩니다.
+    4. **IP location**에서 국가를 선택합니다. 폰의 GPS와 시간대가 자동으로 일치하도록 설정됩니다.
+    5. 원하는 폰 수를 선택한 다음 **Confirm and pay**를 선택합니다.
+
+    플랜에 무료 폰 슬롯이 충분하지 않으면 **Upgrade workspace** 섹션이 표시됩니다. 플랜을 선택한 다음 **Upgrade and pay**를 선택합니다.
+  </Tab>
+  <Tab title="Pay-as-you-go Android">
+    유료 플랜은 Pay-as-you-go Cloud Android를 자동으로 해제합니다. Free 플랜에서는 워크스페이스 관리자가 최소 $5(2,500 크레딧, 모든 Lusor 리소스에 사용 가능)의 일회성 크레딧 충전을 완료하면 해제됩니다. 해제되면 워크스페이스 관리자와 멤버가 Pay-as-you-go 폰을 실행, 일시정지, 재개, 삭제할 수 있습니다.
+
+    1. **Phones** 탭을 열고 **Add phone**을 선택합니다.
+    2. **Phone type**에서 **Pay-as-you-go Android**를 선택합니다.
+    3. 폰 위치는 **United States**로 설정되며 미국 GPS와 시간대가 자동으로 적용됩니다.
+    4. 선택적으로 **Phone name**을 입력한 다음 확인하여 폰을 실행합니다(워크스페이스 잔액에 최소 20 크레딧 필요).
+
+    작업이 끝나면 언제든 **Phones** 페이지에서 폰을 일시정지하여 분당 20 크레딧 과금을 중지하세요. 일시정지된 폰은 7일 동안 무료로 유지되며, 5일째부터 경고가 표시되고 7일 일시정지 후 자동으로 삭제됩니다.
+  </Tab>
+  <Tab title="Lusor iPhone">
+    Lusor iPhone 추가는 현재 호스트 좌석 가용성에 따라 달라집니다. 좌석이 있을 때:
+
+    1. **Phones** 탭을 열고 **Add phone**을 선택합니다.
+    2. **Phone type**에서 **Lusor iPhone**을 선택합니다.
+    3. **IP type**은 **Rotating**이며, IP 주소가 최소 24시간마다 한 번 변경됩니다.
+    4. **IP location**에서 폰 트래픽이 나가는 국가를 선택합니다. 폰의 시간대가 이에 맞게 설정됩니다.
+    5. 원하는 폰 수(가용 좌석 범위 내)를 선택한 다음 **Confirm and pay**를 선택합니다.
+
+    호스트 좌석이 없으면 용량이 확보될 때까지 결제가 일시 중지되고 API 미리보기는 `409 capacity_exhausted`를 반환합니다. 플랜에 무료 폰 슬롯이 충분하지 않으면 **Upgrade workspace** 섹션이 표시됩니다. 플랜을 선택한 다음 **Upgrade and pay**를 선택합니다.
+
+    지원되는 Apple Services, 앱 설치, 현재 제한 사항은 [Lusor iPhone 제한 사항](#lusor-iphone-제한-사항)을 참고하세요.
+  </Tab>
+</Tabs>
+
+새 폰은 기본 워크스페이스에 추가됩니다.
+
+새 폰은 준비될 때까지 Phones 페이지에 **Setting up**으로 표시됩니다.
+
+## Phone settings 열기
+
+**Phones** 페이지에서 각 폰의 화면 아래에 컨트롤 행이 있습니다. 해당 폰의 설정을 열려면 **Phone settings**를 선택합니다. 채팅에서는 같은 버튼이 상단 바에 있습니다.
+
+## Lusor iPhone 제한 사항
+
+Lusor iPhone은 좌석별 엄격한 격리를 갖춘 호스팅 iOS 27 가상 iPhone입니다. Lusor iPhone에서는 App Store, Apple Account 로그인, iCloud, APNs 푸시 알림, App Attest를 포함한 전체 Apple Services가 작동합니다. Lusor Dashboard, REST API, SDK 또는 API 키 MCP(`lusor_install_app`, 한 번에 하나씩)에서 앱을 설치하거나, 폰 내 App Store에서 직접 Install을 탭하거나 에이전트를 통해 기본적으로 설치할 수 있습니다. 카탈로그 앱 설치와 폰 내 기본 App Store 설치 모두 다운로드한 앱의 디스크상 IPA 크기(바이트)를 먼저 청구 계정(조직) 전체에 공유되는 월간 Lusor Internet GB 풀에서 차감하고 그다음 초과 크레딧으로 차감하며, 캐시된 앱도 포함됩니다. 실패한 설치는 과금되지 않습니다.
+
+Lusor iPhone은 Wipe & Reset, Restart, 단일 기기 취소(유일한 1-of-1 유료 Cloud iPhone 제거 포함), 구매 후 순환 Lusor Internet 위치 변경도 지원합니다.
+
+현재 Lusor iPhone의 제한 사항:
+
+- **셀룰러 SIM, eSIM, 셀룰러 SMS 없음.** 대신 워크스페이스 전화번호와 Agent Mail을 사용하세요.
+- **Apple Pay 없음.**
+- **FairPlay DRM 비디오 스트리밍 없음.**
+- **카메라 없음.**
+- **CDP를 통한 Chrome 없음.** Chrome DevTools Protocol 접근은 Android 전용입니다.
+- **순환 Lusor Internet만 지원.** 고정 IP(정적 IP)와 자체 프록시(BYOP)는 아직 Lusor iPhone에서 사용할 수 없습니다. 구매 후 순환 인터넷 위치(국가, 주, 도시, 홈 또는 모바일 네트워크, ASN)를 변경하고, 재사용 가능한 Rotating 프록시 프로필을 할당하고, IP를 수동 또는 예약으로 회전하고, Check IP를 실행할 수 있으며, 시간대는 출구에 맞춰 동기화됩니다.
+- **아직 다른 워크스페이스로 이동할 수 없음.** Lusor iPhone은 구매한 워크스페이스에 남습니다.
+- **MCP 도구 범위.** MCP `lusor_add_phone`은 Cloud Android 폰만 추가합니다. API로 Cloud iPhone을 추가하려면 `platform: "ios"`와 함께 `POST /v1/workspaces/{workspaceId}/devices/deploy/preview`와 `/deploy`를 사용하세요(호스트 좌석 가용성에 따름). MCP `lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, `lusor_install_app`은 Lusor API 키가 필요하며 OAuth 연결에서는 사용할 수 없습니다.
+
+## 인터넷 위치 변경
+
+이 설정은 구독형 Lusor Android 폰과 Lusor iPhone에 적용됩니다. 둘 다 구매 후 순환 Lusor Internet 위치(국가, 주, 도시, 홈 또는 모바일 네트워크, ASN) 변경, 재사용 가능한 Rotating 프록시 프로필 할당, 수동 및 예약 IP 회전, Check IP를 지원합니다. Lusor iPhone에서는 시간대가 출구 위치에 동기화되며, 고정 IP(정적 IP)와 자체 프록시(BYOP)는 아직 사용할 수 없습니다. Pay-as-you-go Android는 미국 GPS와 시간대 기본값이 적용된 관리형 미국 순환 Lusor Internet을 사용하며, 미국 외 지역이나 자체 프록시를 지원하지 않습니다.
+
+1. **Phone settings** → **Internet & Location**을 엽니다. 폰 메뉴에서 **Internet & location**을 선택할 수도 있습니다.
+2. **Connection type**에서 **Rotating · Home** 또는 **Rotating · Mobile**(구독형 Lusor Android에서는 **Persistent**)을 선택합니다.
+3. **IP Address & Location**에서 국가를 선택합니다(선택적으로 주, 도시, ASN을 선택하거나 저장된 Rotating 프록시 프로필을 할당).
+4. 구독형 Lusor Android에서는 **Smart GPS & Timezone**에서 시간대를 **Smart (follows IP location)**로 두거나 직접 시간대를 선택합니다. Lusor iPhone에서는 시간대가 출구 위치에 자동으로 동기화됩니다.
+5. **Save**를 선택합니다.
+
+폰이 사용 중이면 변경 사항이 저장되고 폰이 유휴 상태가 될 때 적용됩니다. 워크스페이스 관리자와 멤버가 위치를 변경할 수 있습니다. Cloud Android 폰을 고정 IP에서 전환하는 것은 관리자만 할 수 있습니다.
+
+자신의 iPhone 또는 Android 폰은 자체 연결을 사용합니다.
+
+## 폰 초기화 및 재설정
+
+초기화는 구독형 Lusor Android 또는 Lusor iPhone의 모든 앱, 로그인, 데이터를 지우고 기기 ID와 Lusor Internet 설정을 유지한 채 새 폰으로 되돌립니다. 되돌릴 수 없습니다. Pay-as-you-go Android는 대신 **Delete phone**을 사용합니다.
+
+Lusor 앱에서 폰을 초기화하는 것은 워크스페이스 관리자만 할 수 있습니다. 워크스페이스 API 키로도 초기화를 시작하고 추적할 수 있으며(`POST` 및 `GET /v1/workspaces/{workspaceId}/devices/{deviceId}/reset`), API 키 MCP `lusor_wipe_phone`은 두 번 호출하는 폰 이름 확인 흐름으로 Cloud Android와 Cloud iPhone을 모두 지원합니다(OAuth 연결에서는 사용 불가). 세션, 라이브 뷰, 재시작 또는 활성 재설정이 실행 중이면 초기화가 거부됩니다(`409 device_busy` 또는 `409 reset_in_progress`).
+
+1. 폰에서 실행 중인 세션을 중지하고 라이브 뷰를 닫습니다.
+2. **Phone settings** → **Danger Zone**을 엽니다.
+3. **Wipe & Reset**에서 **Wipe Device**를 선택하고 확인합니다.
+
+폰은 재설정되는 동안 몇 분간 사용할 수 없습니다.
+
+워크스페이스 관리자는 **Phone settings** → **Danger Zone** → **Restart** → **Restart Device**에서 Cloud Android(구독형 또는 Pay-as-you-go) 또는 Cloud iPhone을 재시작할 수 있으며, 워크스페이스 API 키로 `POST` 및 `GET /v1/workspaces/{workspaceId}/devices/{deviceId}/restart`를 사용할 수도 있습니다.
+
+## 폰 제거
+
+<Tabs>
+  <Tab title="Lusor Android">
+    1. 폰에서 실행 중인 작업을 중지하고 라이브 뷰를 닫습니다.
+    2. **Phone settings** → **Subscription**을 열고 **Cancel**을 선택합니다(조직 관리자 전용).
+    3. **Credit**과 **New total**을 확인한 다음 **Confirm removal**을 선택합니다.
+
+    마지막 Lusor Android를 제거하려면 **Settings** → **Billing**에서 Phone 플랜을 취소하세요(`409 last_phone`은 마지막 Cloud Android 폰에 적용됩니다).
+  </Tab>
+  <Tab title="Pay-as-you-go Android">
+    앱과 로그인을 유지하면서 분당 과금을 중지하려면 폰에서 **Pause**를 선택합니다. 일시정지된 폰은 7일 동안 과금되지 않으며, 5일째부터 경고를 받고 7일 일시정지 후 자동으로 삭제됩니다.
+
+    Pay-as-you-go Android 폰을 영구적으로 제거하려면 폰에서 **Delete**를 선택하고 확인하거나 `DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/payg`를 호출합니다. 삭제는 영구 제거를 대기열에 넣으며(HTTP `202`), 되돌릴 수 없습니다.
+
+    폰 슬롯은 확인하는 즉시가 아니라 해제가 완료된 후에 사용 가능해집니다. 이미 플랜의 폰 한도에 도달한 경우, 삭제가 완료될 때까지 대체 폰을 실행하면 `402 tier_phone_limit`이 반환될 수 있습니다.
+  </Tab>
+  <Tab title="Lusor iPhone">
+    유료 구독 Lusor iPhone은 Lusor 앱에서 한 번에 하나씩 제거할 수 있으며(조직 관리자 전용), REST API(`POST /v1/workspaces/{workspaceId}/devices/{deviceId}/remove/preview` 및 `/remove`, API 키 또는 조직 관리자 세션 사용) 또는 API 키 MCP `lusor_remove_phone`(OAuth 연결에서는 사용 불가)으로도 제거할 수 있습니다.
+
+    1. 폰에서 실행 중인 작업을 중지하고 라이브 뷰를 닫습니다.
+    2. **Phone settings** → **Subscription**을 열고 **Cancel**을 선택합니다.
+    3. **Credit**과 **New total**을 확인한 다음 **Confirm removal**을 선택합니다.
+
+    단일 기기 제거는 여러 폰이 있는 Cloud iPhone 구독과 유일한(1-of-1) Cloud iPhone 모두에서 작동합니다. 해당 Cloud iPhone이 청구 구독의 유일한 항목이면 견적에 $0 갱신 합계(`totalAtRenewal: 0`)가 표시되고 확인 시 해당 구독이 즉시 취소됩니다. 구독에 다른 유료 항목도 있으면 Cloud iPhone만 제거되고 다른 항목은 계속 갱신됩니다. 두 경우 모두 확인 시 현재 기간의 남은 미사용분이 계정 잔액에 크레딧되고 해당 폰이 정확히 지워지고 해제됩니다. 세션, 라이브 뷰 또는 유지보수 작업(재설정 또는 재시작)이 실행 중이면 제거가 거부됩니다(`409 device_busy`). 무상 제공 Cloud iPhone은 셀프서비스 청구에서 취소할 수 없으며(`409 billing_exempt`), 암호화폐 선불 폰은 구독 청구로 제거할 수 없습니다.
+  </Tab>
+  <Tab title="자신의 iPhone">
+    1. **Phones** 페이지에서 iPhone 화면 아래의 폰 메뉴를 엽니다.
+    2. **Remove phone…**을 선택한 다음 **Remove phone**을 선택합니다.
+
+    iPhone을 제거하면 폰 슬롯이 해제되고 연결이 끊어집니다. 다시 사용하려면 Mac 앱에서 다시 페어링하세요. 워크스페이스 관리자가 iPhone을 제거할 수 있습니다.
+  </Tab>
+  <Tab title="자신의 Android 폰">
+    1. **Phones** 페이지에서 폰 화면 아래의 폰 메뉴를 엽니다.
+    2. **Remove phone…**을 선택한 다음 **Remove phone**을 선택합니다.
+
+    폰의 Lusor 앱에서 **Remove this phone**을 탭할 수도 있습니다. 폰을 제거하면 폰 슬롯이 해제됩니다. 다시 사용하려면 폰의 Lusor 앱에서 워크스페이스에 다시 추가하세요.
+  </Tab>
+</Tabs>
+
+## 폰을 다른 워크스페이스로 이동
+
+워크스페이스가 두 개 이상이면 폰 메뉴를 열고 **Move to workspace…**를 선택합니다. Lusor iPhone은 아직 다른 워크스페이스로 이동할 수 없습니다. 구매한 워크스페이스에 남습니다.
+
+이 작업들의 API 버전은 Developers 탭의 [폰 추가 및 제거](/ko/phones/add-and-remove)와 [위치와 시간대](/ko/phones/location-and-timezone)를 참고하세요.

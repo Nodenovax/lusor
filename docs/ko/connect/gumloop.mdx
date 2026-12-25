@@ -1,0 +1,143 @@
+---
+title: "Gumloop"
+description: "Gumloop 에이전트에 Lusor의 원격 MCP 서버를 Add Custom MCP로 연결하여 실제 iPhone 및 Android 앱을 읽고 조작합니다."
+---
+
+Gumloop의 **Add Custom MCP** 흐름을 통해 Lusor의 라이브 원격 Streamable HTTP MCP 서버(`https://mcp.lusor.ai/mcp`)로 Lusor를 Gumloop 에이전트에 연결합니다.
+
+```
+https://mcp.lusor.ai/mcp
+```
+
+Lusor는 현재 Gumloop에 Custom MCP 서버로 연결되며, Gumloop의 사전 구축된 커넥터 카탈로그에는 아직 등록되어 있지 않습니다. 에이전트는 Gumloop를 통해 Custom MCP 서버를 호출하므로 인증과 사용자 지정 헤더는 모델과 관계없이 동일하게 동작합니다.
+
+## 사전 준비
+
+- **Gumloop 워크스페이스.** Gumloop의 **Customize**, **Connectors**, **Add Custom MCP**에 접근할 수 있거나, Gumloop Enterprise의 **Connectors & MCP** 아래 **Proxied MCPs**에 접근할 수 있어야 합니다.
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 키를 생성합니다. 키는 Gumloop의 개인 또는 팀 자격 증명 저장소에만 보관하고, 프롬프트, 워크플로 입력, 버전 관리되는 설정에는 절대 넣지 마세요. API 키는 27개 도구를 노출합니다. 즉 20개 도구에 Cloud Phone 수명 주기, 카탈로그 앱 설치, `/v1` API 접근을 위한 7개 도구가 추가됩니다.
+- **연결된 휴대폰(첫 확인 시에는 선택 사항).** 휴대폰이 하나도 페어링되지 않은 상태에서도 도구 검색을 확인하고 `lusor_list_phones`를 호출할 수 있으며, Lusor 크레딧 비용은 0입니다(Gumloop 플랫폼 또는 모델 사용량과는 별도). 앱 작업을 실행할 준비가 되면 [Lusor Launcher](/ko/help/connect-your-android)로 Android 12 이상 휴대폰을 페어링하거나, [Lusor iPhone 앱](/ko/help/install-the-iphone-app)으로 iOS 27 iPhone을 Wi-Fi로 페어링하거나, [Lusor for Mac](/ko/help/connect-your-iphone)으로 iOS 17~26 iPhone을 페어링하거나, 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)(Cloud Android 또는 Cloud iPhone)을 추가하세요.
+
+## Lusor를 Custom MCP 서버로 추가
+
+Gumloop의 [Custom MCP servers](https://docs.gumloop.com/nodes/mcp/custom_mcp_servers) 흐름을 따릅니다.
+
+<Steps>
+  <Step title="Gumloop에서 Connectors 열기">
+    왼쪽 사이드바에서 **Customize**를 선택한 다음 **Connectors** 탭을 엽니다. **My Connectors**에서 카탈로그 도구 모음 오른쪽의 **Add Custom MCP**를 클릭하여 **Connect MCP Server** 대화 상자를 엽니다.
+  </Step>
+  <Step title="Lusor의 MCP 서버 URL 입력">
+    **MCP Server URL**에 `https://mcp.lusor.ai/mcp`를 입력한 다음 **Connect**를 클릭합니다.
+
+    ```text
+    https://mcp.lusor.ai/mcp
+    ```
+  </Step>
+  <Step title="API Key / Credentials 구성">
+    **Configure** 대화 상자에서 **Authentication** 드롭다운을 열고 **API Key / Credentials**를 선택합니다.
+
+    Gumloop 자격 증명 양식에서 다음 두 옵션 중 하나를 사용하세요. 대소문자 차이로 두 값이 모두 전송될 수 있으므로 `Authorization`을 두 필드에 모두 입력하지 마세요.
+
+    - **Access Token / API Key:** Lusor 워크스페이스 API 키를 붙여넣습니다. Gumloop는 각 요청에 `Authorization: Bearer <token>`을 전송합니다.
+    - **Additional Header:** **Add Header**를 클릭하고 헤더 이름을 `Authorization`, 값을 `Bearer <your-lusor-api-key>`로 설정합니다.
+
+    ```text Header format (store the key in Gumloop Credentials, never in prompts)
+    Authorization: Bearer <your-lusor-api-key>
+    ```
+
+    개인 또는 팀 자격 증명 범위를 선택하고 저장합니다.
+
+    <Note>
+    `https://mcp.lusor.ai/mcp`가 OAuth 2.0 검색을 알리기 때문에, Gumloop가 URL을 확인할 때 **Detected Auth** 아래에 **OAuth 2.0**을 표시할 수 있습니다. 문서화된 27개 도구 API 키 설정에는 위에 표시된 대로 **API Key / Credentials**를 사용하세요. Lusor MCP의 OAuth 로그인은 20개 도구를 노출하며, 이 가이드에서는 Gumloop 내부에서 종단 간 검증되지 않았습니다.
+    </Note>
+  </Step>
+  <Step title="Gumloop 에이전트에 Lusor 연결">
+    **Agent** 탭을 열고 **What I do** 아래 **Connectors**를 선택한 다음 **Add connector**를 클릭합니다. **Add Connectors**에서 저장한 **Lusor** MCP 서버를 검색하고 옆의 **+**를 클릭한 다음 **Save**를 클릭합니다.
+  </Step>
+  <Step title="휴대폰 없이 연결 확인">
+    앱을 열기 전에 읽기 전용 `lusor_list_phones` 확인부터 시작합니다.
+
+    ```text Connection check prompt
+    Call lusor_list_phones without opening any app, and show each phone's id, platform, online state, and status.
+    ```
+
+    **예상 결과.** 에이전트가 Lusor의 도구를 검색하고 워크스페이스 휴대폰 목록을 반환하거나, 아직 휴대폰을 연결하지 않았다면 페어링 단계와 함께 빈 휴대폰 목록을 반환합니다. Lusor 크레딧은 청구되지 않고 앱도 열리지 않습니다. Gumloop 플랫폼 및 모델 사용량은 Gumloop가 별도로 청구합니다.
+  </Step>
+</Steps>
+
+## Gumloop Enterprise의 조직 전체 설정
+
+Enterprise 관리자는 조직을 위해 Lusor를 Proxied MCP로 한 번 구성할 수 있습니다.
+
+1. **Settings**를 열고 **Connectors & MCP**로 이동한 다음 **Proxied MCPs**를 선택하고 **Connect**를 클릭합니다.
+2. **Connection type**을 묻는 메시지가 표시되면 **Public URL**을 선택하고 `https://mcp.lusor.ai/mcp`를 입력합니다.
+3. **Authentication** 아래에서 **API Key / Credentials**를 선택하고 Gumloop의 자격 증명 저장소에 워크스페이스 키를 입력한 다음 저장합니다. 조직의 Custom 역할, Guardrails, 자격 증명 가시성 규칙은 그대로 적용됩니다.
+
+## 선택적 워크플로 레시피: 모바일 앱 확인 결과를 Slack 또는 Notion으로 전송
+
+Lusor 워크스페이스에 온라인 상태의 유휴 휴대폰이 준비되면, 동일한 Gumloop 에이전트에 Lusor와 지정된 Slack, Notion 또는 이메일 커넥터를 함께 연결합니다. 범위가 제한된 에이전트 실행에 맞게 이 템플릿 지침을 조정하세요.
+
+```text Optional Gumloop agent workflow
+1. Call lusor_list_phones first. Use only the explicit phone_id you selected, and verify it is online and idle. If that phone is offline or busy, or if the target is ambiguous, stop and report the phone status. Do not buy or add a phone.
+2. Call lusor_agent ONCE with phone_id, prompt, schema, and max_duration_seconds set to 120 (runtime cap only, not a credit cap; paid calls use Lusor credits):
+   Prompt: "Open <your-installed-app>, search for <target-item>, and return the in-app price, member discount, and stock status as JSON."
+   Schema fields: inAppPrice (string), memberDiscount (string), and inStock (boolean).
+3. While status is started, queued, running, or executing, call lusor_agent_status with the same id and wait_seconds 50. Repeat only lusor_agent_status until it leaves those active states; never call lusor_agent again for the same task.
+4. If status is awaiting_human, failed, or cancelled, stop and report the status, question, or error. Passwords and verification codes are entered only in the Lusor app, never in chat or lusor_agent_reply.
+5. Only when status is completed, send only the selected non-sensitive fields from data (inAppPrice, memberDiscount, inStock) to your designated Slack channel or Notion database. Never forward screenshots or private recording links.
+```
+
+알려진 화면의 단일 화면 읽기에는 `lusor_agent` 대신 `app://` 주소에 `lusor_scrape`를 사용하세요. 열린 화면에서 여러 턴의 단계를 실행하려면 `lusor_interact`를 사용하세요.
+
+## 도구 접근 및 안전
+
+- **워크스페이스 범위 및 런타임 제한.** 워크스페이스 API 키는 하나의 Lusor 워크스페이스로 범위가 지정된 27개 도구를 노출하며, Lusor API는 모든 호출을 검사합니다. 원격 `lusor_agent`는 `max_duration_seconds`를 받아 런타임만 제한하며 크레딧 지출은 제한하지 않습니다. 유료 호출은 워크스페이스 크레딧(구독 Cloud Phone의 경우 Lusor Phone 분)을 사용합니다.
+- **Lusor 내장 확인 절차.** `lusor_add_phone`과 `lusor_remove_phone`은 먼저 가격 견적을 반환하며 `confirm_preview_id`로 확인하기 전까지 아무것도 변경하지 않습니다. `lusor_wipe_phone`은 휴대폰의 정확한 이름을 요구합니다. `lusor_report_issue`는 전송 전에 초안을 미리 보여줍니다. `lusor_api_call`은 워크스페이스 키에 허용된 문서화된 `/v1/` 경로에만 접근하고, 도구 출력에서 키를 제외하며, 이름 기반 wipe 또는 report 확인 절차를 우회할 수 없습니다.
+- **비밀 정보 및 출력 위생.** Lusor API 키는 Gumloop 자격 증명에만 보관하고, 프롬프트, 워크플로 입력, 전달되는 출력에는 절대 넣지 마세요. 비밀번호 및 인증 코드 요청에는 Lusor 앱에서만 응답하고 `lusor_agent_reply`를 통해서는 절대 응답하지 마세요. `data`에서 선택한 비민감 필드만 전달하고, 스크린샷이나 비공개 녹화를 외부 커넥터로 전송하지 마세요.
+- **예약된 Gumloop 헤더.** Gumloop는 활성 턴 동안 상관 관계를 위해 `X-Gumloop-Session-Id`와 `X-Gumloop-Turn-Id`를 자동으로 전송하며, **Additional Header**를 통해 이를 재정의하는 것을 허용하지 않습니다.
+
+## 문제 해결
+
+| 증상 | 가능한 원인 | 해결 방법 |
+| --- | --- | --- |
+| Gumloop가 서버에 연결할 수 없음 | URL 오타 또는 추가 경로 세그먼트 | **MCP Server URL**이 정확히 `https://mcp.lusor.ai/mcp`인지 확인합니다. |
+| `401 Unauthorized` | `Authorization` 헤더 누락, 취소 또는 중복 | `app.lusor.ai`의 **API keys**에서 워크스페이스 키를 재생성합니다. **Access Token / API Key** 또는 **Additional Header**의 `Authorization` 헤더 중 하나만 사용하고 둘 다 사용하지 마세요. |
+| 에이전트가 Lusor 도구를 무시함 | 커넥터가 에이전트에 연결되지 않았거나 프롬프트가 모호함 | **Agent** 탭을 열고 **What I do**의 **Connectors** 아래에 **Lusor**가 저장되어 있는지 확인한 다음, 프롬프트에서 `lusor_list_phones`를 명시적으로 지정합니다. |
+| `device_required` 또는 오프라인 휴대폰 오류 | 워크스페이스에 휴대폰이 여러 대 있거나 대상 휴대폰이 오프라인 | 먼저 `lusor_list_phones` 또는 `lusor_check_connection`을 호출하고, 온라인 상태의 유휴 `phone_id`를 명시적으로 `lusor_agent`, `lusor_scrape`, `lusor_interact`에 전달합니다. |
+| 채팅에서 스크린샷이 렌더링되지 않음 | 시크릿 채팅 또는 이미지 한도 초과 | 시크릿 채팅 밖에서 실행합니다. Gumloop는 도구 결과당 최대 4개의 PNG, JPEG, 비애니메이션 GIF 또는 WebP 이미지를 표시하며, 각 이미지는 가로세로 최소 8 px, 최대 10 MB 및 24 메가픽셀입니다. |
+
+## FAQ
+
+### Lusor가 Gumloop의 사전 구축된 커넥터 카탈로그에 등록되어 있나요?
+
+아직 아닙니다. 현재는 Gumloop의 **Customize**, **Connectors**, **Add Custom MCP**에서 `https://mcp.lusor.ai/mcp`를 사용하여 Lusor를 연결하세요.
+
+### 사용자 지정 헤더가 Gumloop의 모든 모델에서 동작하나요?
+
+예. 에이전트는 Gumloop를 통해 Custom MCP 서버를 호출하므로 **Access Token / API Key** 및 **Additional Header** 설정은 모델과 관계없이 동일하게 동작합니다.
+
+### Lusor MCP에서 API Key / Credentials와 OAuth의 차이는 무엇인가요?
+
+API 키는 27개 도구를 노출합니다. 즉 20개 도구에 Cloud Android 휴대폰 수명 주기(`lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`), Cloud Android 및 Cloud iPhone 카탈로그 앱 설치(`lusor_install_app`, `lusor_list_app_installs`), `/v1` API 접근(`lusor_api_ref`, `lusor_api_call`)을 위한 7개 도구가 추가됩니다. OAuth 로그인은 20개 도구를 노출합니다. 이 가이드는 27개 도구를 모두 포함하고 Gumloop 내 검증되지 않은 OAuth 핸드오프에 의존하지 않기 때문에 **API Key / Credentials**를 사용합니다.
+
+### Gumloop 에이전트가 제어할 수 있는 휴대폰은 무엇인가요?
+
+API 키에 연결된 워크스페이스의 모든 휴대폰입니다. [Lusor Launcher](/ko/help/connect-your-android)로 페어링한 본인의 Android 12 이상 휴대폰, [Lusor iPhone 앱](/ko/help/install-the-iphone-app)으로 Wi-Fi를 통해 페어링한 본인의 iOS 27 iPhone, [Lusor for Mac](/ko/help/connect-your-iphone)을 통해 페어링한 iOS 17~26 iPhone, 또는 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)(Cloud Android 또는 Cloud iPhone)이 해당합니다.
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    20개 OAuth 도구, 27개 API 키 도구 전체와 워크스페이스 경계를 검토합니다.
+  </Card>
+  <Card title="Agent" icon="robot" href="/ko/core/agent">
+    프롬프트, JSON 스키마, 실행 옵션을 Lusor Agent에 전달합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    열린 앱 화면에서 여러 턴의 프롬프트, 코드 또는 직접 작업을 실행합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield-check" href="/ko/core/safety-and-human-approvals">
+    워크스페이스 제어, Vault 비밀 정보, 라이브 뷰 인계를 검토합니다.
+  </Card>
+</CardGroup>
+
+마지막 업데이트: 2026-12-22

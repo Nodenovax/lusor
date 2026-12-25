@@ -1,0 +1,153 @@
+---
+title: "Lusor Internet"
+description: "Lusor Phone의 인터넷 트래픽이 나가는 위치를 확인하고 변경합니다. 국가와 네트워크, 로테이팅 IP, 고정 IP, 직접 등록한 프록시를 다룹니다."
+---
+
+모든 Lusor Phone에는 자체 인터넷 연결이 있습니다. 트래픽은 다음 세 가지 연결 중 하나로 나갑니다:
+
+- **로테이팅 Lusor Internet.** 가정용 또는 모바일 네트워크의 공유 주거용 경로이며, IP가 시간에 따라 바뀝니다. API에서는 `residential`이라고 부릅니다.
+- **고정 IP.** 항상 동일하게 유지되는 정적 IP입니다. API에서는 `static`이라고 부릅니다.
+- **직접 등록한 프록시.** Lusor 앱에 저장한 프록시 중 하나입니다.
+
+API 키로 이 모든 정보를 읽을 수 있고, 대부분을 변경할 수 있습니다. 나머지는 [앱이 필요한 작업](#앱이-필요한-작업)에 정리되어 있습니다.
+
+TypeScript SDK에서는 폰 핸들에서 이러한 호출을 제공합니다. 예: `lusor.device(id).setInternetLocation({ country: "de" })`. [TypeScript SDK](/ko/sdks/typescript)를 참고하세요.
+
+## 사용 가능한 국가
+
+```bash
+curl https://api.lusor.ai/v1/workspaces/$WS/internet/locations \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `rotating` | 로테이팅 Lusor Internet에서 폰을 추가하거나 이동할 수 있는 국가입니다. |
+| `persistent` | 고정 IP를 판매하는 국가입니다. |
+
+코드는 `us`와 같은 소문자 두 글자 국가 코드입니다. 그 외의 국가는 [폰 추가](/ko/phones/add-and-remove) 또는 위치 변경 시 `400 unsupported_country`를 반환합니다.
+
+`GET /v1/workspaces/{workspaceId}/internet/catalog`는 로테이팅 Lusor Internet이 나갈 수 있는 모든 국가와 해당 네트워크 사업자, 주 및 도시를 나열합니다. `GET /v1/workspaces/{workspaceId}/internet/locations/{country}/states/{state}/cities`는 한 주의 도시를 나열합니다. 아래에서 `state`, `city`, `asn`에 넣는 값이 바로 이 값들입니다.
+
+## 폰 트래픽이 나가는 위치
+
+```bash
+curl https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/internet-location \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `country` | 폰 트래픽이 나가는 국가입니다. |
+| `route` | 폰이 고정 IP를 사용 중이면 `static`, 로테이팅 Lusor Internet을 사용 중이면 `residential`입니다. |
+| `network` | `home` 또는 `mobile`입니다. |
+| `state`, `city` | 출구가 고정된 지역이며, 없으면 `null`입니다. |
+| `asn` | 출구가 고정된 네트워크 사업자의 AS 번호이며, 없으면 `null`입니다. |
+| `applied` | 폰의 경로가 기록되면 `route`, 그 전까지는 `pending`입니다. |
+| `generation` | 폰의 경로가 바뀔 때마다 변경됩니다. 경로가 생기기 전까지는 `null`입니다. |
+| `static` | 아래 형태의 고정 IP이며, 없으면 `null`입니다. |
+
+Lusor Phone이 아닌 폰은 `409 not_managed_phone`을 반환합니다. `503 internet_location_unavailable`은 아직 정보를 사용할 수 없다는 뜻이므로 나중에 다시 시도하세요.
+
+## 폰 트래픽이 나가는 위치 변경
+
+`PUT …/internet-location`은 로테이팅 Lusor Internet을 사용하는 폰을 다른 국가로 이동하며, 선택적으로 네트워크, 지역, 네트워크 사업자도 변경합니다:
+
+```bash
+curl -X PUT https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/internet-location \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "country": "us", "network": "mobile", "state": "washington", "city": "seattle" }'
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `country` | 필수입니다. `rotating` 국가 중 하나여야 합니다. |
+| `network` | `home` 또는 `mobile`입니다. 생략하면 현재 값을 유지합니다. |
+| `state`, `city` | 출구를 특정 지역에 고정하며, 소문자로 입력합니다. 국가가 그대로일 때 둘 다 생략하면 현재 값을 유지합니다. 국가가 바뀌면 초기화됩니다. |
+| `asn` | 출구를 특정 네트워크 사업자에 AS 번호로 고정합니다. `null`이면 해제됩니다. |
+
+변경하면 폰에 새 IP가 할당되고, [위치 및 시간대](/ko/phones/location-and-timezone)로 직접 설정하지 않은 경우 GPS 위치도 함께 따라갑니다. 이 변경에는 요금이 부과되지 않습니다. 폰이 이미 가진 위치를 그대로 보내면 아무것도 바뀌지 않습니다. 고정 IP를 사용 중인 폰은 `409 persistent_ip_active`를 반환하므로, 먼저 고정 IP에서 해제하세요.
+
+<Warning>
+`city`와 `asn`을 모두 고정하는 변경은 폰의 새 출구를 최대 60초까지 기다립니다. 출구가 나타나지 않으면 위치는 그대로 저장되고 응답에 `warning.code: "no_exit"`가 포함됩니다. 해당 네트워크 사업자가 지금 그 도시에 출구를 가지고 있지 않을 가능성이 크며, 위치를 변경할 때까지 폰은 인터넷을 사용할 수 없습니다. 다른 도시를 선택하거나, 더 넓은 지역을 위해 `asn`을 해제하거나, 정상 동작하는 위치로 되돌리세요.
+</Warning>
+
+## 폰의 공인 IP 확인
+
+`POST …/internet-location/check`는 폰 자체에서 트래픽이 나가는 IP, 도시, 지역, 국가, 네트워크를 읽습니다. 폰의 어떤 것도 변경되지 않습니다. 최근 30초 이내의 측정값이 있으면 `200`으로, 검사가 진행 중이면 `state: "pending"`과 함께 `202`로 응답합니다. `state`가 더 이상 `pending`이 아닐 때까지 `GET …/internet-location/check`를 호출하세요.
+
+## IP 로테이션
+
+로테이팅 Lusor Internet에서:
+
+- `POST …/internet-location/rotate`는 같은 국가, 주, 도시에서 폰에 즉시 새 IP를 부여합니다. 변경 간격은 최소 60초이며, 그보다 빨리 호출하면 `429 rotate_cooldown`을 반환합니다. 성공한 호출마다 폰에 또 다른 IP가 할당되므로 무작정 재시도하지 마세요.
+- `{ "intervalSecs": 3600 }`과 함께 `PUT …/internet-location/rotation`을 호출하면 폰이 새 IP를 받는 주기를 설정합니다. 값은 `300`, `900`, `3600`, `21600`, `86400`초 중 하나이거나, 요청할 때만 변경하려면 `null`입니다. 주기를 한 번도 설정하지 않은 폰은 최대 24시간 동안 IP를 유지합니다. `GET …/internet-location/rotation`은 주기와 다음 변경 예정 시각을 읽습니다.
+
+고정 IP 또는 직접 등록한 프록시를 사용 중인 폰은 두 호출 모두 `409`로 응답합니다.
+
+## 고정 IP
+
+```bash
+curl https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/static-ip \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `state` | `active`, `provisioning`, `needs_review`, `disabled` 중 하나입니다. |
+| `static.publicIp` | 폰 트래픽이 나가는 주소입니다. |
+| `static.country` | 고정 IP의 국가입니다. |
+| `static.expiresAt` | 유료 기간의 종료 시점입니다. |
+| `operationId` | 변경이 진행 중일 때 존재합니다. 이때 `static`은 없습니다. |
+
+### 고정 IP 켜기 및 끄기
+
+- 본문 없이 `POST …/static-ip`를 호출하면 폰이 자체 고정 IP를 사용하게 됩니다. Lusor Phone마다 하나가 포함되어 있으므로 이 호출은 워크스페이스에 요금을 청구하지 않습니다. IP가 활성화되면 `200`으로, 설정 중이면 `operationId`와 함께 `202`로 응답하며, 설정에는 몇 분이 걸릴 수 있습니다.
+- `{ "proxyId": … }`와 함께 `POST …/static-ip`를 호출하면 워크스페이스가 이미 보유한 고정 IP로 폰을 옮깁니다. `GET …/static-ip/owned`에서 목록을 확인할 수 있습니다.
+- `DELETE …/static-ip`는 폰을 로테이팅 Lusor Internet으로 되돌립니다. 고정 IP는 갱신되지 않은 채 유료 기간이 끝날 때까지 유지됩니다. 환불은 없습니다.
+
+고정 IP를 추가로 구매하려면 `POST /v1/internet/persistent-ips/preview`로 견적을 받은 뒤 `POST /v1/internet/persistent-ips`로 견적을 확정하세요. `DELETE /v1/internet/persistent-ips/{id}`는 갱신을 중지합니다.
+
+### 변경 진행 상황 확인
+
+고정 IP 변경이 진행 중일 때는 `operationId`를 `?operation=`으로 다시 전달하세요:
+
+```bash
+curl "https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/static-ip?operation=$OPERATION_ID" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+변경이 진행 중이면 `202`(나중에 다시 조회), 완료되면 `200`을 반환합니다. 변경이 실패한 경우 응답은 실패 내용입니다:
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `unsupported_country` | 폰의 국가에서는 고정 IP를 판매하지 않습니다. |
+| `402` | `not_entitled` | 워크스페이스의 현재 Lusor Phone 수량에 이 폰이 포함되지 않습니다. |
+| `409` | `needs_review` | 이 폰의 고정 IP 설정에는 지원팀의 확인이 필요합니다. 폰은 현재 연결을 유지합니다. |
+| `429` | `cap_busy` | 지금은 고정 IP를 설정할 수 없습니다. 나중에 다시 시도하세요. |
+| `503` | `static_ip_unavailable` | 지금은 고정 IP 서비스를 사용할 수 없습니다. 나중에 다시 시도하세요. |
+
+이 폰에 속하지 않는 `operation` id는 `400 bad_request`를 반환합니다.
+
+## 폰 추가 시 연결 선택
+
+API로 [Lusor Phone 추가](/ko/phones/add-and-remove) 시 `internetConnection`이 새 폰의 연결을 설정합니다:
+
+| `internetConnection` | 연결 |
+| --- | --- |
+| `persistent` | 기본값입니다. 폰의 국가에서 판매하는 경우 고정 IP를 사용합니다. |
+| `rotating` | 고정 IP 없이 로테이팅 Lusor Internet을 사용합니다. |
+| `byop` | `byopProxyId`로 지정한 저장된 프록시 중 하나입니다. App 등급에 bring-your-own-proxy가 포함되어 있어야 합니다. |
+
+직접 등록한 프록시를 통한 트래픽은 Lusor Internet 데이터를 사용하지 않습니다.
+
+## 앱이 필요한 작업
+
+다음 변경은 [Lusor 앱](https://app.lusor.ai)에서 수행합니다. API 키로는 할 수 없습니다:
+
+- 주소와 자격 증명을 포함한 직접 등록 프록시의 저장, 변경, 삭제.
+- 기존 폰을 직접 등록한 프록시로 이동.
+- 폰의 고정 IP를 새 IP로 교체. `GET …/static-ip/replace`는 가격을 보여주고 앱에서 시작한 교체의 진행 상황을 확인합니다.
+
+Lusor로 로그인하는 MCP 연결 AI 앱은 고정 IP를 변경할 수 없습니다. API 키 또는 앱을 사용하세요.

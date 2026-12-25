@@ -1,0 +1,234 @@
+---
+title: "빠른 시작"
+description: "API 키에서 첫 에이전트 턴까지 몇 분이면 됩니다."
+---
+
+이 가이드는 사용자의 휴대폰 중 하나에서 에이전트에 작업을 보내고 결과를 다시 읽는 방법을 다룹니다.
+
+<Tip>에이전트를 만들지 않고 앱에서 데이터를 읽으려면 대신 Lusor Core 호출을 사용하세요. [호출 선택](/ko/core/overview)에서 어떤 호출이 맞는지 확인할 수 있습니다.</Tip>
+
+**필요한 것:** 휴대폰이 하나 이상 있는 Lusor 워크스페이스. Lusor Phone, 또는 사용자의 iPhone(iOS 27에서 [iPhone 앱 설치](/ko/help/install-the-iphone-app), 또는 [iPhone 연결](/ko/help/connect-your-iphone))이나 Android 휴대폰([Android 휴대폰 연결](/ko/help/connect-your-android))입니다. [휴대폰](/ko/phones/overview)을 참고하세요.
+
+<Steps>
+  <Step title="API 키 생성">
+    [Lusor 앱](https://app.lusor.ai)에서 **Settings → API Keys**를 열고 키를 생성하세요. 지금 복사하세요. 키는 한 번만 표시됩니다.
+
+    ```bash
+    export LUSOR_API_KEY="lusor_..."
+    ```
+
+    키가 동작하는 방식은 [인증](/ko/authentication)을 참고하세요.
+  </Step>
+
+  <Step title="휴대폰 찾기">
+    키의 워크스페이스에 있는 휴대폰을 나열합니다.
+
+    ```bash
+    curl https://api.lusor.ai/v1/devices \
+      -H "X-Api-Key: $LUSOR_API_KEY"
+    ```
+
+    ```json Response
+    {
+      "data": [
+        {
+          "id": "8e2c…",
+          "name": "Pixel",
+          "tier": "cloud_managed",
+          "planId": "virtual",
+          "connected": true,
+          "pairedAt": "2026-10-01T12:00:00Z"
+        }
+      ]
+    }
+    ```
+
+    `"connected": true`인 휴대폰의 `id`를 기록하세요.
+  </Step>
+
+  <Step title="해당 휴대폰에 에이전트 생성">
+    ```bash
+    curl https://api.lusor.ai/v1/agents \
+      -H "X-Api-Key: $LUSOR_API_KEY" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Quickstart agent",
+        "devices": [{ "device_id": "<device id>" }]
+      }'
+    ```
+
+    응답이 에이전트입니다. `data.id`(에이전트 id)를 보관하세요. `data.workspaceId`는 워크스페이스 id입니다.
+
+    <Tip>워크스페이스에 이미 에이전트가 있을 수 있습니다. `GET /v1/agents`로 목록을 확인할 수 있으니, 새로 만들지 않고 기존 에이전트를 재사용해도 됩니다.</Tip>
+  </Step>
+
+  <Step title="작업 보내기">
+    ```bash
+    curl https://api.lusor.ai/v1/agents/<agent id>/turns \
+      -H "X-Api-Key: $LUSOR_API_KEY" \
+      -H "Content-Type: application/json" \
+      -H "Idempotency-Key: quickstart-1" \
+      -d '{ "prompt": "Open Settings and tell me which software version this phone runs." }'
+    ```
+
+    ```json Response (202)
+    {
+      "data": {
+        "id": "4f1d…",
+        "sessionId": "mobile_use_9c2e…",
+        "status": "queued",
+        "queued": false,
+        "needsDevice": false,
+        "deviceId": "8e2c…",
+        "recording": true
+      }
+    }
+    ```
+
+    에이전트가 백그라운드에서 작업을 시작합니다. `sessionId`는 작업을 기록하는 세션을 식별합니다. `Idempotency-Key` 헤더는 요청을 안전하게 재시도할 수 있게 합니다. 같은 키를 다시 보내면 두 번째 턴을 시작하지 않고 이 턴을 반환합니다.
+  </Step>
+
+  <Step title="완료될 때까지 기다리기">
+    몇 초마다 세션 상태를 폴링합니다.
+
+    ```bash
+    curl https://api.lusor.ai/v1/sessions/<sessionId>/status \
+      -H "X-Api-Key: $LUSOR_API_KEY"
+    ```
+
+    `status`가 `completed`(또는 `complete`), `failed`, `cancelled`이면 세션이 끝난 것입니다. `awaiting_human`이면 에이전트가 질문한 것입니다. `POST /v1/sessions/<sessionId>/hitl`로 답하면 계속 진행합니다. [에이전트에게 답하기](/ko/agents/answer-the-agent)를 참고하세요.
+  </Step>
+
+  <Step title="결과 읽기">
+    에이전트의 응답은 턴의 `summary`입니다. 에이전트를 읽어 최신 턴을 확인하세요.
+
+    ```bash
+    curl https://api.lusor.ai/v1/agents/<agent id> \
+      -H "X-Api-Key: $LUSOR_API_KEY"
+    ```
+
+    `data.turns`의 각 항목에는 턴의 `sessionId`, `status`, `summary`가 있습니다. 세션 자체는 `GET /v1/sessions/<sessionId>`로 읽으세요. `error`는 실패를 설명하고, `output`에는 에이전트가 수집한 데이터가 있으면 담깁니다. 에이전트가 수행한 각 단계를 보려면 `GET /v1/sessions/<sessionId>/events`를 읽으세요.
+  </Step>
+</Steps>
+
+## 전체 스크립트
+
+같은 흐름을 하나의 스크립트로 작성한 것입니다. 에이전트가 질문하면 대기를 중단합니다.
+
+<CodeGroup>
+
+```ts TypeScript
+import { randomUUID } from "node:crypto";
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+const DONE = new Set(["completed", "complete", "failed", "cancelled"]);
+
+const run = await lusor.agents.turns.create({
+  id: "<agent id>",
+  prompt: "Open Settings and tell me which software version this phone runs.",
+  "Idempotency-Key": randomUUID(),
+});
+
+let { status } = await run.status();
+while (!DONE.has(status) && status !== "awaiting_human") {
+  await new Promise((r) => setTimeout(r, 3000));
+  ({ status } = await run.status());
+}
+
+const session = await run.get();
+console.log(status, session.output, session.error);
+```
+
+```python Python
+import os, time, uuid, requests
+
+API = "https://api.lusor.ai/v1"
+H = {"X-Api-Key": os.environ["LUSOR_API_KEY"]}
+DONE = {"completed", "complete", "failed", "cancelled"}
+
+agent_id = "<agent id>"
+turn = requests.post(
+    f"{API}/agents/{agent_id}/turns",
+    headers={**H, "Idempotency-Key": str(uuid.uuid4())},
+    json={"prompt": "Open Settings and tell me which software version this phone runs."},
+).json()["data"]
+
+session_id = turn["sessionId"]
+while True:
+    status = requests.get(f"{API}/sessions/{session_id}/status", headers=H).json()
+    if status["status"] in DONE:
+        break
+    if status["status"] == "awaiting_human":
+        print("The agent asked a question. See /agents/answer-the-agent.")
+        break
+    time.sleep(3)
+
+agent = requests.get(f"{API}/agents/{agent_id}", headers=H).json()["data"]
+reply = next((t for t in agent["turns"] if t["sessionId"] == session_id), {})
+print(status["status"], reply.get("summary"), status.get("error"))
+```
+
+```javascript Node.js
+const API = "https://api.lusor.ai/v1";
+const H = { "X-Api-Key": process.env.LUSOR_API_KEY };
+const DONE = new Set(["completed", "complete", "failed", "cancelled"]);
+
+const agentId = "<agent id>";
+const res = await fetch(`${API}/agents/${agentId}/turns`, {
+  method: "POST",
+  headers: { ...H, "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+  body: JSON.stringify({ prompt: "Open Settings and tell me which software version this phone runs." }),
+});
+const { data: turn } = await res.json();
+
+let status;
+do {
+  await new Promise((r) => setTimeout(r, 3000));
+  status = await (await fetch(`${API}/sessions/${turn.sessionId}/status`, { headers: H })).json();
+} while (!DONE.has(status.status) && status.status !== "awaiting_human");
+
+const { data: agent } = await (await fetch(`${API}/agents/${agentId}`, { headers: H })).json();
+const reply = agent.turns.find((t) => t.sessionId === turn.sessionId);
+console.log(status.status, reply?.summary, status.error);
+```
+
+</CodeGroup>
+
+## TypeScript SDK로 한 번에 호출하기
+
+`@lusor/sdk`는 에이전트 설정 없이 작업을 실행합니다. `lusor.agent()`가 워크스페이스의 휴대폰에서 작업을 시작하고 답을 기다립니다.
+
+```bash
+npm install @lusor/sdk
+```
+
+```ts
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const task = await lusor.agent({
+  prompt: "Open Settings and tell me which software version this phone runs.",
+});
+console.log(task.status, task.data, task.recordingUrl);
+```
+
+워크스페이스에 휴대폰이 여러 대 있으면 휴대폰의 id와 함께 `device`를 전달하세요. 이미 알고 있는 화면을 읽으려면 [Scrape](/ko/core/scrape)를 사용하세요. 한 번의 호출로 여러 화면을 읽으려면 [Crawl](/ko/core/crawl)을 사용하세요.
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="턴 보내기" icon="robot" href="/ko/agents/send-a-turn">
+    큐잉, 안전한 재시도, 에이전트 없는 세션.
+  </Card>
+  <Card title="세션 따라가기" icon="list-check" href="/ko/agents/follow-a-session">
+    상태, 이벤트, 아티팩트, 세션 목록.
+  </Card>
+  <Card title="에이전트에게 답하기" icon="comments" href="/ko/agents/answer-the-agent">
+    에이전트가 질문할 때 응답합니다.
+  </Card>
+  <Card title="직접 작업" icon="hand-pointer" href="/ko/interact/direct">
+    휴대폰을 직접 조작하며 작업을 하나씩 실행합니다.
+  </Card>
+</CardGroup>

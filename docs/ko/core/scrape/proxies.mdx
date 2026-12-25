@@ -1,0 +1,61 @@
+---
+title: "프록시 (Lusor Internet)"
+sidebarTitle: "프록시"
+description: "스크레이프를 비롯한 모든 Lusor Core 호출은 선택한 휴대폰 자체의 인터넷 연결을 사용합니다. 연결은 요청이 아니라 휴대폰에서 설정합니다."
+---
+
+스크레이프는 휴대폰에서 실행되며, 그 휴대폰의 앱은 휴대폰 자체의 연결을 통해 인터넷에 접속합니다. 스크레이프에는 요청별 `proxy` 필드가 없습니다. 스크레이프 트래픽이 나가는 위치를 바꾸려면 실행되는 휴대폰의 연결을 바꾸거나, `device`로 다른 휴대폰에서 스크레이프를 실행하세요. Interact, Crawl, Agent도 마찬가지입니다.
+
+이 페이지는 Lusor가 운영하는 클라우드 휴대폰인 Lusor Phone에 관한 내용입니다. 직접 가진 iPhone이나 Android 휴대폰은 자체 Wi-Fi 또는 모바일 데이터를 사용합니다.
+
+## 연결 유형
+
+Lusor Phone은 한 번에 세 가지 연결 중 하나를 사용합니다:
+
+| 연결 | 트래픽이 나가는 곳 | 사용 용도 |
+| --- | --- | --- |
+| 순환 Lusor Internet | 선택한 국가의 공유 주거용 경로(가정용 또는 모바일). IP는 설정한 일정에 따라, 또는 요청할 때 변경됩니다. | 대부분의 스크레이핑. 언제든지 출구를 다른 국가, 주, 도시 또는 네트워크 사업자로 옮길 수 있습니다. |
+| 고정 IP | 한 국가에서 항상 동일하게 유지되는 정적 IP. 각 Lusor Phone에 하나씩 포함됩니다. | 로그인 상태를 유지하는 계정처럼 매번 같은 IP를 기대하는 앱. |
+| 자체 프록시 사용 | Lusor 앱에 저장한 본인의 프록시 중 하나. | 이미 비용을 지불하고 있는 네트워크를 통해 나가려는 경우. 이 트래픽은 Lusor Internet 데이터를 사용하지 않습니다. App 등급에 자체 프록시 사용이 포함되어 있어야 합니다. |
+
+## API 키로 할 수 있는 작업
+
+| 작업 | 호출 |
+| --- | --- |
+| 휴대폰 트래픽이 나가는 위치 확인 | `GET …/devices/{deviceId}/internet-location` |
+| 순환 휴대폰의 출구 이동 | `PUT …/devices/{deviceId}/internet-location`에 `country`, 선택적으로 `network`, `state`, `city`, `asn` 지정 |
+| 휴대폰 자체에서 공개 IP 확인 | `POST …/devices/{deviceId}/internet-location/check` |
+| 순환 휴대폰에 지금 새 IP 부여 | `POST …/devices/{deviceId}/internet-location/rotate` |
+| 순환 휴대폰이 새 IP를 받는 주기 설정 | `PUT …/devices/{deviceId}/internet-location/rotation` |
+| 휴대폰을 고정 IP로 전환하거나 해제 | `POST` 또는 `DELETE …/devices/{deviceId}/static-ip` |
+| 자체 프록시로 휴대폰 추가 | `POST …/devices/deploy/preview`에 `internetConnection: "byop"`과 `byopProxyId`를 지정하면 가격을 견적하며 아무것도 추가하지 않습니다. `POST …/devices/deploy`와 `{ "previewId": "…" }`로 견적을 확정하면 휴대폰이 추가됩니다. |
+
+자체 프록시의 주소와 자격 증명을 저장, 변경, 제거하는 작업은 [Lusor 앱](https://app.lusor.ai)에서 합니다. 기존 휴대폰을 자체 프록시로 옮기는 작업도 마찬가지입니다. 모든 호출과 필드, 오류는 [Lusor Internet](/ko/phones/internet-and-static-ip)에 정리되어 있습니다.
+
+## 다른 국가에서 스크레이프하기
+
+먼저 휴대폰의 출구를 옮긴 다음 스크레이프하세요. TypeScript SDK에서는 휴대폰 핸들이 Internet 호출을 제공합니다:
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const phone = lusor.device(deviceId);
+await phone.setInternetLocation({ country: "de" });
+const doc = await lusor.scrape("app://settings/general/about", { device: deviceId });
+console.log(doc.markdown);
+```
+
+위치를 변경하면 휴대폰에 새 IP가 부여되고, 직접 설정하지 않은 경우 GPS 위치도 함께 따라갑니다. `city`와 `asn`을 모두 고정하는 변경은 휴대폰에 인터넷이 없게 만들 수 있습니다. 60초 안에 출구가 나타나지 않으면 위치는 그대로 저장되고 응답에 `warning.code: "no_exit"`이 포함됩니다. 다른 도시를 선택하거나, `asn`을 지우거나, 작동하는 위치로 되돌리세요. 고정 IP를 사용 중인 휴대폰은 `409 persistent_ip_active`로 변경을 거부합니다. 먼저 고정 IP에서 해제하세요.
+
+## 관련 항목
+
+<CardGroup cols={2}>
+  <Card title="Lusor Internet" icon="globe" href="/ko/phones/internet-and-static-ip">
+    Lusor Phone의 모든 Internet 호출과 필드, 오류를 설명합니다.
+  </Card>
+  <Card title="위치 및 시간대" icon="location-dot" href="/ko/phones/location-and-timezone">
+    휴대폰의 GPS 위치와 시간대를 설정합니다.
+  </Card>
+</CardGroup>

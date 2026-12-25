@@ -1,0 +1,68 @@
+---
+title: "속도 제한"
+description: "Lusor가 요청 속도를 제한하는 방식과 429 응답을 처리하는 방법입니다."
+---
+
+Lusor는 계정이 짧은 시간 동안 보낼 수 있는 요청 수를 제한합니다. 이 제한은 인증된 모든 `/v1` 요청에 적용되며, 계정 단위로 집계되어 해당 계정의 모든 워크스페이스와 API 키에 걸쳐 합산됩니다. `GET /v1/health`에는 제한이 적용되지 않습니다.
+
+## 헤더 읽기
+
+제한이 적용되는 모든 응답에는 두 개의 헤더가 포함됩니다:
+
+| 헤더 | 의미 |
+| --- | --- |
+| `X-RateLimit-Limit` | 한 번에 보낼 수 있는 최대 요청 수입니다. |
+| `X-RateLimit-Remaining` | 지금 당장 추가로 보낼 수 있는 요청 수입니다. 시간이 지나면서 일정하게 다시 채워집니다. |
+
+## 제한에 도달했을 때
+
+API는 `429`를 반환합니다:
+
+```json
+{ "error": "rate_limit_exceeded", "message": "Too many requests. Retry in 2s." }
+```
+
+`Retry-After` 헤더는 기다려야 할 시간(초)을 알려줍니다. 그 시간만큼 기다린 후 다시 시도합니다.
+
+<CodeGroup>
+
+```python Python
+import time, requests
+
+def get(url, headers):
+    while True:
+        r = requests.get(url, headers=headers)
+        if r.status_code != 429 or r.json().get("error") != "rate_limit_exceeded":
+            return r
+        time.sleep(int(r.headers.get("Retry-After", "1")))
+```
+
+```javascript Node.js
+async function get(url, headers) {
+  while (true) {
+    const res = await fetch(url, { headers });
+    if (res.status !== 429) return res;
+    const body = await res.clone().json();
+    if (body.error !== "rate_limit_exceeded") return res;
+    const wait = Number(res.headers.get("Retry-After") ?? "1");
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+}
+```
+
+</CodeGroup>
+
+## 기타 429 응답
+
+모든 `429`가 속도 제한은 아닙니다. `error` 값을 확인합니다:
+
+| `error` | 의미 | 해야 할 일 |
+| --- | --- | --- |
+| `rate_limit_exceeded` | 요청이 너무 많습니다. | `Retry-After`초만큼 기다립니다. |
+| `device_busy` | 휴대폰이 다른 세션을 처리 중이며, 해당 세션은 `currentSessionId`에 표시됩니다. | 해당 세션이 끝날 때까지 기다리거나 [세션을 중지](/ko/agents/stop-a-session)합니다. 더 빨리 재시도해도 도움이 되지 않습니다. |
+
+## 요청 속도 낮게 유지하기
+
+- `GET /v1/sessions/{id}/status`는 촘촘한 루프가 아니라 몇 초 간격으로 폴링합니다. 세션을 지켜보는 가장 저렴한 방법입니다.
+- 이벤트를 읽을 때는 `since`를 전달해 각 호출이 새 이벤트만 반환하도록 합니다.
+- 여러 동작을 휴대폰에 보낼 때는 각각 하나의 요청으로 보내지 말고, 하나의 direct 턴에서 목록으로 한 번에 보냅니다. [직접 동작](/ko/interact/direct)을 참고합니다.

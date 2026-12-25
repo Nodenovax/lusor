@@ -101,7 +101,7 @@ A locator has these methods:
 | --- | --- |
 | `tap()`, `click()` | Taps the element. |
 | `longTap({ duration })` | Holds a tap on the element. `duration` is in milliseconds. |
-| `fill(value)` | Replaces text in a text field, or sets a supported slider (for example `"30%"`). |
+| `fill(value)` | Replaces text in a text field, or sets a supported slider (for example `"30%"`) or an iPhone picker wheel (for example `"35"`). |
 | `press(key)` | Presses a key with the element focused. |
 | `textContent()` | Returns the element's text. |
 | `isVisible()` | Returns `true` when the element is on the screen. |
@@ -119,7 +119,7 @@ A locator has these methods:
 | `page.snapshot(options?)` | Reads the current screen and returns `{ seq, app, title, elements }` with a monotonic `seq`. Each element uses `{ ref, type, text, desc, res, box }` with a generational `ref` such as `"e0"`, `"e1"`, ... (note `type`, `box`, and `res` here versus `class`, `frame`, and `id` in `direct` `state`). On iPhone, pass `{ full: true }` to include the full accessibility tree when an element is missing from the default filtered tree. |
 | `page.tap(target, { timeout }?)` | Taps a snapshot ref such as `"e0"` or `{ ref, seq? }`, a declarative target such as `{ text }`, `{ desc }`, `{ res }`, or `{ describe }`, or `{ x, y }` coordinates. Optional 0-based `index` applies to `{ text }`, `{ desc }`, and `{ res }` selectors, not `{ ref }` or `{ describe }`. |
 | `page.longTap(target, { duration, timeout }?)` | Holds a tap on a snapshot ref or target. `duration` is in milliseconds. |
-| `page.fill(target, value, { timeout }?)` | Focuses a snapshot ref or target and replaces text in a text field, or sets a supported slider (for example `"30%"`). |
+| `page.fill(target, value, { timeout }?)` | Focuses a snapshot ref or target and replaces text in a text field, or sets a supported slider (for example `"30%"`) or an iPhone picker wheel (for example `"35"`). |
 | `page.goto(url, { app, freshLaunch })` | Opens an address the way a start from an address does. `app` names the app that opens a web address. `freshLaunch: true` stops the app and launches it cold first. When the phone cannot stop the app, or the stop fails or is refused, the open backs out as by default. See [Open the app cold](/interact#open-the-app-cold). |
 | `page.goBack()` | Goes back one screen. |
 | `page.keyboard.press(key)` | Presses a key, such as `"Enter"`. |

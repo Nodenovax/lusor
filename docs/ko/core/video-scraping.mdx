@@ -1,0 +1,134 @@
+---
+title: "비디오 스크래핑"
+description: "--formats video로 내 휴대폰에서 숏폼 비디오를 시청하고 전사하며, 로컬 실행이 Lusor Cloud와 어떻게 다른지 확인합니다."
+---
+
+`lusor-ai` CLI는 단일 로컬 Android 휴대폰 또는 iPhone에서 숏폼 비디오(`app://tiktok`, `app://instagram/reels`, `app://youtube/shorts` 또는 다른 `app://` 피드 주소)를 시청하고, 자체 비전 모델로 구조화된 필드를 추출하며, 자체 Whisper 호환 전사기로 오디오를 전사할 수 있습니다. 로컬 비디오 스크래핑은 Lusor 계정이 필요 없고 Lusor 크레딧을 사용하지 않습니다.
+
+## 로컬 단일 휴대폰 vs Lusor Cloud
+
+| 기능 | 로컬 CLI (`npx lusor-ai`, `--cloud` 없음) | 클라우드 CLI (`npx lusor-ai --cloud`) | REST API 및 MCP (Lusor Cloud) |
+| --- | --- | --- | --- |
+| `video`를 사용하는 `scrape` | `--formats video`로 단일 휴대폰에서 지원됩니다. 현재 비디오를 시청하며, 루프가 감지되면 조기 중지하고 그렇지 않으면 `--max-seconds`(4~60초, 기본 15초)를 따릅니다. | 허용되지 않습니다. `--cloud`는 `markdown`과 `screenshot`만 전송하며, 로컬에서 `--formats video`를 `unsupported_format`으로 거부합니다. | 활성화된 워크스페이스에서 `POST /v1/scrape` 및 MCP `lusor_scrape`로 `formats: ["video"]` 또는 `[{ "type": "video", ... }]`만 단독으로 사용하여 지원됩니다. 비디오 하나를 시청합니다. 다른 워크스페이스는 `unsupported_format`을 받습니다. |
+| `video`를 사용하는 `crawl` | `--formats video`로 단일 휴대폰에서 지원됩니다. 최대 `--limit`개의 비디오를 시청하며, 각 비디오 후 위로 스와이프합니다. | 허용되지 않습니다. `--cloud`는 `markdown`만 전송하며, 로컬에서 `--formats video`를 `unsupported_format`으로 거부합니다. | 활성화된 워크스페이스에서 `POST /v1/crawl`(`scrapeOptions.formats: ["video"]` 또는 `[{ "type": "video", ... }]`만 단독) 및 MCP `lusor_crawl`로 지원됩니다. 최대 `limit`개의 비디오를 시청합니다. 다른 워크스페이스는 `unsupported_format`을 받습니다. |
+| `video`를 사용하는 `interact` | `--formats video`로 단일 휴대폰에서 지원됩니다. 턴이 끝난 화면의 비디오를 스와이프 없이 시청합니다. | 허용되지 않습니다. `--cloud`는 `markdown`과 `screenshot`만 전송하며, 로컬에서 `--formats video`를 `unsupported_format`으로 거부합니다. | 활성화된 워크스페이스에서 `POST /v1/interact`, `POST /v1/interact/{id}` 및 MCP `lusor_interact`로 턴에 `formats: ["video"]` 또는 `[{ "type": "video", ... }]`만 단독으로 사용하여 지원됩니다. 턴이 끝난 화면의 비디오를 시청합니다. 다른 워크스페이스는 `unsupported_format`을 받습니다. |
+| 비디오 앱 키워드 `search` | 로컬에서는 사용할 수 없습니다(`unsupported_option`으로 거부). | 활성화된 워크스페이스에서 `npx lusor-ai search "<query>" --cloud --app <tiktok\|instagram\|youtube>`. 다른 워크스페이스는 `unsupported_format`을 받습니다. | 활성화된 워크스페이스에서 `POST /v1/search` 및 MCP `lusor_search`. 다른 워크스페이스는 `unsupported_format`을 받습니다. |
+| 녹화 및 클립 | 옵트인 `--record`는 로컬 MP4 클립(`video-clips/`)과 `steps.json`을 내 컴퓨터에 저장합니다. Lusor로 아무것도 업로드되지 않습니다. | `--record`는 로컬 실행에만 적용됩니다. 클라우드 실행은 Lusor Cloud에서 녹화합니다. | `/v1/sessions/{id}/recording`, `/replay`, WebRTC Live View를 통한 호스팅 비디오 리플레이. |
+| 분석 파이프라인 | 단일 휴대폰 BYOK. 정지 프레임(기본 4개)과 선택적 16 kHz 모노 M4A 오디오를 OpenAI 호환 비전 및 전사 엔드포인트로 추출합니다. 루프가 감지되면(재생바 재설정 또는 반복 오디오) 조기 중지하고, 그렇지 않으면 `--max-seconds`를 따릅니다. OCR 레일 읽기, 댓글, 다중 휴대폰 확장은 없습니다. | `search --cloud`의 경우 워크스페이스 휴대폰에서 실행됩니다. | 활성화된 워크스페이스에서 실시간 비디오 스크래핑, 크롤링, 턴 종료 시 읽기, 키워드 검색을 제공하는 호스팅 휴대폰 플릿. |
+
+## 사전 요구 사항
+
+- **런타임 및 `ffmpeg`.** Node.js 22.19+ 또는 Bun, 그리고 `PATH`에 `ffmpeg`.
+- **연결된 로컬 휴대폰.**
+  - **Android:** `PATH`에 `adb`가 있고, Wi-Fi를 통한 Android 휴대폰(`adb connect` 또는 무선 디버깅), USB `adb`, 또는 Android Emulator. Android 클립은 `adb screenrecord`로 녹화되며 비디오 전용입니다(`hasAudio: false`).
+  - **iPhone:** 격리된 터널(`--wda-url`, 예: 암호화된 CoreDevice 터널 또는 SSH 루프백 포워드), USB `iproxy`, 또는 iOS Simulator를 통한 Lusor WebDriverAgent 러너(`apps/ios-wda`). USB 또는 SSH 포워드의 경우 포트 `8100`, `9300`(Broadcast 비디오), `9301`(Broadcast 오디오), `9302`(스크린샷 스트림)를 별도 터미널에서 포워드하세요. 공유 Wi-Fi LAN 바인드는 거부됩니다.
+- **자체 비전 모델 키.** `OPENAI_API_KEY`를 설정하거나(`gpt-4o-mini` 사용), 이미지를 허용하는 모든 OpenAI 호환 `/chat/completions` 엔드포인트에 대해 아래 세 `LUSOR_VIDEO_READER_*` 변수를 모두 설정하세요. `--model`은 비디오 비전 모델을 선택하지 않습니다.
+- **선택적 전사기 키.** 모든 OpenAI 호환 `/audio/transcriptions` 엔드포인트(기본 `whisper-1`)에 대해 `OPENAI_API_KEY` 또는 `LUSOR_VIDEO_TRANSCRIBER_API_KEY`를 설정하세요. 전사기 키가 없으면 `transcript`는 `null`이고 `warning`에 설정 방법이 안내됩니다.
+
+### 환경 변수
+
+| 변수 | 기본값 | 용도 |
+| --- | --- | --- |
+| `LUSOR_VIDEO_READER_BASE_URL` | `https://api.openai.com/v1` | 이미지 입력을 지원하는 `/chat/completions`용 OpenAI 호환 기본 URL |
+| `LUSOR_VIDEO_READER_API_KEY` | `OPENAI_API_KEY` | 비전 모델용 Bearer 토큰 |
+| `LUSOR_VIDEO_READER_MODEL` | `gpt-4o-mini` (사용자 지정 기본 URL 사용 시 필수) | 비전 모델 이름 |
+| `LUSOR_VIDEO_TRANSCRIBER_BASE_URL` | `https://api.openai.com/v1` | `/audio/transcriptions`용 OpenAI 호환 기본 URL |
+| `LUSOR_VIDEO_TRANSCRIBER_API_KEY` | `OPENAI_API_KEY` | 음성 전사용 Bearer 토큰 |
+| `LUSOR_VIDEO_TRANSCRIBER_MODEL` | `whisper-1` | 전사 모델 이름 |
+| `LUSOR_VIDEO_TRANSCRIBER_LANGUAGE` | 설정 안 함 | `language`로 전달되는 선택적 언어 힌트 |
+
+## 첫 확인 및 실행 가능한 예제
+
+클립을 녹화하기 전에 `ffmpeg`와 로컬 휴대폰이 준비되었는지 확인하세요:
+
+```bash
+ffmpeg -version | head -n 1
+npx lusor-ai devices
+```
+
+예상 결과: `ffmpeg`가 버전 줄을 출력하고 `npx lusor-ai devices`가 휴대폰에 대한 비어 있지 않은 JSON 배열을 출력합니다.
+
+키를 셸 기록에 붙여넣지 말고 시크릿 관리자 또는 추적되지 않는 `.env` 파일에서 `OPENAI_API_KEY`(또는 위의 `LUSOR_VIDEO_READER_*` 변수)를 환경에 로드한 다음, 세 가지 로컬 비디오 모드 중 하나를 실행하세요:
+
+<CodeGroup>
+
+```bash 비디오 하나 스크래핑
+npx lusor-ai scrape app://tiktok \
+  --formats video \
+  --max-seconds 10 \
+  --prompt "Which product is shown?"
+```
+
+```bash 피드 크롤링
+npx lusor-ai crawl app://tiktok \
+  --formats video \
+  --limit 5 \
+  --max-seconds 15 \
+  --prompt "Summarize the main takeaway." \
+  --record
+```
+
+```bash interact 후 검사
+npx lusor-ai interact app://tiktok \
+  --direct '{"type":"state"}' \
+  --formats video \
+  --max-seconds 10 \
+  --video-prompt "Which product is shown?"
+```
+
+</CodeGroup>
+
+세 명령 모두에 적용되는 규칙:
+
+- `video`는 `--formats`의 유일한 형식이어야 합니다(`markdown` 또는 `screenshot`과 결합하면 거부됩니다).
+- `scrape`와 `crawl`은 앱이 남겨진 위치에서 앱을 열고 피드 탭을 탭하지 않습니다. `app://instagram/reels` 또는 `app://youtube/shorts`의 경우 휴대폰에서 먼저 Reels 또는 Shorts 탭을 여세요.
+- `crawl --formats video`는 `--limit`(1 이상, 기본 `10`), `--max-seconds`(`4`~`60`, 기본 `15`), `--prompt`(최대 2,000자), `--record`를 허용합니다. `--max-depth`, `--read`, `--model`은 거부합니다.
+- `interact --formats video`는 `--video-prompt`를 사용하며(`--prompt`는 턴의 작업이기 때문), 스와이프 없이 턴이 끝난 화면을 시청합니다.
+- `apps/agent-service`의 `runLocal`을 통해 TypeScript에서 `{ type: "video", prompt, schema, stopWhen, includeTranscript }`를 전달합니다. `schema`는 `extracted`를 채우고, `stopWhen`은 일치 시 다음 스와이프 전에 크롤링을 중지하며, `includeTranscript: false`는 전사기로 오디오 전송을 건너뜁니다.
+
+## 오디오 캡처 및 `--record`
+
+- **iPhone 오디오.** `--wda-url` 또는 `LUSOR_WDA_URL`로 연결된 iPhone에서 클립은 ReplayKit Broadcast가 시작되고 앱이 소리를 재생할 때 포트 `9300`의 H.264 비디오와 포트 `9301`의 48 kHz AAC 앱 오디오를 캡처합니다. Broadcast는 실행당 한 번 시작됩니다(시스템 선택기가 한 번 표시됨). Broadcast가 시작되지 않으면 Lusor는 포트 `9302`의 스크린샷 스트림으로 폴백하며, 이는 비디오 전용입니다. `LUSOR_WDA_VIDEO_PORT`, `LUSOR_WDA_AUDIO_PORT`, `LUSOR_WDA_SCREENSHOT_VIDEO_PORT`가 로컬 포트 번호를 재정의합니다.
+- **Android 비디오.** Android는 각 클립을 `adb screenrecord`로 녹화하며, 이는 비디오 전용입니다(`hasAudio: false`).
+- **저장된 파일.** 정지 프레임(클립당 기본 4개)은 `<artifacts>/sessions/<session id>/video-frames/` 아래에 저장됩니다. `--record`를 추가하면 각 클립이 `video-clips/` 아래에 저장되고 `clipPath`가 추가되며 `steps.json`이 작성됩니다. Lusor로 아무것도 업로드되지 않지만, 설정한 비전 및 전사 엔드포인트는 전송한 프레임과 오디오를 수신합니다.
+
+## 출력 필드
+
+비디오 `scrape`는 `markdown`, `videos`(항목 하나), `warning`, `metadata`(`videosRead`, `videoSecondsWatched`)를 반환합니다. 비디오 `crawl`은 `data`에 비디오당 문서 하나와 최상위 `videoSecondsWatched`를 반환합니다. `videos`의 각 항목은 다음을 포함합니다:
+
+| 필드 | 의미 |
+| --- | --- |
+| `handle`, `displayName` | 표시되는 `@handle`(표시되지 않으면 `null`)과 크리에이터 표시 이름 |
+| `caption`, `likes`, `comments`, `audioTitle` | 클립 프레임에서 읽은 캡션 텍스트, 참여 수치, 사운드 제목 |
+| `scenes`, `onScreenText` | 짧은 장면 요약과 화면에 보이는 오버레이 텍스트 |
+| `frames` | `video-frames/` 아래에 저장된 PNG 프레임 경로와 `timestampSeconds` |
+| `hasAudio`, `transcript`, `transcriptChunks` | 클립에 오디오가 있었는지 여부와 Whisper 전사(비디오 전용이거나 미설정이면 `null`) |
+| `answer`, `match`, `extracted` | `--prompt` / `--video-prompt`에 대한 답변과 불리언 일치 여부, 그리고 `runLocal`이 `schema`를 받을 때의 `extracted` |
+| `clipPath`, `startMs`, `endMs` | 저장된 MP4 클립 경로(`--record` 사용 시에만)와 실행 시작 기준 클립 타임스탬프 |
+
+## 일반적인 실패 및 복구
+
+| 증상 또는 오류 | 원인 | 해결 |
+| --- | --- | --- |
+| `video_reader_unconfigured` | `OPENAI_API_KEY`와 `LUSOR_VIDEO_READER_*`가 모두 설정되지 않음 | 환경에 `OPENAI_API_KEY` 또는 `LUSOR_VIDEO_READER_BASE_URL`, `LUSOR_VIDEO_READER_API_KEY`, `LUSOR_VIDEO_READER_MODEL`을 설정하세요. |
+| `ffmpeg`를 찾을 수 없음 | `PATH`에 `ffmpeg`가 없음 | `ffmpeg`를 설치하고(예: `brew install ffmpeg` 또는 `apt install ffmpeg`) `ffmpeg -version`으로 확인하세요. |
+| `transcript`가 `null` | Android 클립은 비디오 전용이거나, 전사기 키가 설정되지 않았거나, iPhone ReplayKit 오디오가 도착하지 않음 | iPhone에서 포트 `9301`이 포워드되었는지, Broadcast가 시작되었는지, 앱이 소리를 재생하는지 확인하고, 환경에 `OPENAI_API_KEY` 또는 `LUSOR_VIDEO_TRANSCRIBER_API_KEY`를 설정하세요. |
+| `scrape`, `crawl`, `interact`에서 `--cloud`와 함께 `unsupported_format` | `--cloud`가 있는 CLI는 `scrape`, `crawl`, `interact`에 대해 `--formats video`를 전송하지 않음 | 로컬 단일 휴대폰 비디오 스크래핑의 경우 `--cloud`를 제거하세요. 활성화된 워크스페이스에서는 `POST /v1/scrape`, `POST /v1/crawl`, `POST /v1/interact` 또는 해당 MCP 도구를 직접 호출하거나 `npx lusor-ai search "<query>" --cloud --app tiktok`을 실행하세요. |
+| REST API, MCP 또는 `search --cloud`에서 `unsupported_format` | 이 워크스페이스에 호스팅 비디오 작업이 활성화되지 않았거나 `video`가 다른 형식과 결합됨 | `--cloud` 없이 로컬 단일 휴대폰 `scrape`, `crawl`, `interact`를 실행하거나, 활성화된 워크스페이스에서 `video`를 유일한 형식으로 전송하세요. |
+
+## 관련 문서
+
+<CardGroup cols={2}>
+  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
+    Android 및 iPhone에서 npx lusor-ai의 전체 명령 참조입니다.
+  </Card>
+  <Card title="스크래핑" icon="file-lines" href="/ko/core/scrape">
+    단일 앱 페이지를 Markdown, JSON, 스크린샷 또는 비디오로 읽습니다.
+  </Card>
+  <Card title="크롤링" icon="layer-group" href="/ko/core/crawl">
+    로컬 또는 활성화된 Lusor Cloud 워크스페이스에서 목록 행을 탐색하거나 피드 비디오를 크롤링합니다.
+  </Card>
+  <Card title="녹화 및 리플레이" icon="film" href="/ko/agents/recordings-and-replay">
+    로컬 --record iPhone 스트림 포트와 클라우드 세션 리플레이를 구성합니다.
+  </Card>
+</CardGroup>

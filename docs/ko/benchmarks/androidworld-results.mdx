@@ -1,0 +1,58 @@
+---
+title: "AndroidWorld 결과"
+description: "2026년 11월 9일 Lusor 프로덕션 AndroidWorld 실행 결과: Mobilerun 채점기에서 116/116, Google 원본 채점기에서 114/116, 중앙값 48.2초, 총 모델 비용 $2.95."
+---
+
+2026년 11월 9일 프로덕션 Lusor Harness 빌드에서 Lusor는 작업당 한 번의 시도로 [AndroidWorld](https://github.com/google-research/android_world) 작업 116개 중 116개를 Mobilerun 채점기에서 통과했고, Google 원본 채점기에서는 114개를 통과했습니다. 중앙값 시간은 48.2초였고, 116개 작업 전체의 총 모델 비용은 $2.95였습니다. 이 점수는 DeepSeek V4.1 Flash를 사용한 해당 프로덕션 빌드에만 적용됩니다. `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 벤치마크되지 않았습니다.
+
+| | 결과 |
+| --- | --- |
+| 통과, Mobilerun의 채점기 포크 ([droidrun/android-world](https://github.com/droidrun/android-world/tree/c5467e6) `c5467e6`) | 116 / 116 |
+| 통과, Google 원본 채점기 ([google-research/android_world](https://github.com/google-research/android_world/tree/30583e2) `30583e2`) | 114 / 116 |
+| 작업당 중앙값 시간 | 48.2초 |
+| 비용, 116개 작업 전체 | $2.95 (행동을 선택하는 모델에 $2.75, Lusor의 검사 모델에 $0.20) |
+| 모델 | DeepSeek V4.1 Flash, 낮은 추론 노력 |
+| 에이전트 | Lusor Harness, 2026년 11월 9일 프로덕션 빌드 |
+
+통과 수, 중앙값 시간, 총 비용은 [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv)에서 계산되었으며 [lusor.ai의 결과 페이지](https://lusor.ai/benchmarks/androidworld)와 일치합니다. 비용 분할은 [METHOD.md](https://github.com/lusor-ai/androidworld/blob/main/METHOD.md#time-and-cost)에서 가져왔습니다. [시간과 비용 측정 방식](/ko/benchmarks/run-androidworld#시간과-비용-측정-방식)에서 각 수치에 포함되는 내용을 설명합니다.
+
+## 범위
+
+- **작업당 한 번의 시도(pass@1).** 각 작업은 한 번 실행되었고, 그 실행이 점수입니다. 재시도도 없고, 여러 번 중 최고 기록도 없습니다.
+- **모델만이 아니라 전체 시스템.** 이 결과는 2026년 11월 9일 프로덕션 빌드의 Lusor Harness가 DeepSeek V4.1 Flash로 행동을 선택한 경우에 대한 것입니다. `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 벤치마크되지 않았습니다.
+- **스텝 예산 없음.** AndroidWorld는 각 작업에 스텝 예산을 설정합니다. 이 실행은 이를 적용하지 않았고, 116개 작업 중 22개가 예산보다 많은 기기 행동을 사용했습니다.
+- **자체 보고.** AndroidWorld 결과는 이 결과를 포함해 실행한 팀이 보고합니다. AndroidWorld 커뮤니티 리더보드는 항목을 검증하지 않습니다. 실행을 확인할 수 있도록 모든 작업이 공개됩니다.
+
+## 채점기가 다른 지점
+
+Google 원본 채점기는 Mobilerun의 포크가 통과하는 두 작업에서 실패했습니다:
+
+- [AudioRecorderRecordAudioWithFileName](https://lusor.ai/benchmarks/androidworld/audio-recorder-record-audio-with-file-name): 앱이 `.m4a`를 스스로 추가하므로, 에이전트는 확장자 없이 이름을 입력해 요청된 파일을 정확히 저장했습니다. Google 채점기는 전체 이름을 입력했을 때 생기는 파일(`….m4a.m4a`)을 찾습니다.
+- [ExpenseAddMultipleFromMarkor](https://lusor.ai/benchmarks/androidworld/expense-add-multiple-from-markor): Google 채점기는 원본 파일이 지출 메모에 붙이는 "Reimbursable." 표시가 없는 메모를 기대합니다.
+
+한 작업인 `BrowserMultiply`에서는 에이전트가 페이지의 코드를 읽어 답을 얻었습니다.
+
+## 전체 결과
+
+- [lusor.ai/benchmarks/androidworld](https://lusor.ai/benchmarks/androidworld): 다른 시스템과의 비교, 시간 및 비용 분석이 포함된 결과 페이지입니다.
+- [lusor.ai/benchmarks/androidworld/tasks](https://lusor.ai/benchmarks/androidworld/tasks): 전체 세션 영상과 단계가 포함된 116개 작업 전체입니다.
+- [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv): 작업당 한 행으로, 두 채점기 결과와 시간, 비용이 포함됩니다.
+- [lusor-ai/androidworld](https://github.com/lusor-ai/androidworld): 방법, 모든 작업의 기록, 여섯 가지 AndroidWorld 스킬입니다.
+
+같은 방식으로 실행을 설정하려면 [Lusor로 AndroidWorld 실행](/ko/benchmarks/run-androidworld)을 참고하세요.
+
+## FAQ
+
+### Mobilerun 채점기(116/116)와 Google 원본 채점기(114/116)가 두 작업에서 왜 다른가요?
+
+Google 원본 채점기는 `AudioRecorderRecordAudioWithFileName`에서 `.m4a.m4a` 이중 파일 이름을 기대하고, `ExpenseAddMultipleFromMarkor`에서 `"Reimbursable."` 원본 표시를 제거합니다. Lusor는 116/116과 114/116을 모두 [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv)에 나란히 공개하며 전체 세션 영상도 함께 제공하므로 누구나 두 작업을 확인할 수 있습니다.
+
+### `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 왜 벤치마크되지 않았나요?
+
+2026년 11월 9일 실행은 Lusor Cloud의 프로덕션 구성과 검사 모델을 사용하는 프로덕션 Lusor Harness 빌드를 측정했습니다. `lusor-ai/lusor`의 오픈소스 CLI(`npx lusor-ai`)와 로컬 러너는 중립적인 공개 기본값과 자체 모델 사용 설정을 제공하며 AndroidWorld로 실행된 적이 없습니다. 따라서 Lusor는 116/116(Mobilerun 채점기)과 114/116(Google 원본 채점기) 점수를 해당 2026년 11월 9일 프로덕션 빌드에만 귀속합니다.
+
+### 실행이 AndroidWorld의 작업별 스텝 예산을 적용했나요?
+
+아니요. 실행은 AndroidWorld의 작업별 스텝 상한을 적용하지 않고 작업당 한 번의 시도(pass@1)를 사용했으며, 116개 작업 중 22개가 예산보다 많은 기기 행동을 사용했습니다. 각 작업의 스텝 수, 소요 시간, 모델 비용은 [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv)에 공개되어 있습니다.
+
+마지막 업데이트: 2026-12-18

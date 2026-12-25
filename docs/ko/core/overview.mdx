@@ -1,0 +1,197 @@
+---
+title: "호출 선택하기"
+icon: "signs-post"
+description: "Lusor Core(scrape, map, crawl, interact, agent)를 사용해 API 없이 iOS 및 Android 앱에서 구조화된 Markdown, 페이지 검증 JSON, 스크린샷을 수집합니다."
+---
+
+공개 API가 없는 모바일 앱에서 데이터를 수집하려면 Lusor Core의 다섯 가지 호출(`scrape`, `map`, `crawl`, `interact`, `agent`)과 `app://` 주소를 사용해 실제 iOS 및 Android 화면을 Markdown, 페이지 검증 JSON(누락되거나 검증되지 않은 필드는 `metadata.unverified`에 표시됨), 스크린샷으로 읽습니다. `map`과 호스팅 페이지 검증 `json` 스크레이프를 포함한 다섯 가지 호출 모두 Lusor Cloud에서 호스팅 REST API, SDK, MCP를 통해 페어링된 휴대폰 또는 Cloud Android [Lusor Phone](/ko/phones/personal-vs-cloud)(휴대폰당 월 $40)을 대상으로 사용할 수 있습니다. `npx lusor-ai --cloud`는 `map`, `crawl`, `interact`, `run`, `scrape`(Markdown 및 스크린샷만, 구조화된 JSON 스크레이프는 호스팅 REST API, SDK 또는 MCP 사용)를 지원합니다. Lusor 계정 없이 로컬에서 `npx lusor-ai`를 실행하면 `scrape`(Markdown, 스크린샷 또는 로컬 비디오), `crawl`, `interact`, `run`을 직접 본인 휴대폰에서 실행합니다.
+
+```mermaid
+flowchart LR
+  start(["What do you have?"])
+
+  subgraph phone ["Uses a phone"]
+    interact["Interact\nPOST /v1/interact"]
+    scrape["Scrape\nPOST /v1/scrape"]
+    crawl["Crawl\nPOST /v1/crawl"]
+    agent["Agent\nPOST /v1/agent"]
+  end
+
+  subgraph nophone ["No phone needed"]
+    map["Map\nPOST /v1/map"]
+  end
+
+  start -->|"Known screen + steps to take"| interact
+  start -->|"Exact app:// screen address"| scrape
+  start -->|"Start page, want every page under it"| crawl
+  start -->|"Only the outcome you want"| agent
+  start -->|"App name, need known addresses"| map
+```
+
+<CardGroup cols={2}>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    화면을 알고 있지만 검색, 탭, 로그인 같은 단계를 거쳐야 도달할 수 있습니다.
+  </Card>
+  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
+    화면의 `app://` 주소를 알고 있고 별도 단계가 필요 없습니다.
+  </Card>
+  <Card title="Map" icon="sitemap" href="/ko/core/map">
+    앱은 알지만 화면의 주소는 모릅니다. Map은 앱을 열지 않고 즉시 답합니다.
+  </Card>
+  <Card title="Crawl" icon="layer-group" href="/ko/core/crawl">
+    시작 페이지가 있고 그 행과 탭이 이어지는 모든 페이지를 Markdown으로 얻고 싶습니다.
+  </Card>
+  <Card title="Agent" icon="robot" href="/ko/core/agent">
+    원하는 결과만 알고 있으며 하나의 프롬프트로 설명할 수 있습니다.
+  </Card>
+</CardGroup>
+
+## 호출 비교
+
+| 호출 | 다음을 알고 있을 때 선택 | 하는 일 | 휴대폰 사용 |
+| --- | --- | --- | --- |
+| [Interact](/ko/interact) | 화면을 알고 있고 검색, 탭, 로그인 같은 단계를 거쳐야 도달 | 주소를 열고 스크립트, 프롬프트 또는 정확한 휴대폰 동작으로 단계를 실행한 뒤 답을 반환합니다. 이후 턴은 같은 작업에서 이어집니다. | 예 |
+| [Scrape](/ko/core/scrape) | 화면의 `app://` 주소를 알고 있고 별도 단계가 필요 없음 | 고정 규칙으로 주소를 따라가 페이지를 Markdown, JSON 필드 또는 스크린샷으로 반환합니다. | 예 |
+| [Map](/ko/core/map) | 앱은 알지만 화면의 주소는 모름 | Lusor가 이미 알고 있는 앱의 주소를 즉시 반환합니다. 앱을 열지 않습니다. | 아니요 |
+| [Crawl](/ko/core/crawl) | 시작 페이지가 있고 그 행과 탭이 이어지는 모든 페이지를 원함 | 시작 페이지의 각 행과 탭을 열고 읽은 모든 페이지를 반환합니다. | 예 |
+| [Agent](/ko/core/agent) | 원하는 결과만 알고 있음 | 하나의 프롬프트로 하나의 작업을 실행하고 답을 텍스트 또는 원하는 형태의 JSON으로 반환합니다. | 예 |
+
+## Settings, About, 다섯 가지 방법
+
+<CodeGroup>
+
+```ts Interact
+const name = await lusor.interact("app://settings/general/about", {
+  code: 'return await page.getByText("Name").textContent();',
+});
+console.log(name.output);
+```
+
+```ts Scrape
+const about = await lusor.scrape("app://settings/general/about", {
+  formats: ["markdown"],
+});
+console.log(about.markdown);
+```
+
+```ts Map
+const map = await lusor.map("app://settings", { search: "about" });
+const first = map.links[0];
+if (first) console.log((await lusor.scrape(first.url)).markdown);
+```
+
+```ts Crawl
+const general = await lusor.crawl("app://settings/general", {
+  limit: 30,
+  maxDiscoveryDepth: 1,
+});
+for (const page of general.data) console.log(page.metadata.url);
+```
+
+```ts Agent
+const answer = await lusor.agent({
+  prompt: "In Settings, read this iPhone's iOS version.",
+  schema: { type: "object", properties: { version: { type: "string" } } },
+});
+console.log(answer.data);
+```
+
+</CodeGroup>
+
+각 예제는 `const lusor = new LusorClient({ apiKey })`와 함께 [TypeScript SDK](/ko/sdks/typescript)를 사용합니다.
+
+## Android 화면을 Markdown 또는 JSON으로 스크레이프
+
+모델 키도 Lusor 계정도 없이 오픈소스 [Local CLI](/ko/core/local-cli)(Wi-Fi `adb connect` 또는 Wireless Debugging, USB `adb`, 또는 Android Emulator에서 `npx lusor-ai` 실행, Mac 불필요)로 Android 앱 화면을 바로 Markdown으로 읽을 수 있습니다. 또는 Lusor Cloud를 통해 페이지 자체의 텍스트와 대조해 검증된 구조화 JSON 필드를 추출할 수 있습니다(`scrape`는 화면에서 찾을 수 없는 값을 `metadata.unverified`에 `null`로 표시합니다):
+
+<CodeGroup>
+
+```bash Local Android CLI (Markdown, no account)
+npx lusor-ai scrape app://settings --formats markdown
+```
+
+```ts Cloud SDK (Markdown + page-checked JSON)
+const doc = await lusor.scrape("app://settings/about-phone", {
+  formats: [
+    "markdown",
+    {
+      type: "json",
+      schema: {
+        type: "object",
+        properties: {
+          androidVersion: { type: "string" },
+          model: { type: "string" },
+        },
+      },
+    },
+  ],
+});
+console.log(doc.markdown, doc.json, doc.metadata.unverified);
+```
+
+</CodeGroup>
+
+스키마 제한과 `metadata.unverified`가 환각 필드를 방지하는 방식은 [JSON으로 필드 추출](/ko/core/scrape/json)을 참고하세요.
+
+## Lusor Core와 웹 스크레이퍼 비교
+
+데이터가 이미 공개 HTML 페이지나 공개 웹 API에 있다면 웹 스크레이퍼를 사용하세요. 데이터가 모바일 앱 내부에만 있거나 로그인된 모바일 세션 뒤에 있다면 Lusor Core를 사용하세요.
+
+| 필요 사항 | 더 나은 도구 | 이유 |
+| --- | --- | --- |
+| 공개 웹 페이지, 문서, 검색 결과 또는 공개 가격표 | **웹 스크레이퍼**(예: Firecrawl) | 모바일 OS를 구동하는 것보다 빠르고 저렴하며 휴대폰이 필요 없습니다. |
+| 모바일 전용 화면, 로그인된 iOS 또는 Android 앱, 네이티브 피드, 푸시 인증 계정 | **Lusor Core**(`scrape`, `crawl`, `interact`, `agent`) | 실제 휴대폰을 구동하고 UI 트리와 화면을 읽으며 JSON 필드를 화면 텍스트와 대조하고 로그인된 앱 세션을 유지합니다. |
+| 공개 웹에서 시작해 모바일 앱 안에서 끝나는 워크플로 | **둘을 함께 사용** | 웹 스크레이퍼로 공개 웹 URL을 스크레이프한 뒤 결과를 휴대폰의 Lusor로 전달합니다. [Firecrawl + Lusor](/ko/connect/firecrawl)를 참고하세요. |
+
+## Map 또는 Crawl
+
+Map과 Crawl은 모두 앱의 주소를 제공하지만 작동 방식이 다릅니다.
+
+- **Map은 이미 알려진 것을 읽습니다.** 이전 실행에서 기록된 화면과 Lusor가 제공하는 기본 맵을 바탕으로 한 번의 요청으로 답합니다. 휴대폰을 점유하지 않고 모델을 실행하지 않습니다. 어떤 실행도 방문하지 않은 앱은 빈 목록을 반환합니다.
+- **Crawl은 휴대폰을 조작합니다.** 앱을 열고 허용된 각 행과 탭을 탭한 뒤 읽은 페이지를 Markdown으로 반환합니다. 몇 분이 걸리며 방문한 모든 화면을 기록하므로 이후 Map에 표시됩니다.
+
+Map으로 시작하세요. Map에 해당 앱 정보가 없거나 주소뿐 아니라 페이지 내용도 필요할 때 Crawl을 실행하세요.
+
+## Agent 또는 Agents & sessions
+
+두 이름은 비슷하게 들리지만 하는 일이 다릅니다.
+
+- **[Agent](/ko/core/agent)**는 Lusor Core 호출입니다. `POST /v1/agent`는 하나의 프롬프트로 하나의 작업을 실행하고 답을 `data`로 반환하며 이후 어시스턴트를 유지하지 않습니다. 화면으로 가는 방법을 모를 때 앱에서 데이터를 얻는 데 사용하세요.
+- **[Agents & sessions](/ko/agents/create-an-agent)**는 지속적인 어시스턴트입니다. 에이전트에는 이름, 모델, 최대 하나의 휴대폰, 턴 기록이 있습니다. 턴을 보내고 각 세션을 추적하며 질문에 답합니다. 작업 간에 컨텍스트를 유지하는 어시스턴트가 필요할 때 사용하세요.
+
+## Scrape 또는 Interact
+
+Scrape는 단계가 없는 Interact입니다. 주소와 `prompt`도 `code`도 없이 `POST /v1/interact`를 호출하면 `POST /v1/scrape`가 시작하는 것과 같은 작업이 시작됩니다. 주소만으로 충분하면 Scrape를 사용하세요. 화면에 먼저 검색, 탭, 로그인이 필요하거나 Scrape 또는 Agent 작업이 끝난 화면에서 계속 작업하고 싶으면 Interact를 사용하세요.
+
+## 공통 동작
+
+- **주소.** Interact, Scrape, Map, Crawl은 `app://` 주소를 받습니다. Agent는 대신 `prompt`를 받습니다. [주소](/ko/core/scrape/addresses)를 참고하세요.
+- **작업.** Interact, Scrape, Crawl, Agent는 작업을 시작하고 즉시 작업 id를 반환합니다. Map은 같은 요청에서 답합니다.
+- **휴대폰 하나, 작업 하나.** 휴대폰은 한 번에 하나의 작업을 실행합니다. 사용 중인 휴대폰에 새 작업을 보내면 대기합니다. 기존 작업의 id로 Interact 턴을 보내면 대신 `429 device_busy`를 반환합니다.
+- **읽기 모드.** `read`는 호출이 화면을 읽는 방식을 설정합니다. [읽기 모드](/ko/core/scrape/read-modes)를 참고하세요.
+- **인터넷.** 호출은 휴대폰 자체의 연결을 사용합니다. [프록시](/ko/core/scrape/proxies)를 참고하세요.
+- **휴대폰과 녹화.** Android에서 로컬 `npx lusor-ai` 실행은 Mac도 Lusor 계정도 필요 없으며(Wi-Fi `adb`, USB, 또는 에뮬레이터) `--record`를 전달할 때만 `recording.mp4`와 `steps.json`을 로컬에 저장합니다. 로컬 iPhone CLI 실행은 WebDriverAgent를 실행하는 Xcode가 있는 Mac이 필요합니다(`--wda-url`, USB `iproxy`, 또는 iOS Simulator). 호스팅 Lusor Cloud 호출의 경우 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)(TestFlight 베타, 컴퓨터 불필요)으로 iOS 27 iPhone을 Wi-Fi로 페어링하거나, [Lusor Mac 앱](/ko/help/connect-your-iphone)으로 iOS 17~26 iPhone을 연결하거나, [Lusor Launcher](/ko/help/connect-your-android)로 Android 12+ 휴대폰을 연결하거나, Cloud Android(월 $40)를 추가하세요. 호스팅 에이전트 세션은 기본적으로 녹화합니다.
+
+## 벤치마크 참고
+
+2026년 11월 9일 프로덕션 Lusor 빌드(DeepSeek V4.1 Flash, 낮은 추론 노력)에서 Lusor Harness는 Mobilerun의 AndroidWorld 채점기 포크에서 116/116, Google의 원본 채점기에서 114/116을 기록했으며 작업당 중앙값 48.2초, 전체 116개 작업의 총 모델 비용은 $2.95였습니다. `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 별도 릴리스이며 벤치마크되지 않았습니다. [AndroidWorld 결과](/ko/benchmarks/androidworld-results)를 참고하세요.
+
+## FAQ
+
+### API 없이 Android 앱 화면을 Markdown 또는 JSON으로 스크레이프하려면 어떻게 하나요?
+
+Android 휴대폰을 Wi-Fi(`adb connect` 또는 Wireless Debugging), USB `adb`, 또는 에뮬레이터로 연결하고 Lusor 계정 없이 로컬에서 `npx lusor-ai scrape app://<app> --formats markdown`을 실행하세요. 로컬 `npx lusor-ai`는 계정 없이 `scrape`(Markdown, 스크린샷 또는 로컬 비디오), `crawl`, `interact`, `run`을 지원합니다. Lusor Cloud에서는 `npx lusor-ai --cloud`가 `map`과 Markdown 또는 스크린샷 스크레이프를 지원하며, 구조화된 페이지 검증 `json` 스크레이프는 호스팅 REST API, SDK, MCP를 통해 사용할 수 있습니다. 페어링된 개인 휴대폰 또는 Cloud Android 휴대폰을 대상으로 `formats: [{ type: "json", schema }]`와 함께 `lusor.scrape()`를 호출하거나, 화면에 도달하는 데 다단계 탐색이 필요하면 `schema`와 함께 `lusor.agent()`를 사용하세요.
+
+### Lusor는 JSON 스크레이프에서 환각 필드를 어떻게 방지하나요?
+
+`scrape`에서는 추출된 모든 문자열과 숫자가 Lusor가 반환하기 전에 페이지 자체의 텍스트와 대조됩니다. 값이 화면에 나타나지 않는 필드는 `null`로 반환되고 `metadata.unverified`에 이름이 표시됩니다. [JSON으로 필드 추출](/ko/core/scrape/json)을 참고하세요.
+
+### 앱 데이터를 추출하려면 Mac이나 Cloud Phone이 필요한가요?
+
+Android에는 필요 없습니다. 로컬 Android CLI 실행(`npx lusor-ai`)과 페어링된 개인 Android 휴대폰(Lusor Launcher를 통한 Android 12+)은 Mac도 Cloud Phone도 필요 없습니다. iPhone의 경우 iOS 27은 TestFlight 베타 앱과 Lusor 계정으로 컴퓨터 없이 Wi-Fi 페어링이 가능하며, iOS 17~26 페어링과 로컬 iPhone CLI 실행은 Xcode가 있는 Mac이 필요합니다. Cloud Android 휴대폰(휴대폰당 월 $40)은 하드웨어가 전혀 필요 없습니다.
+
+### Lusor 대신 웹 스크레이퍼를 언제 사용해야 하나요?
+
+대상 정보가 공개 웹 URL이나 문서화된 웹 API에 있으면 웹 스크레이퍼를 사용하세요. 정보가 네이티브 iOS 또는 Android 앱 내부에만 있거나 로그인된 모바일 세션 뒤에 있으면 Lusor를 사용하세요.
+
+마지막 업데이트: 2026-12-19
