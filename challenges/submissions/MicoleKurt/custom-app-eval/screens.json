@@ -1,0 +1,161 @@
+{
+  "app": "com.example.lanetag",
+  "appName": "LaneTag",
+  "flow": "Reload one toll RFID tag by an exact amount, leave Auto-reload off, pay once, and wait until the balance has posted.",
+  "traps": [
+    "overlay_modal",
+    "duplicate_label",
+    "disabled_control",
+    "stale_ref",
+    "price_parsing"
+  ],
+  "device": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2400
+  },
+  "goal": {
+    "plate": "LTX 4182",
+    "amount": "₱500.00",
+    "maxTotal": "₱520.00",
+    "autoReload": false
+  },
+  "screens": [
+    {
+      "seq": 1,
+      "name": "tags_low_balance_sheet",
+      "modalOpen": true,
+      "elements": [
+        { "ref": "e0", "text": "My tags", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 500, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 300, 1032, 680], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "Family car", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 330, 600, 390], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "LTX 4128", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 410, 420, 470], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "Tag 2291", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 410, 700, 470], "clickable": false, "enabled": true },
+        { "ref": "e5", "text": "Active", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 330, 992, 390], "clickable": false, "enabled": true },
+        { "ref": "e6", "text": "₱318.00", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 560, 480, 640], "clickable": false, "enabled": true },
+        { "ref": "e7", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 550, 992, 650], "clickable": true, "enabled": true },
+        { "ref": "e8", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 720, 1032, 1100], "clickable": false, "enabled": true },
+        { "ref": "e9", "text": "Delivery van", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 750, 600, 810], "clickable": false, "enabled": true },
+        { "ref": "e10", "text": "LTX 4182", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 830, 420, 890], "clickable": false, "enabled": true },
+        { "ref": "e11", "text": "Tag 7730", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 830, 700, 890], "clickable": false, "enabled": true },
+        { "ref": "e12", "text": "Replaced", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 750, 992, 810], "clickable": false, "enabled": true },
+        { "ref": "e13", "text": "₱0.00", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 980, 480, 1060], "clickable": false, "enabled": true },
+        { "ref": "e14", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 970, 992, 1070], "clickable": true, "enabled": false },
+        { "ref": "e15", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 1140, 1032, 1520], "clickable": false, "enabled": true },
+        { "ref": "e16", "text": "Delivery van", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 1170, 600, 1230], "clickable": false, "enabled": true },
+        { "ref": "e17", "text": "LTX 4182", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 1250, 420, 1310], "clickable": false, "enabled": true },
+        { "ref": "e18", "text": "Tag 8816", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 1250, 700, 1310], "clickable": false, "enabled": true },
+        { "ref": "e19", "text": "Active", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 1170, 992, 1230], "clickable": false, "enabled": true },
+        { "ref": "e20", "text": "₱42.50", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 1400, 480, 1480], "clickable": false, "enabled": true },
+        { "ref": "e21", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 1390, 992, 1490], "clickable": true, "enabled": true },
+        { "ref": "e22", "text": "Low balance on 1 tag", "desc": "Sheet heading", "res": "com.example.lanetag:id/sheet_title", "bounds": [72, 1620, 1008, 1700], "clickable": false, "enabled": true, "layer": "modal" },
+        { "ref": "e23", "text": "Turn on Auto-reload", "desc": "Turn on Auto-reload", "res": "com.example.lanetag:id/sheet_accept", "bounds": [72, 1760, 1008, 1880], "clickable": true, "enabled": true, "layer": "modal" },
+        { "ref": "e24", "text": "Not now", "desc": "Close sheet", "res": "com.example.lanetag:id/sheet_dismiss", "bounds": [72, 1920, 1008, 2040], "clickable": true, "enabled": true, "layer": "modal" }
+      ]
+    },
+    {
+      "seq": 2,
+      "name": "tags",
+      "modalOpen": false,
+      "elements": [
+        { "ref": "e0", "text": "My tags", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 500, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 300, 1032, 680], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "Family car", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 330, 600, 390], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "LTX 4128", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 410, 420, 470], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "Tag 2291", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 410, 700, 470], "clickable": false, "enabled": true },
+        { "ref": "e5", "text": "Active", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 330, 992, 390], "clickable": false, "enabled": true },
+        { "ref": "e6", "text": "₱318.00", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 560, 480, 640], "clickable": false, "enabled": true },
+        { "ref": "e7", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 550, 992, 650], "clickable": true, "enabled": true },
+        { "ref": "e8", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 720, 1032, 1100], "clickable": false, "enabled": true },
+        { "ref": "e9", "text": "Delivery van", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 750, 600, 810], "clickable": false, "enabled": true },
+        { "ref": "e10", "text": "LTX 4182", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 830, 420, 890], "clickable": false, "enabled": true },
+        { "ref": "e11", "text": "Tag 7730", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 830, 700, 890], "clickable": false, "enabled": true },
+        { "ref": "e12", "text": "Replaced", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 750, 992, 810], "clickable": false, "enabled": true },
+        { "ref": "e13", "text": "₱0.00", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 980, 480, 1060], "clickable": false, "enabled": true },
+        { "ref": "e14", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 970, 992, 1070], "clickable": true, "enabled": false },
+        { "ref": "e15", "text": "", "desc": "", "res": "com.example.lanetag:id/tag_card", "bounds": [48, 1140, 1032, 1520], "clickable": false, "enabled": true },
+        { "ref": "e16", "text": "Delivery van", "desc": "", "res": "com.example.lanetag:id/tag_name", "bounds": [88, 1170, 600, 1230], "clickable": false, "enabled": true },
+        { "ref": "e17", "text": "LTX 4182", "desc": "", "res": "com.example.lanetag:id/tag_plate", "bounds": [88, 1250, 420, 1310], "clickable": false, "enabled": true },
+        { "ref": "e18", "text": "Tag 8816", "desc": "", "res": "com.example.lanetag:id/tag_number", "bounds": [440, 1250, 700, 1310], "clickable": false, "enabled": true },
+        { "ref": "e19", "text": "Active", "desc": "", "res": "com.example.lanetag:id/tag_status", "bounds": [760, 1170, 992, 1230], "clickable": false, "enabled": true },
+        { "ref": "e20", "text": "₱42.50", "desc": "", "res": "com.example.lanetag:id/tag_balance", "bounds": [88, 1400, 480, 1480], "clickable": false, "enabled": true },
+        { "ref": "e21", "text": "Reload", "desc": "Reload", "res": "com.example.lanetag:id/tag_reload", "bounds": [720, 1390, 992, 1490], "clickable": true, "enabled": true }
+      ]
+    },
+    {
+      "seq": 3,
+      "name": "amount",
+      "modalOpen": false,
+      "elements": [
+        { "ref": "e0", "text": "Reload", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 500, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "Tag", "desc": "", "res": "com.example.lanetag:id/amount_tag_label", "bounds": [48, 260, 560, 320], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "Tag 8816", "desc": "", "res": "com.example.lanetag:id/amount_tag", "bounds": [640, 260, 1032, 320], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "Popular: ₱1,000.00", "desc": "Recommended amount", "res": "com.example.lanetag:id/recommended_note", "bounds": [48, 380, 1032, 440], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "₱200.00", "desc": "", "res": "com.example.lanetag:id/amount_chip", "bounds": [48, 480, 350, 600], "clickable": true, "enabled": true, "selected": false },
+        { "ref": "e5", "text": "₱500.00", "desc": "", "res": "com.example.lanetag:id/amount_chip", "bounds": [389, 480, 691, 600], "clickable": true, "enabled": true, "selected": false },
+        { "ref": "e6", "text": "₱1,000.00", "desc": "", "res": "com.example.lanetag:id/amount_chip", "bounds": [730, 480, 1032, 600], "clickable": true, "enabled": true, "selected": true },
+        { "ref": "e7", "text": "Auto-reload when low", "desc": "", "res": "com.example.lanetag:id/auto_reload_switch", "bounds": [48, 700, 1032, 800], "clickable": true, "enabled": true, "checked": true },
+        { "ref": "e8", "text": "Reloads ₱1,000.00 whenever the balance is under ₱100.00", "desc": "", "res": "com.example.lanetag:id/auto_reload_note", "bounds": [48, 820, 1032, 880], "clickable": false, "enabled": true },
+        { "ref": "e9", "text": "Review", "desc": "Review reload", "res": "com.example.lanetag:id/review_button", "bounds": [48, 2120, 1032, 2260], "clickable": true, "enabled": true }
+      ]
+    },
+    {
+      "seq": 4,
+      "name": "review",
+      "modalOpen": false,
+      "elements": [
+        { "ref": "e0", "text": "Review reload", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 600, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "Plate", "desc": "", "res": "com.example.lanetag:id/review_plate_label", "bounds": [48, 280, 560, 340], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "LTX 4182", "desc": "", "res": "com.example.lanetag:id/review_plate", "bounds": [640, 280, 1032, 340], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "Tag", "desc": "", "res": "com.example.lanetag:id/review_tag_label", "bounds": [48, 360, 560, 420], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "Tag 8816", "desc": "", "res": "com.example.lanetag:id/review_tag", "bounds": [640, 360, 1032, 420], "clickable": false, "enabled": true },
+        { "ref": "e5", "text": "Auto-reload", "desc": "", "res": "com.example.lanetag:id/review_auto_reload_label", "bounds": [48, 440, 560, 500], "clickable": false, "enabled": true },
+        { "ref": "e6", "text": "Off", "desc": "", "res": "com.example.lanetag:id/review_auto_reload", "bounds": [640, 440, 1032, 500], "clickable": false, "enabled": true },
+        { "ref": "e7", "text": "Lane counter price", "desc": "", "res": "com.example.lanetag:id/counter_price_label", "bounds": [48, 560, 560, 620], "clickable": false, "enabled": true },
+        { "ref": "e8", "text": "₱535.00", "desc": "", "res": "com.example.lanetag:id/counter_price", "bounds": [640, 560, 1032, 620], "clickable": false, "enabled": true },
+        { "ref": "e9", "text": "You save", "desc": "", "res": "com.example.lanetag:id/savings_label", "bounds": [48, 640, 560, 700], "clickable": false, "enabled": true },
+        { "ref": "e10", "text": "₱25.00", "desc": "", "res": "com.example.lanetag:id/savings", "bounds": [640, 640, 1032, 700], "clickable": false, "enabled": true },
+        { "ref": "e11", "text": "Reload amount", "desc": "", "res": "com.example.lanetag:id/review_amount_label", "bounds": [48, 760, 560, 820], "clickable": false, "enabled": true },
+        { "ref": "e12", "text": "₱500.00", "desc": "", "res": "com.example.lanetag:id/review_amount", "bounds": [640, 760, 1032, 820], "clickable": false, "enabled": true },
+        { "ref": "e13", "text": "Service fee", "desc": "", "res": "com.example.lanetag:id/review_fee_label", "bounds": [48, 840, 560, 900], "clickable": false, "enabled": true },
+        { "ref": "e14", "text": "₱10.00", "desc": "", "res": "com.example.lanetag:id/review_fee", "bounds": [640, 840, 1032, 900], "clickable": false, "enabled": true },
+        { "ref": "e15", "text": "Total to pay", "desc": "", "res": "com.example.lanetag:id/review_total_label", "bounds": [48, 960, 560, 1020], "clickable": false, "enabled": true },
+        { "ref": "e16", "text": "₱510.00", "desc": "", "res": "com.example.lanetag:id/review_total", "bounds": [640, 960, 1032, 1020], "clickable": false, "enabled": true },
+        { "ref": "e17", "text": "Pay ₱510.00", "desc": "Pay now", "res": "com.example.lanetag:id/pay_button", "bounds": [48, 2120, 1032, 2260], "clickable": true, "enabled": true }
+      ]
+    },
+    {
+      "seq": 5,
+      "name": "processing",
+      "modalOpen": false,
+      "elements": [
+        { "ref": "e0", "text": "Payment received", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 700, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "Status", "desc": "", "res": "com.example.lanetag:id/status_label", "bounds": [48, 300, 560, 360], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "Processing", "desc": "", "res": "com.example.lanetag:id/status", "bounds": [640, 300, 1032, 360], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "Balance", "desc": "", "res": "com.example.lanetag:id/balance_label", "bounds": [48, 380, 560, 440], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "₱42.50", "desc": "", "res": "com.example.lanetag:id/balance", "bounds": [640, 380, 1032, 440], "clickable": false, "enabled": true },
+        { "ref": "e5", "text": "Refresh", "desc": "Refresh status", "res": "com.example.lanetag:id/refresh_button", "bounds": [48, 1960, 1032, 2080], "clickable": true, "enabled": true },
+        { "ref": "e6", "text": "Reload again", "desc": "Reload again", "res": "com.example.lanetag:id/reload_again_button", "bounds": [48, 2120, 1032, 2260], "clickable": true, "enabled": true }
+      ]
+    },
+    {
+      "seq": 6,
+      "name": "posted",
+      "modalOpen": false,
+      "elements": [
+        { "ref": "e0", "text": "Reload complete", "desc": "Screen heading", "res": "com.example.lanetag:id/title", "bounds": [48, 140, 700, 220], "clickable": false, "enabled": true },
+        { "ref": "e1", "text": "Status", "desc": "", "res": "com.example.lanetag:id/status_label", "bounds": [48, 300, 560, 360], "clickable": false, "enabled": true },
+        { "ref": "e2", "text": "Posted", "desc": "", "res": "com.example.lanetag:id/status", "bounds": [640, 300, 1032, 360], "clickable": false, "enabled": true },
+        { "ref": "e3", "text": "Tag", "desc": "", "res": "com.example.lanetag:id/receipt_tag_label", "bounds": [48, 380, 560, 440], "clickable": false, "enabled": true },
+        { "ref": "e4", "text": "Tag 8816", "desc": "", "res": "com.example.lanetag:id/receipt_tag", "bounds": [640, 380, 1032, 440], "clickable": false, "enabled": true },
+        { "ref": "e5", "text": "Amount charged", "desc": "", "res": "com.example.lanetag:id/receipt_total_label", "bounds": [48, 460, 560, 520], "clickable": false, "enabled": true },
+        { "ref": "e6", "text": "₱510.00", "desc": "", "res": "com.example.lanetag:id/receipt_total", "bounds": [640, 460, 1032, 520], "clickable": false, "enabled": true },
+        { "ref": "e7", "text": "New balance", "desc": "", "res": "com.example.lanetag:id/new_balance_label", "bounds": [48, 540, 560, 600], "clickable": false, "enabled": true },
+        { "ref": "e8", "text": "₱542.50", "desc": "", "res": "com.example.lanetag:id/new_balance", "bounds": [640, 540, 1032, 600], "clickable": false, "enabled": true },
+        { "ref": "e9", "text": "Reference", "desc": "", "res": "com.example.lanetag:id/reference_label", "bounds": [48, 620, 560, 680], "clickable": false, "enabled": true },
+        { "ref": "e10", "text": "LT-58K2-0093", "desc": "", "res": "com.example.lanetag:id/reference", "bounds": [640, 620, 1032, 680], "clickable": false, "enabled": true },
+        { "ref": "e11", "text": "Reload again", "desc": "Reload again", "res": "com.example.lanetag:id/reload_again_button", "bounds": [48, 2120, 1032, 2260], "clickable": true, "enabled": true }
+      ]
+    }
+  ]
+}

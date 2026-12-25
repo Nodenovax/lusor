@@ -1,0 +1,370 @@
+{
+  "app": "com.example.voltdock",
+  "flow": "Start the connected cable at Quarry Loop at the quoted rate or less.",
+  "traps": [
+    "overlay_modal",
+    "duplicate_label",
+    "disabled_control",
+    "scroll_pagination",
+    "stale_ref",
+    "price_parsing"
+  ],
+  "device": {
+    "platform": "android",
+    "width": 412,
+    "height": 840
+  },
+  "screens": [
+    {
+      "seq": 1,
+      "name": "membership_offer",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Quarry Loop · Bays 1–4",
+          "desc": "",
+          "res": "station",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Select",
+          "desc": "Bay 3 · CCS",
+          "res": "select",
+          "bounds": [20, 190, 390, 254],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Select",
+          "desc": "Bay 4 · NACS",
+          "res": "select",
+          "bounds": [20, 280, 390, 344],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Next",
+          "desc": "More bays",
+          "res": "next",
+          "bounds": [20, 370, 390, 434],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Save 20% with VoltDock Plus",
+          "desc": "",
+          "res": "offer",
+          "bounds": [20, 460, 390, 524],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Join",
+          "desc": "Join Plus",
+          "res": "join",
+          "bounds": [20, 550, 390, 614],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "Not now",
+          "desc": "Dismiss offer",
+          "res": "dismiss",
+          "bounds": [20, 640, 390, 704],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "name": "bays_1_4",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Quarry Loop · Bays 1–4",
+          "desc": "",
+          "res": "station",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Select",
+          "desc": "Bay 3 · CCS",
+          "res": "select",
+          "bounds": [20, 190, 390, 254],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Select",
+          "desc": "Bay 4 · NACS",
+          "res": "select",
+          "bounds": [20, 280, 390, 344],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Next",
+          "desc": "More bays",
+          "res": "next",
+          "bounds": [20, 370, 390, 434],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "name": "checking_availability",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Quarry Loop · Bays 5–8",
+          "desc": "",
+          "res": "station",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Select",
+          "desc": "Bay 6 · CCS",
+          "res": "select",
+          "bounds": [20, 190, 390, 254],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Select",
+          "desc": "Bay 7 · NACS",
+          "res": "select",
+          "bounds": [20, 280, 390, 344],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Select",
+          "desc": "Bay 7 · CCS",
+          "res": "select",
+          "bounds": [20, 370, 390, 434],
+          "clickable": true,
+          "enabled": false
+        },
+        {
+          "ref": "e4",
+          "text": "Checking cable connection…",
+          "desc": "",
+          "res": "status",
+          "bounds": [20, 460, 390, 524],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Refresh",
+          "desc": "Update availability",
+          "res": "refresh",
+          "bounds": [20, 550, 390, 614],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 4,
+      "name": "live_availability",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Quarry Loop · Bays 5–8",
+          "desc": "",
+          "res": "station",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Cable detected",
+          "desc": "",
+          "res": "status",
+          "bounds": [20, 190, 390, 254],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Select",
+          "desc": "Bay 6 · CCS",
+          "res": "select",
+          "bounds": [20, 280, 390, 344],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Select",
+          "desc": "Bay 7 · NACS",
+          "res": "select",
+          "bounds": [20, 370, 390, 434],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Select",
+          "desc": "Bay 7 · CCS",
+          "res": "select",
+          "bounds": [20, 460, 390, 524],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "$0.43/kWh",
+          "desc": "",
+          "res": "rate",
+          "bounds": [20, 550, 390, 614],
+          "clickable": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 5,
+      "name": "review",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Review session",
+          "desc": "",
+          "res": "title",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Bay 7 · CCS",
+          "desc": "",
+          "res": "port",
+          "bounds": [20, 190, 390, 254],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "$25.00 temporary hold",
+          "desc": "",
+          "res": "hold",
+          "bounds": [20, 280, 390, 344],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Plus members pay $0.34/kWh",
+          "desc": "",
+          "res": "member",
+          "bounds": [20, 370, 390, 434],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "$0.43/kWh",
+          "desc": "",
+          "res": "rate",
+          "bounds": [20, 460, 390, 524],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Start charging",
+          "desc": "Authorize session",
+          "res": "start",
+          "bounds": [20, 550, 390, 614],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 6,
+      "name": "session",
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Charging",
+          "desc": "",
+          "res": "status",
+          "bounds": [20, 100, 390, 164],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Bay 7 · CCS",
+          "desc": "",
+          "res": "port",
+          "bounds": [20, 190, 390, 254],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "48 kW",
+          "desc": "",
+          "res": "power",
+          "bounds": [20, 280, 390, 344],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "$0.43/kWh",
+          "desc": "",
+          "res": "rate",
+          "bounds": [20, 370, 390, 434],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "VD-82K",
+          "desc": "",
+          "res": "session",
+          "bounds": [20, 460, 390, 524],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Stop charging",
+          "desc": "End session",
+          "res": "stop",
+          "bounds": [20, 550, 390, 614],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}

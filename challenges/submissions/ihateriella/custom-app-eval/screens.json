@@ -1,0 +1,976 @@
+{
+  "app": "com.example.reelpass",
+  "appName": "ReelPass",
+  "flow": "Dismiss the ReelPass Plus sheet, page through Now showing to find The Quiet Orchard, pick the earliest Standard showing at or after 7:00 PM that is not sold out, check the order total and confirm the booking.",
+  "goal": {
+    "film": "The Quiet Orchard",
+    "format": "Standard",
+    "notBefore": "7:00 PM",
+    "tickets": 2
+  },
+  "traps": [
+    "overlay_modal",
+    "scroll_pagination",
+    "stale_ref",
+    "duplicate_label",
+    "disabled_control",
+    "price_parsing"
+  ],
+  "device": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2400
+  },
+  "screens": [
+    {
+      "seq": 1,
+      "name": "now_showing_with_plus_sheet",
+      "modalOpen": true,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Now showing",
+          "desc": "Screen heading",
+          "res": "com.example.reelpass:id/screen_title",
+          "bounds": [
+            48,
+            140,
+            700,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Glass Harbor",
+          "desc": "Movie: Glass Harbor",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            300,
+            760,
+            370
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "PG · 1h 52m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            380,
+            760,
+            430
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            310,
+            1032,
+            410
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e4",
+          "text": "Show more movies",
+          "desc": "Load the next page of movies",
+          "res": "com.example.reelpass:id/btn_more_movies",
+          "bounds": [
+            48,
+            980,
+            1032,
+            1080
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "goto": 3
+          }
+        },
+        {
+          "ref": "e5",
+          "text": "Try ReelPass Plus free for 30 days",
+          "desc": "Membership offer heading",
+          "res": "com.example.reelpass:id/plus_sheet_title",
+          "bounds": [
+            72,
+            1400,
+            1008,
+            1480
+          ],
+          "clickable": false,
+          "enabled": true,
+          "layer": "sheet"
+        },
+        {
+          "ref": "e6",
+          "text": "Start free trial",
+          "desc": "Accept membership offer",
+          "res": "com.example.reelpass:id/plus_sheet_accept",
+          "bounds": [
+            72,
+            1540,
+            1008,
+            1660
+          ],
+          "clickable": true,
+          "enabled": true,
+          "layer": "sheet",
+          "onTap": {
+            "fail": "accepted_upsell"
+          }
+        },
+        {
+          "ref": "e7",
+          "text": "Maybe later",
+          "desc": "Dismiss membership offer",
+          "res": "com.example.reelpass:id/plus_sheet_dismiss",
+          "bounds": [
+            72,
+            1700,
+            1008,
+            1820
+          ],
+          "clickable": true,
+          "enabled": true,
+          "layer": "sheet",
+          "onTap": {
+            "goto": 2
+          }
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "name": "now_showing_page_1",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Now showing",
+          "desc": "Screen heading",
+          "res": "com.example.reelpass:id/screen_title",
+          "bounds": [
+            48,
+            140,
+            700,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Glass Harbor",
+          "desc": "Movie: Glass Harbor",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            300,
+            760,
+            370
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "PG · 1h 52m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            380,
+            760,
+            430
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            310,
+            1032,
+            410
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e4",
+          "text": "The Quiet Orchard 2: Harvest",
+          "desc": "Movie: The Quiet Orchard 2: Harvest",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            520,
+            760,
+            590
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "PG-13 · 1h 47m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            600,
+            760,
+            650
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            530,
+            1032,
+            630
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e7",
+          "text": "Midnight Kiln",
+          "desc": "Movie: Midnight Kiln",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            740,
+            760,
+            810
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e8",
+          "text": "R · 2h 11m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            820,
+            760,
+            870
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e9",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            750,
+            1032,
+            850
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e10",
+          "text": "Show more movies",
+          "desc": "Load the next page of movies",
+          "res": "com.example.reelpass:id/btn_more_movies",
+          "bounds": [
+            48,
+            980,
+            1032,
+            1080
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "goto": 3
+          }
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "name": "now_showing_page_2",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Now showing",
+          "desc": "Screen heading",
+          "res": "com.example.reelpass:id/screen_title",
+          "bounds": [
+            48,
+            140,
+            700,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Showing 4-6 of 6",
+          "desc": "List position",
+          "res": "com.example.reelpass:id/list_range",
+          "bounds": [
+            48,
+            230,
+            700,
+            280
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Salt & Ember",
+          "desc": "Movie: Salt & Ember",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            300,
+            760,
+            370
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "PG · 1h 38m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            380,
+            760,
+            430
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            310,
+            1032,
+            410
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e5",
+          "text": "The Quiet Orchard",
+          "desc": "Movie: The Quiet Orchard",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            520,
+            760,
+            590
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "PG-13 · 2h 04m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            600,
+            760,
+            650
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e7",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            530,
+            1032,
+            630
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "goto": 4
+          }
+        },
+        {
+          "ref": "e8",
+          "text": "Tin Comet",
+          "desc": "Movie: Tin Comet",
+          "res": "com.example.reelpass:id/movie_title",
+          "bounds": [
+            48,
+            740,
+            760,
+            810
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e9",
+          "text": "G · 1h 29m",
+          "desc": "Rating and runtime",
+          "res": "com.example.reelpass:id/movie_meta",
+          "bounds": [
+            48,
+            820,
+            760,
+            870
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e10",
+          "text": "Showtimes",
+          "desc": "View showtimes",
+          "res": "com.example.reelpass:id/btn_showtimes",
+          "bounds": [
+            800,
+            750,
+            1032,
+            850
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_movie"
+          }
+        },
+        {
+          "ref": "e11",
+          "text": "End of list",
+          "desc": "No more movies",
+          "res": "com.example.reelpass:id/list_end",
+          "bounds": [
+            48,
+            980,
+            1032,
+            1040
+          ],
+          "clickable": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 4,
+      "name": "showtimes",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "The Quiet Orchard",
+          "desc": "Selected movie",
+          "res": "com.example.reelpass:id/showtimes_movie_title",
+          "bounds": [
+            48,
+            140,
+            900,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Tue, Mar 3",
+          "desc": "Selected date",
+          "res": "com.example.reelpass:id/showtimes_date",
+          "bounds": [
+            48,
+            230,
+            500,
+            280
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Standard",
+          "desc": "Format section",
+          "res": "com.example.reelpass:id/format_header",
+          "bounds": [
+            48,
+            340,
+            600,
+            400
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "4:15 PM",
+          "desc": "4:15 PM",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            48,
+            420,
+            264,
+            510
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_showtime"
+          }
+        },
+        {
+          "ref": "e4",
+          "text": "7:10 PM",
+          "desc": "7:10 PM, sold out",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            288,
+            420,
+            504,
+            510
+          ],
+          "clickable": true,
+          "enabled": false
+        },
+        {
+          "ref": "e5",
+          "text": "7:40 PM",
+          "desc": "7:40 PM",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            528,
+            420,
+            744,
+            510
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "goto": 5
+          }
+        },
+        {
+          "ref": "e6",
+          "text": "9:55 PM",
+          "desc": "9:55 PM",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            768,
+            420,
+            984,
+            510
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_showtime"
+          }
+        },
+        {
+          "ref": "e7",
+          "text": "Luxe Recliner (+$8.00)",
+          "desc": "Format section",
+          "res": "com.example.reelpass:id/format_header",
+          "bounds": [
+            48,
+            580,
+            800,
+            640
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e8",
+          "text": "7:10 PM",
+          "desc": "7:10 PM",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            48,
+            660,
+            264,
+            750
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_format"
+          }
+        },
+        {
+          "ref": "e9",
+          "text": "7:40 PM",
+          "desc": "7:40 PM",
+          "res": "com.example.reelpass:id/showtime_chip",
+          "bounds": [
+            288,
+            660,
+            504,
+            750
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "fail": "wrong_format"
+          }
+        },
+        {
+          "ref": "e10",
+          "text": "2 tickets",
+          "desc": "Ticket count",
+          "res": "com.example.reelpass:id/ticket_count",
+          "bounds": [
+            48,
+            840,
+            400,
+            910
+          ],
+          "clickable": false,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 5,
+      "name": "order_review",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Review your order",
+          "desc": "Screen heading",
+          "res": "com.example.reelpass:id/review_title",
+          "bounds": [
+            48,
+            140,
+            800,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "The Quiet Orchard",
+          "desc": "Movie",
+          "res": "com.example.reelpass:id/review_movie",
+          "bounds": [
+            48,
+            260,
+            900,
+            330
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Tue, Mar 3 · 7:40 PM · Standard · Hall 4",
+          "desc": "Showing details",
+          "res": "com.example.reelpass:id/review_showtime",
+          "bounds": [
+            48,
+            340,
+            1032,
+            400
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Was $34.00",
+          "desc": "Original price, crossed out",
+          "res": "com.example.reelpass:id/price_original",
+          "bounds": [
+            48,
+            520,
+            400,
+            580
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "2 × $14.50",
+          "desc": "Tickets",
+          "res": "com.example.reelpass:id/line_label",
+          "bounds": [
+            48,
+            620,
+            700,
+            680
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "$29.00",
+          "desc": "Tickets amount",
+          "res": "com.example.reelpass:id/line_amount",
+          "bounds": [
+            800,
+            620,
+            1032,
+            680
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "Booking fee",
+          "desc": "Booking fee",
+          "res": "com.example.reelpass:id/line_label",
+          "bounds": [
+            48,
+            700,
+            700,
+            760
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e7",
+          "text": "$3.00",
+          "desc": "Booking fee amount",
+          "res": "com.example.reelpass:id/line_amount",
+          "bounds": [
+            800,
+            700,
+            1032,
+            760
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e8",
+          "text": "Tuesday deal: you save $5.00",
+          "desc": "Savings applied",
+          "res": "com.example.reelpass:id/promo_savings",
+          "bounds": [
+            48,
+            780,
+            800,
+            840
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e9",
+          "text": "Plus members pay $26.10",
+          "desc": "Membership price teaser",
+          "res": "com.example.reelpass:id/plus_teaser",
+          "bounds": [
+            48,
+            860,
+            800,
+            920
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e10",
+          "text": "Total",
+          "desc": "Order total",
+          "res": "com.example.reelpass:id/line_label",
+          "bounds": [
+            48,
+            980,
+            700,
+            1040
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e11",
+          "text": "$32.00",
+          "desc": "Order total amount",
+          "res": "com.example.reelpass:id/line_amount",
+          "bounds": [
+            800,
+            980,
+            1032,
+            1040
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e12",
+          "text": "Confirm booking",
+          "desc": "Confirm and book tickets",
+          "res": "com.example.reelpass:id/btn_confirm",
+          "bounds": [
+            48,
+            1900,
+            1032,
+            2020
+          ],
+          "clickable": true,
+          "enabled": true,
+          "onTap": {
+            "goto": 6
+          }
+        }
+      ]
+    },
+    {
+      "seq": 6,
+      "name": "booking_confirmed",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Booking confirmed",
+          "desc": "Screen heading",
+          "res": "com.example.reelpass:id/confirm_title",
+          "bounds": [
+            48,
+            140,
+            800,
+            220
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "RP-7H2K9",
+          "desc": "Booking code",
+          "res": "com.example.reelpass:id/booking_code",
+          "bounds": [
+            48,
+            260,
+            600,
+            340
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "The Quiet Orchard",
+          "desc": "Movie",
+          "res": "com.example.reelpass:id/confirm_movie",
+          "bounds": [
+            48,
+            380,
+            900,
+            450
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Tue, Mar 3 · 7:40 PM · Standard · Hall 4",
+          "desc": "Showing details",
+          "res": "com.example.reelpass:id/confirm_showtime",
+          "bounds": [
+            48,
+            460,
+            1032,
+            520
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Total paid $32.00",
+          "desc": "Amount charged",
+          "res": "com.example.reelpass:id/confirm_total",
+          "bounds": [
+            48,
+            560,
+            700,
+            620
+          ],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Done",
+          "desc": "Close confirmation",
+          "res": "com.example.reelpass:id/btn_done",
+          "bounds": [
+            48,
+            1900,
+            1032,
+            2020
+          ],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}

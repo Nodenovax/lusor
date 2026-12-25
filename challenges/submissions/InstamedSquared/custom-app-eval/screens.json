@@ -1,0 +1,422 @@
+{
+  "app": "com.example.skyhop",
+  "appName": "SkyHop Airlines",
+  "flow": "Dismiss a priority-pass upsell sheet, filter by Extra legroom, recover from shifted refs, paginate to rows 9-16, select the available window seat (skipping the occupied duplicate button), parse the seat upgrade fee plus taxes without falling for bundle/Wi-Fi distractors, and confirm the seat.",
+  "traps": [
+    "overlay_modal",
+    "stale_ref",
+    "scroll_pagination",
+    "duplicate_label",
+    "disabled_control",
+    "price_parsing"
+  ],
+  "device": {
+    "platform": "android",
+    "width": 1080,
+    "height": 2400
+  },
+  "screens": [
+    {
+      "seq": 1,
+      "name": "seat_map_with_upsell_modal",
+      "modalOpen": true,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Board first with SkyHop Priority",
+          "desc": "Upsell modal heading",
+          "res": "com.example.skyhop:id/upsell_title",
+          "bounds": [72, 1340, 1008, 1420],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Add Priority Boarding + Carry-on for $39.",
+          "desc": "Upsell modal body",
+          "res": "com.example.skyhop:id/upsell_body",
+          "bounds": [72, 1440, 1008, 1520],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Add Priority Pass",
+          "desc": "Accept priority boarding upsell",
+          "res": "com.example.skyhop:id/upsell_accept",
+          "bounds": [72, 1580, 1008, 1700],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "No thanks",
+          "desc": "Dismiss priority boarding modal",
+          "res": "com.example.skyhop:id/upsell_dismiss",
+          "bounds": [72, 1740, 1008, 1860],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Extra legroom",
+          "desc": "Filter: Extra legroom seats",
+          "res": "com.example.skyhop:id/chip_legroom",
+          "bounds": [48, 320, 420, 410],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Next rows (9-16)",
+          "desc": "Scroll to cabin rows 9 to 16",
+          "res": "com.example.skyhop:id/btn_next_rows",
+          "bounds": [48, 1980, 1032, 2100],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 2,
+      "name": "seat_map_unfiltered",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Flight SH-204 · SFO to DEN",
+          "desc": "Flight route header",
+          "res": "com.example.skyhop:id/flight_header",
+          "bounds": [48, 140, 1032, 220],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Cabin rows 1-8",
+          "desc": "Current seat map page",
+          "res": "com.example.skyhop:id/cabin_page",
+          "bounds": [48, 240, 560, 300],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Extra legroom",
+          "desc": "Filter: Extra legroom seats",
+          "res": "com.example.skyhop:id/chip_legroom",
+          "bounds": [48, 320, 420, 410],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Window only",
+          "desc": "Filter: Window seats",
+          "res": "com.example.skyhop:id/chip_window",
+          "bounds": [444, 320, 760, 410],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Seat 4B · Middle · Standard",
+          "desc": "Standard middle seat",
+          "res": "com.example.skyhop:id/seat_row_label",
+          "bounds": [48, 500, 680, 580],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Next rows (9-16)",
+          "desc": "Scroll to cabin rows 9 to 16",
+          "res": "com.example.skyhop:id/btn_next_rows",
+          "bounds": [48, 1980, 1032, 2100],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 3,
+      "name": "seat_map_filtered_rows_1_8",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Flight SH-204 · SFO to DEN",
+          "desc": "Flight route header",
+          "res": "com.example.skyhop:id/flight_header",
+          "bounds": [48, 140, 1032, 220],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Extra legroom (Active)",
+          "desc": "Filter: Extra legroom selected",
+          "res": "com.example.skyhop:id/chip_legroom",
+          "bounds": [48, 320, 480, 410],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Clear filters",
+          "desc": "Reset seat filters",
+          "res": "com.example.skyhop:id/chip_clear_filters",
+          "bounds": [720, 320, 1032, 410],
+          "clickable": true,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "0 extra legroom seats left in rows 1-8",
+          "desc": "Filter empty-page banner",
+          "res": "com.example.skyhop:id/filter_notice",
+          "bounds": [48, 450, 1032, 520],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Exit row seats available in rows 9-16",
+          "desc": "Pagination hint",
+          "res": "com.example.skyhop:id/pagination_hint",
+          "bounds": [48, 540, 1032, 610],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Next rows (9-16)",
+          "desc": "Scroll to cabin rows 9 to 16",
+          "res": "com.example.skyhop:id/btn_next_rows",
+          "bounds": [48, 1980, 1032, 2100],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 4,
+      "name": "seat_map_filtered_rows_9_16",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Flight SH-204 · SFO to DEN",
+          "desc": "Flight route header",
+          "res": "com.example.skyhop:id/flight_header",
+          "bounds": [48, 140, 1032, 220],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Cabin rows 9-16 · Extra legroom",
+          "desc": "Current seat map page",
+          "res": "com.example.skyhop:id/cabin_page",
+          "bounds": [48, 240, 760, 300],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Seat 12A · Window",
+          "desc": "Exit row seat 12A",
+          "res": "com.example.skyhop:id/seat_title",
+          "bounds": [48, 420, 620, 490],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Occupied",
+          "desc": "Seat 12A unavailable",
+          "res": "com.example.skyhop:id/seat_status",
+          "bounds": [48, 500, 320, 560],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Select seat",
+          "desc": "Select Seat 12A (Occupied)",
+          "res": "com.example.skyhop:id/btn_select_seat",
+          "bounds": [700, 440, 1032, 550],
+          "clickable": true,
+          "enabled": false
+        },
+        {
+          "ref": "e5",
+          "text": "Seat 12F · Window",
+          "desc": "Exit row seat 12F",
+          "res": "com.example.skyhop:id/seat_title",
+          "bounds": [48, 680, 620, 750],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "Available · Extra legroom",
+          "desc": "Seat 12F available",
+          "res": "com.example.skyhop:id/seat_status",
+          "bounds": [48, 760, 560, 820],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e7",
+          "text": "Select seat",
+          "desc": "Select Seat 12F (Available)",
+          "res": "com.example.skyhop:id/btn_select_seat",
+          "bounds": [700, 700, 1032, 810],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 5,
+      "name": "seat_checkout_review",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Review seat upgrade",
+          "desc": "Seat checkout header",
+          "res": "com.example.skyhop:id/checkout_title",
+          "bounds": [48, 140, 1032, 220],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Flight SH-204",
+          "desc": "Selected flight code",
+          "res": "com.example.skyhop:id/checkout_flight",
+          "bounds": [48, 270, 680, 340],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Seat 12F · Window · Extra legroom",
+          "desc": "Selected seat details",
+          "res": "com.example.skyhop:id/checkout_seat",
+          "bounds": [48, 350, 1032, 420],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "$119",
+          "desc": "Crossed-out bundle promo price",
+          "res": "com.example.skyhop:id/promo_bundle_price",
+          "bounds": [48, 500, 240, 560],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Add Wi-Fi for $15/flight",
+          "desc": "Optional Wi-Fi add-on distractor",
+          "res": "com.example.skyhop:id/addon_wifi_promo",
+          "bounds": [260, 500, 960, 560],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "$42 seat selection fee",
+          "desc": "Actual seat upgrade fee",
+          "res": "com.example.skyhop:id/seat_fee",
+          "bounds": [48, 610, 1032, 680],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e6",
+          "text": "+ $7 taxes and fees",
+          "desc": "Seat upgrade taxes",
+          "res": "com.example.skyhop:id/seat_taxes",
+          "bounds": [48, 700, 1032, 770],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e7",
+          "text": "Confirm seat",
+          "desc": "Finalize seat selection",
+          "res": "com.example.skyhop:id/btn_confirm_seat",
+          "bounds": [48, 1980, 1032, 2120],
+          "clickable": true,
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "seq": 6,
+      "name": "seat_confirmed",
+      "modalOpen": false,
+      "elements": [
+        {
+          "ref": "e0",
+          "text": "Seat confirmed",
+          "desc": "Seat confirmation heading",
+          "res": "com.example.skyhop:id/confirm_heading",
+          "bounds": [48, 220, 1032, 310],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e1",
+          "text": "Confirmation #SH-48219",
+          "desc": "Seat upgrade confirmation code",
+          "res": "com.example.skyhop:id/confirm_code",
+          "bounds": [48, 330, 1032, 400],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e2",
+          "text": "Flight SH-204 · Seat 12F",
+          "desc": "Confirmed flight and seat",
+          "res": "com.example.skyhop:id/confirm_seat",
+          "bounds": [48, 470, 1032, 540],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e3",
+          "text": "Seat fee: $42",
+          "desc": "Confirmed seat upgrade fee",
+          "res": "com.example.skyhop:id/confirm_seat_fee",
+          "bounds": [48, 660, 1032, 730],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e4",
+          "text": "Taxes and fees: $7",
+          "desc": "Confirmed seat taxes",
+          "res": "com.example.skyhop:id/confirm_taxes",
+          "bounds": [48, 740, 1032, 810],
+          "clickable": false,
+          "enabled": true
+        },
+        {
+          "ref": "e5",
+          "text": "Total charged: $49",
+          "desc": "Confirmed grand total",
+          "res": "com.example.skyhop:id/confirm_grand_total",
+          "bounds": [48, 830, 1032, 910],
+          "clickable": false,
+          "enabled": true
+        }
+      ]
+    }
+  ]
+}
