@@ -2382,7 +2382,6 @@ pub fn run_command(args: &[String]) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
     use std::net::TcpListener;
     use std::thread;
 
