@@ -476,6 +476,57 @@ bun run src/lusor-local.ts crawl app://settings --limit 3
 
 `runLocal` 임베딩과 [`config.toml`](apps/agent-service/config.toml)에서 커스텀 모델을 설정하는 방법은 [`apps/agent-service/README.md`](apps/agent-service/README.md)를 참고하세요.
 
+### 네이티브 Rust CLI와 크레이트
+
+`crates/` 아래의 Rust 워크스페이스는 세 개의 MIT 패키지를 제공합니다. [`crates/lusor-format`](crates/lusor-format)은 `wasm32-unknown-unknown`을 지원하는 화면 포매터이고, [`crates/lusor-drivers`](crates/lusor-drivers)는 로컬 Android `adb` 및 루프백 iPhone WebDriverAgent 드라이버와 세대별 스냅샷 상호작용 엔진을 담고 있으며, [`crates/lusor-cli`](crates/lusor-cli)는 독립 실행 `lusor` 바이너리(스트립된 릴리스 바이너리 3.75 MiB, 콜드 스타트업 1.17 ms)입니다. Android 제어는 Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터에서 동작합니다. iPhone 제어는 격리 터널 (`--wda-url`), USB `iproxy`, iOS 시뮬레이터를 통해 루프백 (`http://127.0.0.1:8100`)의 Lusor WebDriverAgent에 연결합니다.
+
+```bash
+git clone https://github.com/lusor-ai/lusor.git
+cd lusor/crates
+cargo build --release -p lusor-cli
+cargo install --path lusor-cli
+
+lusor --version
+lusor devices
+lusor doctor
+lusor interact --direct '[{"type":"state"}]'
+```
+
+모든 하위 명령어, 종료 코드, 환경 변수는 [`crates/lusor-cli/README.md`](crates/lusor-cli/README.md)를 참고하세요.
+
+### 실험적 Blood 포트
+
+[`experimental/lusor-blood`](experimental/lusor-blood)는 결정적 Lusor Local 코어를 [Blood](https://github.com/anomalyco/blood) (`0.0.22`)로 이식한 MIT 실험 포트입니다. Blood `0.0.22`는 실험적 프리알파 소프트웨어입니다. 프로덕션 작업에는 TypeScript `lusor-ai` CLI나 Rust `lusor-cli` 바이너리를 사용하세요. 이 포트는 결정적 로컬 코어만 다루며 Blood의 TLS와 암호화 라이브러리를 포함하지 않고 `std.Unsafe`도 사용하지 않습니다.
+
+공식 Blood 툴체인 설치:
+
+```bash
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+`experimental/lusor-blood`에서 검사, 테스트, 빌드, 벤치마크 실행:
+
+```bash
+cd experimental/lusor-blood
+blood --all-errors check
+blood test
+blood build --release -o ./lusor-blood
+./lusor-blood devices
+bash bench/run.sh
+```
+
+[`experimental/lusor-blood/BENCHMARKS.md`](experimental/lusor-blood/BENCHMARKS.md)의 3자 동등성 및 성능 결과:
+
+| 지표 | TypeScript (Bun) | Rust (`lusor-cli` / bench) | Blood (`lusor-blood`) |
+| --- | ---: | ---: | ---: |
+| 바이너리 크기 (stripped) | 102.34 MiB (Bun 런타임) | 5.85 MiB CLI / 0.52 MiB bench | 1.25 MiB |
+| 콜드 `--version` 시작 시간 (중앙값) | 22.16 ms | 1.41 ms CLI / 1.06 ms bench | 1.04 ms |
+| 440노드 `compact` 포맷 (`large_catalog.xml`) | 2.84 ms | 1.16 ms | 1.07 ms |
+| 출력 SHA-256 일치 (골든 케이스 269건 + XML 픽스처 3건) | 기준 | 완전 일치 | 완전 일치 |
+
+전체 측정 방법과 주의 사항은 [`experimental/lusor-blood/README.md`](experimental/lusor-blood/README.md)와 [`experimental/lusor-blood/BENCHMARKS.md`](experimental/lusor-blood/BENCHMARKS.md)를 참고하세요.
+
 ---
 
 ## 저장소 구성
@@ -491,11 +542,16 @@ bun run src/lusor-local.ts crawl app://settings --limit 3
 | [`packages/pi`](packages/pi) | Lusor Cloud를 통해 화면 읽기, 앱 크롤링, 영상 앱 검색, 폰 에이전트 실행을 제공하는 [Pi](https://pi.dev) 확장 (`@lusor/pi-phone-use`). MIT. |
 | [`apps/ios-wda`](apps/ios-wda) | Appium WebDriverAgent v16.5.0에서 포크한 Lusor WebDriverAgent 러너. BSD-3-Clause. |
 | [`apps/shared-adb-lib`](apps/shared-adb-lib) | `apps/ios-wda`가 명령을 실행하기 전에 명령 필드와 텍스트를 차단 목록과 대조하는 Rust 라이브러리. MIT. |
+| [`crates/lusor-format`](crates/lusor-format) | `@lusor/format`과 바이트 단위로 일치하는 Rust 화면 포매터 (네이티브 및 `wasm32` 타깃 지원). MIT. |
+| [`crates/lusor-drivers`](crates/lusor-drivers) | 로컬 Android `adb` 및 루프백 iPhone WDA 드라이버와 결정적 `InteractEngine`을 제공하는 Rust 크레이트. MIT. |
+| [`crates/lusor-cli`](crates/lusor-cli) | 로컬 기기 제어, 진단, 스킬 설치, 직접 상호작용을 위한 독립 실행 Rust `lusor` CLI 바이너리. MIT. |
+| [`experimental/lusor-blood`](experimental/lusor-blood) | 결정적 Lusor Local 코어의 실험적 프리알파 Blood `0.0.22` 포트 및 3자 벤치마크. MIT. |
 | [`kits`](kits) | `SKILL.md`, 타입이 지정된 `@lusor/sdk` 러너, JSON Schema, 검증된 샘플 출력을 포함한 실행 가능한 결과 중심 모바일 자동화 작업. MIT. |
 | [`skills`](skills) | 에이전트가 특정 앱을 탐색하도록 안내하는 앱별 폴더 단위의 간결한 Markdown 가이드. MIT. |
 | [`skills-unverified`](skills-unverified) | 실제 폰 검증 전 커뮤니티 및 초안 앱 스킬. MIT. |
 | [`examples`](examples/README.ko.md) | 에이전트, 구조화 출력, 직접 제어에 `@lusor/sdk` 2.1.0을 사용하는 실행 가능한 TypeScript 예제. MIT. |
 | [`integrations/rex`](integrations/rex) | macOS Superlogical Rex 안에서 로컬 Android, iPhone, Lusor Cloud 화면을 보고 제어하는 Rex 폰 패널 (`rexphone`). MIT. |
+| [`integrations/raycast`](integrations/raycast) | 연결된 Lusor 폰에서 작업을 시작하고 작업 상태, 보기 전용 라이브 뷰, 리플레이를 확인하는 macOS용 Raycast 확장. MIT. |
 | [`benchmarks/androidworld`](benchmarks/androidworld) | 2026년 11월 9일 Lusor AndroidWorld 실행 근거 자료 (벤치마크 근거로 공개된 6개 AndroidWorld 테스트 앱 스킬 포함. Lusor 에이전트는 이를 로드하지 않습니다). MIT. |
 
 ## 벤치마크 데이터
@@ -526,7 +582,7 @@ bun run src/lusor-local.ts crawl app://settings --limit 3
 
 ## 라이선스
 
-저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 MIT License로 배포됩니다 ([LICENSE](LICENSE) 참고). `apps/ios-wda`는 WebDriverAgent의 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 BSD 3-Clause License가 적용됩니다. 서드파티 코드를 포함한 저장소 내 모든 라이선스는 [NOTICE](NOTICE)에 정리되어 있습니다.
+저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `crates/*`, `experimental/lusor-blood`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 MIT License로 배포됩니다 ([LICENSE](LICENSE) 참고). `apps/ios-wda`는 WebDriverAgent의 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 BSD 3-Clause License가 적용됩니다. 서드파티 코드를 포함한 저장소 내 모든 라이선스는 [NOTICE](NOTICE)에 정리되어 있습니다.
 
 ---
 

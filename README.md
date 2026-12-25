@@ -153,6 +153,7 @@ This repository separates mobile automation knowledge into two MIT-licensed laye
 | [`amazon-price-compare`](kits/amazon-price-compare) | `read` | Read-only; never adds to cart or orders unless explicitly asked | Buy Box price, list price, rating, review count, and ranked New/Used offers |
 | [`airbnb-stay-finder`](kits/airbnb-stay-finder) | `read` | Read-only; never books or messages hosts unless explicitly asked | Ranked stays under a nightly price cap, with displayed total vs per-night price |
 | [`tiktok-video-research`](kits/tiktok-video-research) | `read` | Read-only; never likes, comments, or follows unless explicitly asked | Creator display name, caption, engagement counts, sponsored flag, and structured takeaways |
+| [`social-trend-to-mobile-action`](kits/social-trend-to-mobile-action) | `read`, `act` | Read-only profile inspection; never subscribes, follows, likes, comments, or DMs unless explicitly asked | Ranked `/v1/search` video discovery, top creator selection, and native channel/profile details (`writeActionExecuted: false`) |
 | [`authenticated-purchase`](kits/authenticated-purchase) | `read`, `act`, `transact` | Prompt-guided human approval checkpoint (`awaiting_human`) before placing an order, with runner `MAX_TOTAL_USD` verification before sending `approve`; Vault secrets never reach the model | Receipt summary, item price, tax, total, approval status, and recording reference |
 
 ### Graduated execution with `@lusor/sdk` 2.1.0
@@ -388,7 +389,7 @@ See [`packages/sdk/README.md`](packages/sdk/README.md) for `scrape()`, `map()`, 
 
 ## Open source and Lusor Cloud
 
-| Area | Open in this repository (MIT, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
+| Area | Open in this repository (MIT, AGPL-3.0, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
 | --- | --- | --- |
 | CLI, SDKs, and Kits | `npx lusor-ai` CLI (MIT), `@lusor/sdk` (MIT), Python `lusor` SDK (MIT), `@lusor/pi-phone-use` (MIT), `kits/` (MIT), `skills/` (MIT), `examples/` (MIT) | The hosted Lusor API and MCP server |
 | Phone connections | Local Android over Wi-Fi (`adb connect` and Wireless Debugging), USB `adb`, and Android Emulators; local iPhone over isolated tunnel WDA (`--wda-url`), USB `iproxy`, and iOS Simulators; `--cloud` client | Hosted Cloud Android and Cloud iPhone fleets, plus no-Xcode pairing via TestFlight iPhone app, Lusor for Mac, and Lusor Launcher |
@@ -471,6 +472,57 @@ bun run src/lusor-local.ts crawl app://settings --limit 3
 
 See [`apps/agent-service/README.md`](apps/agent-service/README.md) for embedding `runLocal` and configuring custom models in [`config.toml`](apps/agent-service/config.toml).
 
+### Native Rust CLI and crates
+
+The Rust workspace under `crates/` ships three MIT packages: [`crates/lusor-format`](crates/lusor-format) (screen formatter with `wasm32-unknown-unknown` support), [`crates/lusor-drivers`](crates/lusor-drivers) (deterministic local Android `adb` and loopback iPhone WebDriverAgent drivers plus the generational snapshot interaction engine), and [`crates/lusor-cli`](crates/lusor-cli) (a standalone `lusor` binary, 3.75 MiB stripped in release builds with 1.17 ms cold startup). Android control works over Wi-Fi (`adb connect` and Wireless Debugging), USB `adb`, and Android Emulators. iPhone control connects to Lusor WebDriverAgent over loopback (`http://127.0.0.1:8100`) through an isolated tunnel (`--wda-url`), USB `iproxy`, or an iOS Simulator.
+
+```bash
+git clone https://github.com/lusor-ai/lusor.git
+cd lusor/crates
+cargo build --release -p lusor-cli
+cargo install --path lusor-cli
+
+lusor --version
+lusor devices
+lusor doctor
+lusor interact --direct '[{"type":"state"}]'
+```
+
+See [`crates/lusor-cli/README.md`](crates/lusor-cli/README.md) for every subcommand, exit code, and environment variable.
+
+### Experimental Blood port
+
+[`experimental/lusor-blood`](experimental/lusor-blood) is an MIT experimental port of the deterministic Lusor Local core in [Blood](https://github.com/anomalyco/blood) (`0.0.22`). Blood `0.0.22` is experimental pre-alpha software. Use the TypeScript `lusor-ai` CLI or the Rust `lusor-cli` binary for production work. This port covers the deterministic local core only, omits Blood TLS and cryptography libraries, and uses zero `std.Unsafe`.
+
+Install the official Blood toolchain:
+
+```bash
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+```
+
+Check, test, build, and benchmark inside `experimental/lusor-blood`:
+
+```bash
+cd experimental/lusor-blood
+blood --all-errors check
+blood test
+blood build --release -o ./lusor-blood
+./lusor-blood devices
+bash bench/run.sh
+```
+
+3-way parity and performance results from [`experimental/lusor-blood/BENCHMARKS.md`](experimental/lusor-blood/BENCHMARKS.md):
+
+| Metric | TypeScript (Bun) | Rust (`lusor-cli` / bench) | Blood (`lusor-blood`) |
+| --- | ---: | ---: | ---: |
+| Binary size (stripped) | 102.34 MiB (Bun runtime) | 5.85 MiB CLI / 0.52 MiB bench | 1.25 MiB |
+| Cold `--version` startup (median) | 22.16 ms | 1.41 ms CLI / 1.06 ms bench | 1.04 ms |
+| 440-node `compact` format (`large_catalog.xml`) | 2.84 ms | 1.16 ms | 1.07 ms |
+| Output SHA-256 parity (269 golden cases + 3 XML fixtures) | Baseline | Exact match | Exact match |
+
+See [`experimental/lusor-blood/README.md`](experimental/lusor-blood/README.md) and [`experimental/lusor-blood/BENCHMARKS.md`](experimental/lusor-blood/BENCHMARKS.md) for full methodology and caveats.
+
 ---
 
 ## What is in this repository
@@ -486,6 +538,10 @@ See [`apps/agent-service/README.md`](apps/agent-service/README.md) for embedding
 | [`packages/pi`](packages/pi) | `@lusor/pi-phone-use`, the [Pi](https://pi.dev) extension that reads screens, crawls apps, searches video apps, and runs phone agents through Lusor Cloud. MIT. |
 | [`apps/ios-wda`](apps/ios-wda) | The Lusor WebDriverAgent runner, forked from Appium WebDriverAgent v16.5.0. BSD-3-Clause. |
 | [`apps/shared-adb-lib`](apps/shared-adb-lib) | A Rust library that checks command fields and text against a denylist before `apps/ios-wda` executes them. MIT. |
+| [`crates/lusor-format`](crates/lusor-format) | Rust screen formatter matching `@lusor/format` byte for byte, with native and `wasm32` targets. MIT. |
+| [`crates/lusor-drivers`](crates/lusor-drivers) | Rust local Android `adb` and loopback iPhone WDA drivers plus the deterministic `InteractEngine`. MIT. |
+| [`crates/lusor-cli`](crates/lusor-cli) | Standalone Rust `lusor` CLI binary for local device control, diagnostics, skills install, and direct interaction. MIT. |
+| [`experimental/lusor-blood`](experimental/lusor-blood) | Experimental pre-alpha Blood `0.0.22` port of the deterministic Lusor Local core and 3-way benchmarks. MIT. |
 | [`kits`](kits) | Runnable outcome-first mobile automation jobs with `SKILL.md`, typed `@lusor/sdk` runners, JSON Schemas, and verified sample output. MIT. |
 | [`skills`](skills) | Compact Markdown guides that teach an agent to navigate a specific app, one folder per app. MIT. |
 | [`skills-unverified`](skills-unverified) | Community and draft app skills before verification on a real phone. MIT. |
@@ -524,7 +580,7 @@ Use Lusor only with accounts and apps you are allowed to use, and follow each ap
 
 ## License
 
-The repository root, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, and `docs` are licensed under the MIT License (see [LICENSE](LICENSE)). `apps/ios-wda` is a fork of WebDriverAgent under the BSD 3-Clause License in [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE). [NOTICE](NOTICE) lists every license in the repository, including third-party code.
+The repository root, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `crates/*`, `experimental/lusor-blood`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, and `docs` are licensed under the MIT License (see [LICENSE](LICENSE)). `apps/android-engine` and `apps/android-app` are licensed under GNU AGPL-3.0-only. `apps/ios-wda` is a fork of WebDriverAgent under the BSD 3-Clause License in [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE). [NOTICE](NOTICE) lists every license in the repository, including third-party code.
 
 ---
 

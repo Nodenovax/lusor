@@ -1,0 +1,7 @@
+packages/sdk/src/api/** linguist-generated=true
+packages/sdk/src/core/** linguist-generated=true
+packages/sdk-python/src/lusor/rest/** linguist-generated=true
+packages/sdk-python/src/lusor/_surface.py linguist-generated=true
+apps/ios-wda/WebDriverAgentLib/** linguist-vendored=true
+apps/ios-wda/WebDriverAgentRunner/** linguist-vendored=true
+apps/ios-wda/PrivateHeaders/** linguist-vendored=true
