@@ -24,14 +24,14 @@ Every tool name starts with `lusor_`.
 | `lusor_phone_action` | Tap, fill, type, swipe, press a button, or open an app. |
 | `lusor_report_issue` | Report a bug or suggest a feature as a public issue in [lusor-ai/lusor](https://github.com/lusor-ai/lusor), or report an account problem as a private support ticket. Emails, phone numbers, and codes are removed, and you see the exact text before anything is sent. |
 
-That is the full 19-tool set when you sign in with OAuth. With an API key instead, the agent also gets tools for Lusor Phones in the cloud (`lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, and catalog installs with `lusor_install_app` and `lusor_list_app_installs`), plus two advanced tools, `lusor_api_ref` and `lusor_api_call`, that inspect and call any Lusor API operation (26 tools total).
+That is the full 19-tool set when you sign in with OAuth. With an API key instead, the server also advertises tools for Lusor Phones in the cloud (`lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, and catalog installs with `lusor_install_app` and `lusor_list_app_installs`), plus two advanced tools, `lusor_api_ref` and `lusor_api_call`, that inspect and call documented Lusor API operations (26 tools total). Optional preview tools referenced in the workflow skills are not live by default; skills call them only when advertised by the connected server and hand off cleanly otherwise.
 
-## Claude commands and skills
+## Commands and skills
 
-When installed as a Claude Plugin (Claude web, Desktop, Cowork, or Claude Code), the plugin includes these items:
+The plugin ships six slash commands and eight portable workflow skills (usable together or individually). Slash commands are client-dependent and appear only in clients that support plugin slash commands; plain-language requests work in every client with the shared skills:
 
 - Commands: `/lusor:setup`, `/lusor:agent`, `/lusor:scrape`, `/lusor:map`, `/lusor:crawl`, `/lusor:interact`.
-- Skills: `lusor` (core tool router), `phone-app-data` (scrape, search, map, filtered crawl, interact), `phone-tasks` (autonomous phone agent runs), and `phone-setup` (connection diagnosis and iPhone or Android pairing).
+- Skills: `lusor` (core tool router and capability discovery), `phone-setup` (connection diagnosis and iPhone or Android pairing), `phone-fleet` (multi-phone selection, queues, lifecycle, and free app installs), `phone-app-data` (scrape, search, map, filtered crawl, interact, and grounded extraction), `phone-tasks` (autonomous phone agent runs, recovery, and human approval), `phone-controls` (screen inspection, direct actions, and watch-only live view handoffs), and `phone-secure-references` (scoped saved-login references and workspace resource handoffs).
 
 ## Install
 

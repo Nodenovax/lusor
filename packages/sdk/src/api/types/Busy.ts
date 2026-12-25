@@ -7,12 +7,15 @@
  * `refund_pending`, and a new IP `rotate_cooldown` (60 seconds
  * between changes). Any authenticated request
  * can also get `rate_limit_exceeded` when the API's request rate limit
- * is exceeded; it comes with a `Retry-After` header in seconds.
+ * is exceeded; it comes with a `Retry-After` header in seconds. A
+ * `/v1/data/*` lookup can also answer `rate_limited` when the target
+ * data source temporarily rate-limits the request (no credits charged).
  */
 export interface Busy {
     error: Busy.Error_;
     currentSessionId?: (string | null) | undefined;
     message?: string | undefined;
+    details?: Record<string, unknown> | undefined;
 }
 
 export namespace Busy {
@@ -23,6 +26,7 @@ export namespace Busy {
         RefundPending: "refund_pending",
         RotateCooldown: "rotate_cooldown",
         RateLimitExceeded: "rate_limit_exceeded",
+        RateLimited: "rate_limited",
     } as const;
     export type Error_ = (typeof Error_)[keyof typeof Error_];
 }

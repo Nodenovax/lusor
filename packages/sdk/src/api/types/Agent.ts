@@ -10,6 +10,8 @@ export interface Agent {
     description: string | null;
     /** The agent's provider-qualified model id, for example `deepseek/deepseek-flash`. */
     model: string;
+    /** Whether this is the workspace's primary agent. */
+    isPrimary: boolean;
     archivedAt: string | null;
     purgeAfter: string | null;
     createdAt: string;

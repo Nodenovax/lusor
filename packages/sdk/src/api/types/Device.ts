@@ -20,6 +20,8 @@ export interface Device {
     timedDeleteAt?: (string | null) | undefined;
     /** When the pre-deletion pause warning email was sent for a paused pay-as-you-go phone; null if not sent. */
     timedPauseWarnedAt?: (string | null) | undefined;
+    /** Fixed-term prepaid billing state; omitted on subscription, pay-as-you-go, and own devices. */
+    prepaidBilling?: Lusor.DevicePrepaidBilling | undefined;
     /** How apps get onto the phone. `vphone_catalog`: a Cloud iPhone; pick an app from `GET /v1/catalog/ios` and install it with `POST …/installs`. `android_catalog`: a Lusor cloud Android; install from `GET /v1/catalog/apps`. `agent_app_store`: the agent installs from the phone's own app store. */
     installMode: Device.InstallMode;
     /** Durable pairing timestamp. */

@@ -29,6 +29,8 @@ export interface DeviceChangePreview {
     subtotalAtRenewal?: number | undefined;
     /** US cents of tax added on top of that subtotal (exclusive tax; inclusive tax is already inside the subtotal). Absent on older previews. */
     taxAtRenewal?: number | undefined;
+    /** Optional Cloud Android device region selected for the new phone; null when omitted or for a removal. */
+    deviceRegion?: (string | null) | undefined;
 }
 
 export namespace DeviceChangePreview {

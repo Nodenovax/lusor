@@ -10,16 +10,41 @@ import { parseUiautomatorXml, uiautomatorRotation } from "../src/drivers/uiautom
 import { CLIPBOARD_MAX_BYTES } from "../src/shortcuts.js";
 
 const dir = mkdtempSync(join(tmpdir(), "lusor-adb-"));
+const readArgvLog = (logPath: string): string[][] =>
+  existsSync(logPath)
+    ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
+    : [];
+
+function argvLogScript(scriptBody = ""): string {
+  const lines = [
+    "#!/bin/sh",
+    'while ! mkdir "$0.lock" 2>/dev/null; do :; done',
+    `trap 'rmdir "$0.lock" 2>/dev/null || true' EXIT INT TERM`,
+    `for a in "$@"; do printf '%s\\n' "$a" >> "$0.log"; done`,
+    `printf '%s\\n' "--" >> "$0.log"`,
+    'rmdir "$0.lock" 2>/dev/null || true',
+    "trap - EXIT INT TERM",
+  ];
+  if (scriptBody) lines.push(scriptBody);
+  return `${lines.join("\n")}\n`;
+}
+
+function makeArgvAdbStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
+  const bin = join(dir, name);
+  const logPath = `${bin}.log`;
+  writeFileSync(bin, argvLogScript(scriptBody), { mode: 0o755 });
+  return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls: () => readArgvLog(logPath) };
+}
+
 const fakeAdb = join(dir, "adb");
 const log = `${fakeAdb}.log`;
-writeFileSync(fakeAdb, `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "$0.log"; done\necho -- >> "$0.log"\n`);
+writeFileSync(fakeAdb, argvLogScript());
 chmodSync(fakeAdb, 0o755);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const driver = new AdbDriver("emulator-5554", dir, fakeAdb);
 const send = (verb: string, params: Record<string, unknown>) => driver.dispatch({ verb, params });
-const calls = (): string[][] =>
-  existsSync(log) ? readFileSync(log, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n")) : [];
+const calls = (): string[][] => readArgvLog(log);
 
 beforeEach(() => rmSync(log, { force: true }));
 
@@ -332,20 +357,7 @@ describe("AdbDriver.deviceDetails", () => {
 });
 
 describe("AdbDriver app launch", () => {
-  function makeLaunchStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
-    const bin = join(dir, name);
-    const logPath = `${bin}.log`;
-    writeFileSync(
-      bin,
-      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${logPath}"; done\necho -- >> "${logPath}"\n${scriptBody}\n`,
-      { mode: 0o755 },
-    );
-    const readCalls = (): string[][] =>
-      existsSync(logPath)
-        ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
-        : [];
-    return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls };
-  }
+  const makeLaunchStub = makeArgvAdbStub;
 
   test("resolves launcher activity and launches via am start -W with MAIN/LAUNCHER flags for .DefaultIcon and inner classes", async () => {
     const { driver: aliasDriver, readCalls: aliasCalls } = makeLaunchStub(
@@ -503,20 +515,7 @@ describe("AdbDriver app launch", () => {
 });
 
 describe("AdbDriver dynamic foldable screenSize", () => {
-  function makeCaptureStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
-    const bin = join(dir, name);
-    const logPath = `${bin}.log`;
-    writeFileSync(
-      bin,
-      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${logPath}"; done\necho -- >> "${logPath}"\n${scriptBody}\n`,
-      { mode: 0o755 },
-    );
-    const readCalls = (): string[][] =>
-      existsSync(logPath)
-        ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
-        : [];
-    return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls };
-  }
+  const makeCaptureStub = makeArgvAdbStub;
 
   test("refreshes wm size across capture() calls on foldable unfold and Override size changes without dropping expanded nodes", async () => {
     const sizeFile = join(dir, "wm-size.txt");
@@ -579,21 +578,7 @@ describe("AdbDriver dynamic foldable screenSize", () => {
 
 describe("AdbDriver Unicode/Hangul typing and ClipHelper fallback", () => {
   const expectedDexPath = `/data/local/tmp/lusor-clip-${CLIP_HELPER_DEX_SHA256.slice(0, 12)}.dex`;
-
-  function makeAdbStub(name: string, scriptBody: string): { driver: AdbDriver; readCalls: () => string[][] } {
-    const bin = join(dir, name);
-    const logPath = `${bin}.log`;
-    writeFileSync(
-      bin,
-      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${logPath}"; done\necho -- >> "${logPath}"\n${scriptBody}\n`,
-      { mode: 0o755 },
-    );
-    const readCalls = (): string[][] =>
-      existsSync(logPath)
-        ? readFileSync(logPath, "utf8").split("--\n").filter(Boolean).map((c) => c.trimEnd().split("\n"))
-        : [];
-    return { driver: new AdbDriver("emulator-5554", dir, bin), readCalls };
-  }
+  const makeAdbStub = makeArgvAdbStub;
 
   test("keeps pure ASCII type and type_secret strictly on adb shell input text with zero clipboard calls", async () => {
     const { driver: stub, readCalls } = makeAdbStub("adb-ascii-only", "exit 0");

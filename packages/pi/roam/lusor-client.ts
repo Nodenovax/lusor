@@ -1,5 +1,6 @@
 import { validateCloudBaseUrl } from "./config.ts";
 import { formatApiErrorBody, isRecord, sanitizeSecret } from "./format.ts";
+import { MAX_LIVE_FRAME_BYTES } from "./live-tracker.ts";
 import type { DirectAction } from "./types.ts";
 
 export const DEFAULT_API_URL = "https://api.lusor.ai";
@@ -69,6 +70,11 @@ export interface CloudDevice {
   pairedAt: string;
 }
 
+export interface CloudScreenshotResult {
+  readonly mime: "image/png" | "image/jpeg";
+  readonly bytes: Uint8Array;
+}
+
 export interface CloudDeviceOccupancy {
   active: {
     sessionId: string;
@@ -101,6 +107,8 @@ export interface CloudAppInstall {
 export interface CloudStartedTask {
   id: string;
   liveViewUrl?: string;
+  deviceId?: string;
+  device_id?: string;
 }
 
 export interface CloudSessionEvent {
@@ -126,6 +134,8 @@ export interface CloudInteractStatus {
     screenshots?: string[];
     json?: unknown;
   };
+  deviceId?: string;
+  device_id?: string;
   recordingUrl?: string;
   liveViewUrl?: string;
   error: string | null;
@@ -155,10 +165,14 @@ export interface CloudScrapeStatus {
   json?: unknown;
   screenshot?: string;
   screenshots?: string[];
+  deviceId?: string;
+  device_id?: string;
   liveViewUrl?: string;
   error: string | null;
   metadata?: {
     scrapeId?: string;
+    deviceId?: string;
+    device_id?: string;
     url?: string;
     title?: string;
     screensRead?: number;
@@ -268,6 +282,41 @@ function unwrapData<T>(payload: unknown, label: string): T {
     return payload.data as T;
   }
   throw new Error(`${label} returned an unexpected response shape.`);
+}
+
+async function readBoundedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
+  if (!response.body) {
+    const buf = new Uint8Array(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new Error("Screenshot exceeded the maximum frame size.");
+    }
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("Screenshot exceeded the maximum frame size.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 export function validateDirectActions(actions: readonly unknown[]): DirectAction[] {
@@ -516,6 +565,113 @@ export class LusorCloudClient {
 
   async listDevices(signal?: AbortSignal): Promise<CloudDevice[]> {
     return unwrapData<CloudDevice[]>(await this.request("GET", "/v1/devices", { signal }), "GET /v1/devices");
+  }
+
+  async getDeviceScreenshot(
+    deviceId: string,
+    workspaceId?: string | null,
+    signal?: AbortSignal,
+    maxBytes: number = MAX_LIVE_FRAME_BYTES,
+    maxRetries: number = GET_MAX_RETRIES,
+  ): Promise<CloudScreenshotResult> {
+    const cap = Math.min(MAX_LIVE_FRAME_BYTES, Math.max(1, maxBytes));
+    const trimmedWs = workspaceId?.trim();
+    const normalizedPath =
+      trimmedWs && trimmedWs.length > 0
+        ? `/v1/workspaces/${encodeURIComponent(trimmedWs)}/devices/${encodeURIComponent(deviceId)}/screenshot`
+        : `/v1/devices/${encodeURIComponent(deviceId)}/screenshot`;
+    const url = `${this.#baseUrl}${normalizedPath}`;
+    const safeRetries = Number.isFinite(maxRetries) ? Math.max(0, Math.floor(maxRetries)) : 0;
+    const maxAttempts = 1 + safeRetries;
+    let lastError: unknown;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (signal?.aborted) {
+        throw new Error("The Lusor request was aborted.");
+      }
+      const timeoutSignal = AbortSignal.timeout(this.#timeoutMs);
+      const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+      try {
+        const response = await this.#fetchFn(url, {
+          method: "GET",
+          headers: { "X-Api-Key": this.#apiKey, accept: "image/png, image/jpeg" },
+          redirect: "manual",
+          signal: combined,
+        });
+        if (response.redirected || response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+          await response.body?.cancel().catch(() => {});
+          throw new LusorApiError(
+            response.status || 302,
+            {
+              error: "redirect_not_allowed",
+              message: "Refused HTTP redirect to protect API credentials. Check LUSOR_API_URL.",
+            },
+            this.#apiKey,
+          );
+        }
+        if (!response.ok) {
+          const text = await response.text();
+          const parsed = parseJsonBody(text);
+          if (attempt < maxAttempts && isRetryableStatus(response.status)) {
+            const delay = retryAfterMs(response.headers, this.#retryDelayMs * attempt);
+            await sleep(delay, signal);
+            continue;
+          }
+          throw new LusorApiError(response.status, parsed, this.#apiKey);
+        }
+        const rawContentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+        if (rawContentType !== "image/png" && rawContentType !== "image/jpeg") {
+          await response.body?.cancel().catch(() => {});
+          throw new Error(`Screenshot returned unsupported content-type "${rawContentType || "unknown"}".`);
+        }
+        const contentLength = Number(response.headers.get("content-length") ?? 0);
+        if (Number.isFinite(contentLength) && contentLength > cap) {
+          await response.body?.cancel().catch(() => {});
+          throw new Error("Screenshot exceeded the maximum frame size.");
+        }
+        const bytes = await readBoundedBytes(response, cap);
+        if (bytes.byteLength === 0) {
+          throw new Error("Screenshot returned an empty image.");
+        }
+        const isPng =
+          bytes.byteLength >= 8 &&
+          bytes[0] === 0x89 &&
+          bytes[1] === 0x50 &&
+          bytes[2] === 0x4e &&
+          bytes[3] === 0x47 &&
+          bytes[4] === 0x0d &&
+          bytes[5] === 0x0a &&
+          bytes[6] === 0x1a &&
+          bytes[7] === 0x0a;
+        const isJpeg = bytes.byteLength >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8;
+        if (!isPng && !isJpeg) {
+          throw new Error("Screenshot response did not contain valid PNG or JPEG image bytes.");
+        }
+        return { mime: isPng ? "image/png" : "image/jpeg", bytes };
+      } catch (error) {
+        if (error instanceof LusorApiError) throw error;
+        if (signal?.aborted) {
+          throw new Error("The Lusor request was aborted.");
+        }
+        if (
+          error instanceof Error &&
+          (error.message.includes("unsupported content-type") ||
+            error.message.includes("maximum frame size") ||
+            error.message.includes("empty image") ||
+            error.message.includes("valid PNG or JPEG"))
+        ) {
+          throw error;
+        }
+        lastError = error;
+        if (attempt < maxAttempts) {
+          await sleep(this.#retryDelayMs * attempt, signal);
+          continue;
+        }
+      }
+    }
+
+    const detail = lastError instanceof Error ? lastError.message : String(lastError);
+    throw new Error(this.sanitize(`Lusor API request failed (GET ${normalizedPath}): ${detail}`));
   }
 
   async getDeviceOccupancy(workspaceId: string, deviceId: string, signal?: AbortSignal): Promise<CloudDeviceOccupancy> {

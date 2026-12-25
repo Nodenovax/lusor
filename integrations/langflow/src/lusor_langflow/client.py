@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
 import time
-from collections.abc import Callable
-from typing import Any
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+import httpcore
 import httpx
+
+if TYPE_CHECKING:
+    import ssl
+    from collections.abc import Callable, Iterable
 
 DEFAULT_BASE_URL = "https://api.lusor.ai"
 DEFAULT_POLL_INTERVAL_SECONDS = 2.0
@@ -68,6 +74,127 @@ class LusorTimeoutError(LusorClientError):
     """Error raised when polling a Lusor task exceeds its timeout."""
 
 
+class _PollDeadlineState:
+    """Mutable per-context deadline state shared between request setup and httpcore I/O."""
+
+    __slots__ = ("clamped", "deadline")
+
+    def __init__(self, deadline: float) -> None:
+        self.deadline = deadline
+        self.clamped = False
+
+
+_POLL_DEADLINE_VAR: ContextVar[_PollDeadlineState | None] = ContextVar("lusor_poll_deadline", default=None)
+
+
+def _clamp_deadline_timeout(
+    timeout: float | None,
+    monotonic_fn: Callable[[], float],
+    timeout_exc: type[httpcore.TimeoutException],
+) -> float | None:
+    state = _POLL_DEADLINE_VAR.get()
+    if state is None:
+        return timeout
+    remaining = state.deadline - monotonic_fn()
+    if remaining <= 0:
+        state.clamped = True
+        raise timeout_exc("Lusor API polling deadline exceeded.")
+    if timeout is None or remaining <= timeout:
+        state.clamped = True
+        return remaining
+    state.clamped = False
+    return timeout
+
+
+class _DeadlineNetworkStream(httpcore.NetworkStream):
+    """Wrap an httpcore NetworkStream to clamp every socket call to the active poll deadline."""
+
+    def __init__(self, stream: httpcore.NetworkStream, monotonic_fn: Callable[[], float]) -> None:
+        self._stream = stream
+        self._monotonic = monotonic_fn
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        effective = _clamp_deadline_timeout(timeout, self._monotonic, httpcore.ReadTimeout)
+        return self._stream.read(max_bytes, timeout=effective)
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        effective = _clamp_deadline_timeout(timeout, self._monotonic, httpcore.WriteTimeout)
+        self._stream.write(buffer, timeout=effective)
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.NetworkStream:
+        effective = _clamp_deadline_timeout(timeout, self._monotonic, httpcore.ConnectTimeout)
+        upgraded = self._stream.start_tls(
+            ssl_context,
+            server_hostname=server_hostname,
+            timeout=effective,
+        )
+        return _DeadlineNetworkStream(upgraded, self._monotonic)
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
+
+
+class _DeadlineSyncBackend(httpcore.NetworkBackend):
+    """Wrap an httpcore NetworkBackend to enforce the active poll deadline across connects and streams."""
+
+    def __init__(self, backend: httpcore.NetworkBackend, monotonic_fn: Callable[[], float]) -> None:
+        self._backend = backend
+        self._monotonic = monotonic_fn
+
+    def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.NetworkStream:
+        effective = _clamp_deadline_timeout(timeout, self._monotonic, httpcore.ConnectTimeout)
+        stream = self._backend.connect_tcp(
+            host,
+            port,
+            timeout=effective,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+        return _DeadlineNetworkStream(stream, self._monotonic)
+
+    def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,
+        socket_options: Iterable[Any] | None = None,
+    ) -> httpcore.NetworkStream:
+        effective = _clamp_deadline_timeout(timeout, self._monotonic, httpcore.ConnectTimeout)
+        stream = self._backend.connect_unix_socket(
+            path,
+            timeout=effective,
+            socket_options=socket_options,
+        )
+        return _DeadlineNetworkStream(stream, self._monotonic)
+
+    def sleep(self, seconds: float) -> None:
+        effective = _clamp_deadline_timeout(seconds, self._monotonic, httpcore.ConnectTimeout)
+        self._backend.sleep(seconds if effective is None else effective)
+
+
+def _install_deadline_backend(client: httpx.Client, monotonic_fn: Callable[[], float]) -> None:
+    """Attach the deadline-enforcing network backend to all default and proxy httpcore pools."""
+    transports: list[httpx.BaseTransport | None] = [client._transport, *client._mounts.values()]
+    for item in transports:
+        pool = getattr(item, "_pool", None)
+        if pool is not None and hasattr(pool, "_network_backend"):
+            pool._network_backend = _DeadlineSyncBackend(pool._network_backend, monotonic_fn=monotonic_fn)
+
+
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -111,19 +238,23 @@ def validate_base_url(base_url: str | None) -> str:
     return raw.rstrip("/")
 
 
+def _unwrap_api_key(api_key: Any) -> Any:
+    if hasattr(api_key, "get_secret_value"):
+        return api_key.get_secret_value()
+    return api_key
+
+
 def validate_api_key(api_key: Any) -> str:
-    """Validate a Lusor API key without echoing its value."""
+    """Validate an explicit Lusor API key without echoing its value."""
+    api_key = _unwrap_api_key(api_key)
     if not isinstance(api_key, str):
-        raise ValueError("Lusor API key is required. Set api_key or LUSOR_API_KEY.")
+        raise ValueError(
+            "Lusor API key is required. Provide api_key directly or via a Langflow LUSOR_API_KEY Global Variable."
+        )
     trimmed = api_key.strip()
     if not trimmed or _CONTROL_OR_SPACE_RE.search(trimmed):
         raise ValueError("Lusor API key must be a non-empty token with no whitespace or control characters.")
     return trimmed
-
-
-def resolve_api_key(api_key: str | None) -> str:
-    value = api_key if api_key is not None and str(api_key).strip() != "" else os.environ.get("LUSOR_API_KEY")
-    return validate_api_key(value)
 
 
 def resolve_base_url(base_url: str | None) -> str:
@@ -150,6 +281,15 @@ def validate_positive_seconds(name: str, value: Any, *, maximum: float | None = 
     if maximum is not None and seconds > maximum:
         return maximum
     return seconds
+
+
+def _validate_poll_options(
+    poll_interval_seconds: float,
+    timeout_seconds: float,
+) -> tuple[float, float]:
+    interval = validate_positive_seconds("poll_interval_seconds", poll_interval_seconds)
+    timeout = validate_positive_seconds("timeout_seconds", timeout_seconds, maximum=MAX_TIMEOUT_SECONDS)
+    return interval, timeout
 
 
 def redact_secret(text: str, secret: str) -> str:
@@ -264,7 +404,7 @@ class LusorRestClient:
         sleep_fn: Callable[[float], None] = time.sleep,
         monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._api_key = resolve_api_key(api_key)
+        self._api_key = validate_api_key(api_key)
         self.base_url = resolve_base_url(base_url)
         self._request_timeout = validate_positive_seconds("request_timeout", request_timeout)
         self._sleep = sleep_fn
@@ -281,6 +421,8 @@ class LusorRestClient:
                 "User-Agent": "lusor-langflow/0.1.0",
             },
         )
+        if transport is None:
+            _install_deadline_backend(self._http, self._monotonic)
 
     def __repr__(self) -> str:
         return f"LusorRestClient(base_url={self.base_url!r})"
@@ -303,6 +445,63 @@ class LusorRestClient:
     def _redact(self, text: str) -> str:
         return redact_secret(text, self._api_key)
 
+    def _read_response_with_deadline(
+        self,
+        method: str,
+        path: str,
+        request_kwargs: dict[str, Any],
+        deadline: float,
+    ) -> tuple[int, bytes, str]:
+        remaining = deadline - self._monotonic()
+        if remaining <= 0:
+            raise LusorClientError(
+                "Lusor API request exceeded polling deadline.",
+                error_code="deadline_exceeded",
+            )
+        configured_timeout = request_kwargs.get("timeout", self._request_timeout)
+        request_kwargs["timeout"] = min(float(configured_timeout), remaining)
+        state = _PollDeadlineState(deadline)
+        token = _POLL_DEADLINE_VAR.set(state)
+        try:
+            with self._http.stream(method, path, **request_kwargs) as response:
+                if deadline - self._monotonic() <= 0:
+                    raise LusorClientError(
+                        "Lusor API request exceeded polling deadline.",
+                        error_code="deadline_exceeded",
+                    )
+                status_code = response.status_code
+                encoding = response.encoding or "utf-8"
+                if 300 <= status_code < 400:
+                    return status_code, b"", encoding
+                chunks: list[bytes] = []
+                for chunk in response.iter_bytes():
+                    if deadline - self._monotonic() <= 0:
+                        raise LusorClientError(
+                            "Lusor API request exceeded polling deadline.",
+                            error_code="deadline_exceeded",
+                        )
+                    chunks.append(chunk)
+                if deadline - self._monotonic() <= 0:
+                    raise LusorClientError(
+                        "Lusor API request exceeded polling deadline.",
+                        error_code="deadline_exceeded",
+                    )
+                return status_code, b"".join(chunks), encoding
+        except httpx.TimeoutException as exc:
+            if state.clamped or deadline - self._monotonic() <= 0:
+                raise LusorClientError(
+                    "Lusor API request exceeded polling deadline.",
+                    error_code="deadline_exceeded",
+                ) from None
+            raise LusorClientError(
+                f"Lusor API request failed: {self._redact(str(exc))}",
+                error_code="request_timeout",
+            ) from None
+        except httpx.HTTPError as exc:
+            raise LusorClientError(f"Lusor API request failed: {self._redact(str(exc))}") from None
+        finally:
+            _POLL_DEADLINE_VAR.reset(token)
+
     def request_json(
         self,
         method: str,
@@ -310,6 +509,8 @@ class LusorRestClient:
         *,
         body: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        deadline: float | None = None,
     ) -> dict[str, Any]:
         if not path.startswith("/v1/"):
             raise ValueError("API path must start with /v1/.")
@@ -318,28 +519,48 @@ class LusorRestClient:
             if params
             else None
         )
-        try:
-            response = self._http.request(method, path, json=body, params=filtered_params)
-        except httpx.HTTPError as exc:
-            raise LusorClientError(f"Lusor API request failed: {self._redact(str(exc))}") from None
+        request_kwargs: dict[str, Any] = {"json": body, "params": filtered_params}
+        if timeout is not None:
+            request_kwargs["timeout"] = validate_positive_seconds("timeout", timeout)
 
-        if 300 <= response.status_code < 400:
+        if deadline is not None:
+            status_code, raw_bytes, encoding = self._read_response_with_deadline(
+                method,
+                path,
+                request_kwargs,
+                deadline,
+            )
+        else:
+            try:
+                response = self._http.request(method, path, **request_kwargs)
+            except httpx.TimeoutException as exc:
+                raise LusorClientError(
+                    f"Lusor API request failed: {self._redact(str(exc))}",
+                    error_code="request_timeout",
+                ) from None
+            except httpx.HTTPError as exc:
+                raise LusorClientError(f"Lusor API request failed: {self._redact(str(exc))}") from None
+            status_code = response.status_code
+            raw_bytes = response.content
+            encoding = response.encoding or "utf-8"
+
+        if 300 <= status_code < 400:
             raise LusorClientError(
-                f"Lusor API returned redirect HTTP {response.status_code}; redirects are blocked to protect API keys.",
-                status_code=response.status_code,
+                f"Lusor API returned redirect HTTP {status_code}; redirects are blocked to protect API keys.",
+                status_code=status_code,
                 error_code="redirect_blocked",
             )
 
         payload: Any = None
-        if response.content:
+        if raw_bytes:
             try:
-                payload = response.json()
+                payload = json.loads(raw_bytes)
             except ValueError:
                 payload = None
 
-        if response.status_code >= 400:
+        if status_code >= 400:
             error_code: str | None = None
-            detail = f"HTTP {response.status_code}"
+            detail = f"HTTP {status_code}"
             if isinstance(payload, dict):
                 raw_err = payload.get("error")
                 raw_msg = payload.get("message")
@@ -349,18 +570,19 @@ class LusorRestClient:
                     detail = raw_msg
                 elif error_code:
                     detail = error_code
-            elif response.text:
-                detail = response.text[:300]
+            elif raw_bytes:
+                detail = raw_bytes.decode(encoding, errors="replace").strip()
+            safe_detail = self._redact(detail)[:300]
             raise LusorClientError(
-                f"Lusor API error ({response.status_code}): {self._redact(detail)}",
-                status_code=response.status_code,
+                f"Lusor API error ({status_code}): {safe_detail}",
+                status_code=status_code,
                 error_code=error_code,
             )
 
         if not isinstance(payload, dict):
             raise LusorClientError(
                 f"Lusor API returned an unexpected non-object response for {method} {path}.",
-                status_code=response.status_code,
+                status_code=status_code,
             )
         return payload
 
@@ -369,6 +591,29 @@ class LusorRestClient:
 
     def list_phones(self, workspace_id: str | None = None) -> dict[str, Any]:
         return self.request_json("GET", "/v1/devices", params={"workspaceId": workspace_id})
+
+    @staticmethod
+    def _poll_timeout_error(task_id: str, timeout: float, last_status: str) -> LusorTimeoutError:
+        return LusorTimeoutError(
+            f"Lusor task {task_id} did not finish within {timeout:g}s (last status: {last_status}). "
+            "Recover with operation='status' and this task_id instead of starting a duplicate.",
+            error_code="timeout",
+            task_id=task_id,
+        )
+
+    @staticmethod
+    def _poll_failure_error(task_id: str, exc: LusorClientError) -> LusorClientError:
+        base_message = str(exc)
+        suffix = (
+            f"(task_id: {task_id}; recover with operation='status' and this task_id instead of starting a duplicate)"
+        )
+        msg = base_message if suffix in base_message else f"{base_message} {suffix}"
+        return LusorClientError(
+            msg,
+            status_code=exc.status_code,
+            error_code=exc.error_code,
+            task_id=task_id,
+        )
 
     def poll_task(
         self,
@@ -381,31 +626,41 @@ class LusorRestClient:
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         safe_id = validate_task_id(task_id)
-        interval = validate_positive_seconds("poll_interval_seconds", poll_interval_seconds)
-        timeout = validate_positive_seconds("timeout_seconds", timeout_seconds, maximum=MAX_TIMEOUT_SECONDS)
+        interval, timeout = _validate_poll_options(poll_interval_seconds, timeout_seconds)
         deadline = self._monotonic() + timeout
         last_status = "processing"
 
         while True:
-            result = self.request_json(
-                "GET",
-                f"{status_path}/{safe_id}",
-                params={"workspaceId": workspace_id},
-            )
+            remaining = deadline - self._monotonic()
+            if remaining <= 0:
+                raise self._poll_timeout_error(safe_id, timeout, last_status)
+            request_timeout = min(self._request_timeout, remaining)
+            clamped = remaining <= self._request_timeout
+            try:
+                result = self.request_json(
+                    "GET",
+                    f"{status_path}/{safe_id}",
+                    params={"workspaceId": workspace_id},
+                    timeout=request_timeout,
+                    deadline=deadline,
+                )
+            except LusorClientError as exc:
+                if exc.error_code == "deadline_exceeded" or (
+                    exc.status_code is None
+                    and exc.error_code == "request_timeout"
+                    and (clamped or deadline - self._monotonic() <= 0)
+                ):
+                    raise self._poll_timeout_error(safe_id, timeout, last_status) from None
+                raise self._poll_failure_error(safe_id, exc) from None
+            remaining = deadline - self._monotonic()
+            if remaining <= 0:
+                raise self._poll_timeout_error(safe_id, timeout, last_status)
             status = result.get("status")
             if isinstance(status, str) and status:
                 last_status = status
-            if status in terminal_statuses:
+            if isinstance(status, str) and status in terminal_statuses:
                 result.setdefault("id", safe_id)
                 return result
-            remaining = deadline - self._monotonic()
-            if remaining <= 0:
-                raise LusorTimeoutError(
-                    f"Lusor task {safe_id} did not finish within {timeout:g}s (last status: {last_status}). "
-                    "Check status by task_id instead of starting a duplicate.",
-                    error_code="timeout",
-                    task_id=safe_id,
-                )
             self._sleep(min(interval, remaining))
 
     def _start_and_maybe_poll(
@@ -420,6 +675,10 @@ class LusorRestClient:
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
+        if wait:
+            poll_interval_seconds, timeout_seconds = _validate_poll_options(
+                poll_interval_seconds, timeout_seconds
+            )
         started = self.request_json("POST", path, body=payload)
         task_id = started.get("id")
         if not isinstance(task_id, str) or not task_id or not wait:
@@ -455,6 +714,36 @@ class LusorRestClient:
             workspace_id=workspace_id,
         )
 
+    def scrape_status(
+        self,
+        task_id: str,
+        *,
+        wait: bool = False,
+        poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        safe_id = validate_task_id(task_id)
+        if wait:
+            poll_interval_seconds, timeout_seconds = _validate_poll_options(
+                poll_interval_seconds, timeout_seconds
+            )
+            return self.poll_task(
+                "/v1/scrape",
+                safe_id,
+                STANDARD_TERMINAL_STATUSES,
+                poll_interval_seconds=poll_interval_seconds,
+                timeout_seconds=timeout_seconds,
+                workspace_id=workspace_id,
+            )
+        result = self.request_json(
+            "GET",
+            f"/v1/scrape/{safe_id}",
+            params={"workspaceId": workspace_id},
+        )
+        result.setdefault("id", safe_id)
+        return result
+
     def search(
         self,
         payload: dict[str, Any],
@@ -473,6 +762,36 @@ class LusorRestClient:
             timeout_seconds=timeout_seconds,
             workspace_id=workspace_id,
         )
+
+    def search_status(
+        self,
+        task_id: str,
+        *,
+        wait: bool = False,
+        poll_interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        safe_id = validate_task_id(task_id)
+        if wait:
+            poll_interval_seconds, timeout_seconds = _validate_poll_options(
+                poll_interval_seconds, timeout_seconds
+            )
+            return self.poll_task(
+                "/v1/search",
+                safe_id,
+                STANDARD_TERMINAL_STATUSES,
+                poll_interval_seconds=poll_interval_seconds,
+                timeout_seconds=timeout_seconds,
+                workspace_id=workspace_id,
+            )
+        result = self.request_json(
+            "GET",
+            f"/v1/search/{safe_id}",
+            params={"workspaceId": workspace_id},
+        )
+        result.setdefault("id", safe_id)
+        return result
 
     def crawl(
         self,
@@ -533,6 +852,10 @@ class LusorRestClient:
         safe_id = validate_task_id(task_id)
         if "direct" in payload:
             payload = {**payload, "direct": validate_direct_actions(payload["direct"])}
+        if wait:
+            poll_interval_seconds, timeout_seconds = _validate_poll_options(
+                poll_interval_seconds, timeout_seconds
+            )
         started = self.request_json("POST", f"/v1/interact/{safe_id}", body=payload)
         if not wait:
             return started

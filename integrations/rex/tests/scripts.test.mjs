@@ -37,7 +37,7 @@ function runShellFunction(scriptPath, fnName, setupBash, args = []) {
 }
 
 test("bash -n passes on all Rex shell scripts", () => {
-  for (const rel of ["bin/rexphone", "bin/rexphone-pane", "install.sh", "uninstall.sh"]) {
+  for (const rel of ["bin/rexphone", "bin/rexphone-pane", "bin/rexphone-plugin", "install.sh", "uninstall.sh"]) {
     const full = path.join(REX_ROOT, rel);
     const res = spawnSync("bash", ["-n", full], { encoding: "utf8" });
     assert.equal(res.status, 0, `${rel}: ${res.stderr}`);
@@ -95,14 +95,18 @@ test("Makefile install and uninstall handle spaces, quotes, and literal $ in APP
     "RexPhone.icns",
     "bin/rexphone",
     "bin/rexphone-pane",
+    "bin/rexphone-plugin",
     "lua/rexphone.lua",
     "bridge/phones.mjs",
     "bridge/stream.mjs",
     "bridge/device.mjs",
     "bridge/lusor.mjs",
     "bridge/server.mjs",
+    "bridge/terminal-ui.mjs",
+    "bridge/plugin.mjs",
     "bridge/viewer.html",
     "skills/rexphone/SKILL.md",
+    "skills/rexphone/SKILL.ko.md",
     "README.md",
     "LICENSE",
   ]) {
@@ -112,7 +116,9 @@ test("Makefile install and uninstall handle spaces, quotes, and literal $ in APP
   const builtApp = path.join(srcDir, "build/RexPhone.app");
   fs.mkdirSync(path.join(builtApp, "Contents/Resources/skills/rexphone"), { recursive: true });
   fs.writeFileSync(path.join(builtApp, "Contents/Resources/rexphone"), "#!/bin/bash\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(builtApp, "Contents/Resources/rexphone-plugin"), "#!/bin/bash\n", { mode: 0o755 });
   fs.writeFileSync(path.join(builtApp, "Contents/Resources/skills/rexphone/SKILL.md"), "stub\n");
+  fs.writeFileSync(path.join(builtApp, "Contents/Resources/skills/rexphone/SKILL.ko.md"), "stub-ko\n");
   const future = new Date(Date.now() + 10_000);
   fs.utimesSync(builtApp, future, future);
 
@@ -349,14 +355,18 @@ test("install.sh, uninstall.sh, and Makefile resolve relative APPDIR/PREFIX path
     "RexPhone.icns",
     "bin/rexphone",
     "bin/rexphone-pane",
+    "bin/rexphone-plugin",
     "lua/rexphone.lua",
     "bridge/phones.mjs",
     "bridge/stream.mjs",
     "bridge/device.mjs",
     "bridge/lusor.mjs",
     "bridge/server.mjs",
+    "bridge/terminal-ui.mjs",
+    "bridge/plugin.mjs",
     "bridge/viewer.html",
     "skills/rexphone/SKILL.md",
+    "skills/rexphone/SKILL.ko.md",
     "README.md",
     "LICENSE",
   ]) {
@@ -365,7 +375,9 @@ test("install.sh, uninstall.sh, and Makefile resolve relative APPDIR/PREFIX path
   const builtApp = path.join(srcDir, "build/RexPhone.app");
   fs.mkdirSync(path.join(builtApp, "Contents/Resources/skills/rexphone"), { recursive: true });
   fs.writeFileSync(path.join(builtApp, "Contents/Resources/rexphone"), "#!/bin/bash\necho ok\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(builtApp, "Contents/Resources/rexphone-plugin"), "#!/bin/bash\n", { mode: 0o755 });
   fs.writeFileSync(path.join(builtApp, "Contents/Resources/skills/rexphone/SKILL.md"), "stub\n");
+  fs.writeFileSync(path.join(builtApp, "Contents/Resources/skills/rexphone/SKILL.ko.md"), "stub-ko\n");
   const future = new Date(Date.now() + 10_000);
   fs.utimesSync(builtApp, future, future);
 
@@ -1279,4 +1291,415 @@ done
   assert.throws(() => fs.lstatSync(cliLink));
   assert.throws(() => fs.lstatSync(skillLink));
   assert.equal(fs.readFileSync(otherInert, "utf8"), "inert-unrelated\n");
+});
+
+test("Makefile install-native refuses unverified, symlink, or non-directory share/rexphone and replaces verified installs", (t) => {
+  const work = mkTmpDir(t, "rexphone-install-native-guard-");
+  const realWork = fs.realpathSync(work);
+
+  const unrelatedPrefix = path.join(realWork, "unrelated-prefix");
+  const unrelatedShare = path.join(unrelatedPrefix, "share/rexphone");
+  fs.mkdirSync(unrelatedShare, { recursive: true });
+  const keepFile = path.join(unrelatedShare, "user-notes.txt");
+  fs.writeFileSync(keepFile, "do-not-delete\n");
+
+  const refuseDir = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${unrelatedPrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseDir.status, 0, "must refuse unrelated non-empty share/rexphone");
+  assert.match(refuseDir.stderr, /refusing to replace unverified directory/i);
+  assert.equal(fs.readFileSync(keepFile, "utf8"), "do-not-delete\n");
+  assert.equal(fs.existsSync(path.join(unrelatedShare, ".rexphone-install")), false);
+
+  const dotfilePrefix = path.join(realWork, "dotfile-prefix");
+  const dotfileShare = path.join(dotfilePrefix, "share/rexphone");
+  fs.mkdirSync(dotfileShare, { recursive: true });
+  const hiddenFile = path.join(dotfileShare, ".keep");
+  fs.writeFileSync(hiddenFile, "hidden-data\n");
+
+  const refuseDot = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${dotfilePrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseDot.status, 0, "must refuse non-empty directory containing only a dotfile");
+  assert.equal(fs.readFileSync(hiddenFile, "utf8"), "hidden-data\n");
+
+  const symlinkPrefix = path.join(realWork, "symlink-prefix");
+  const targetDir = path.join(realWork, "important-target");
+  fs.mkdirSync(path.join(symlinkPrefix, "share"), { recursive: true });
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(path.join(targetDir, "precious.txt"), "stay\n");
+  fs.symlinkSync(targetDir, path.join(symlinkPrefix, "share/rexphone"));
+
+  const refuseSymlink = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${symlinkPrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseSymlink.status, 0, "must refuse symlink share/rexphone");
+  assert.match(refuseSymlink.stderr, /refusing to replace symlink/i);
+  assert.equal(fs.lstatSync(path.join(symlinkPrefix, "share/rexphone")).isSymbolicLink(), true);
+  assert.equal(fs.readFileSync(path.join(targetDir, "precious.txt"), "utf8"), "stay\n");
+
+  const filePrefix = path.join(realWork, "file-prefix");
+  fs.mkdirSync(path.join(filePrefix, "share"), { recursive: true });
+  const blockingFile = path.join(filePrefix, "share/rexphone");
+  fs.writeFileSync(blockingFile, "plain-file\n");
+
+  const refuseFile = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${filePrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseFile.status, 0, "must refuse non-directory share/rexphone");
+  assert.match(refuseFile.stderr, /refusing to replace non-directory/i);
+  assert.equal(fs.readFileSync(blockingFile, "utf8"), "plain-file\n");
+
+  const checkoutPrefix = path.join(realWork, "checkout-prefix");
+  const checkoutShare = path.join(checkoutPrefix, "share/rexphone");
+  fs.mkdirSync(path.join(checkoutShare, "bridge"), { recursive: true });
+  fs.mkdirSync(path.join(checkoutShare, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(checkoutShare, "skills/rexphone"), { recursive: true });
+  fs.writeFileSync(path.join(checkoutShare, "bridge/plugin.mjs"), "// source checkout\n");
+  fs.writeFileSync(path.join(checkoutShare, "bridge/phones.mjs"), "// source checkout\n");
+  fs.writeFileSync(path.join(checkoutShare, "bin/rexphone"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(checkoutShare, "bin/rexphone-plugin"), "#!/bin/sh\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(checkoutShare, "skills/rexphone/SKILL.md"), "name: rexphone\n");
+  const localWork = path.join(checkoutShare, "local-work.txt");
+  fs.writeFileSync(localWork, "uncommitted-work\n");
+
+  const refuseCheckoutInstall = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseCheckoutInstall.status, 0, "must refuse source checkout without .rexphone-install");
+  assert.match(refuseCheckoutInstall.stderr, /refusing to replace unverified directory/i);
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const refuseCheckoutUninstall = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "uninstall-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseCheckoutUninstall.status, 0, "uninstall-native must refuse source checkout without .rexphone-install");
+  assert.match(refuseCheckoutUninstall.stderr, /refusing to remove unverified directory/i);
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const uninstallEnv = {
+    ...process.env,
+    HOME: realWork,
+    APPDIR: path.join(realWork, "empty-apps"),
+    PREFIX: checkoutPrefix,
+    SKILLDIR: path.join(realWork, "empty-skills"),
+    REXPHONE_HOME: path.join(realWork, "empty-home"),
+    REX_CONFIG: path.join(realWork, "empty-rex/init.lua"),
+    REX_BIN: "/nonexistent/rex",
+  };
+  const refuseCheckoutScript = spawnSync("bash", [path.join(REX_ROOT, "uninstall.sh")], {
+    encoding: "utf8",
+    env: uninstallEnv,
+  });
+  assert.notEqual(refuseCheckoutScript.status, 0, "uninstall.sh must refuse source checkout without .rexphone-install");
+  assert.match(refuseCheckoutScript.stderr, /unverified PREFIX/i);
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const noNodeBin = path.join(realWork, "no-node-bin");
+  fs.mkdirSync(noNodeBin, { recursive: true });
+  for (const name of ["bash", "sh", "dirname", "basename", "readlink", "grep", "mktemp", "rm", "cat", "mkdir", "chmod", "ln", "jq", "make"]) {
+    const found = spawnSync("sh", ["-c", 'command -v "$1"', "_", name], { encoding: "utf8" });
+    if (found.status === 0) {
+      const binPath = found.stdout.trim();
+      if (binPath) fs.symlinkSync(binPath, path.join(noNodeBin, name));
+    }
+  }
+  const refuseCheckoutNoNode = spawnSync("bash", [path.join(REX_ROOT, "uninstall.sh")], {
+    encoding: "utf8",
+    env: { ...uninstallEnv, PATH: noNodeBin },
+  });
+  assert.notEqual(refuseCheckoutNoNode.status, 0, "no-node uninstall.sh must refuse source checkout without .rexphone-install");
+  assert.match(refuseCheckoutNoNode.stderr, /unverified PREFIX/i);
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const wrongMarkerPath = path.join(checkoutShare, ".rexphone-install");
+  fs.writeFileSync(wrongMarkerPath, "rexphone-native-install\n");
+  assert.notEqual(
+    spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "install-native"], { encoding: "utf8" }).status,
+    0,
+    "must refuse wrong .rexphone-install marker value",
+  );
+  assert.notEqual(
+    spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "uninstall-native"], { encoding: "utf8" }).status,
+    0,
+    "uninstall-native must refuse wrong .rexphone-install marker value",
+  );
+  assert.notEqual(
+    spawnSync("bash", [path.join(REX_ROOT, "uninstall.sh")], { encoding: "utf8", env: uninstallEnv }).status,
+    0,
+    "uninstall.sh must refuse wrong .rexphone-install marker value",
+  );
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const validMarkerFile = path.join(realWork, "external-marker");
+  fs.writeFileSync(validMarkerFile, "rexphone-native-install-v1\n");
+  fs.unlinkSync(wrongMarkerPath);
+  fs.symlinkSync(validMarkerFile, wrongMarkerPath);
+  assert.notEqual(
+    spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "install-native"], { encoding: "utf8" }).status,
+    0,
+    "must refuse symlink .rexphone-install marker",
+  );
+  assert.notEqual(
+    spawnSync("make", ["-C", REX_ROOT, `PREFIX=${checkoutPrefix}`, "uninstall-native"], { encoding: "utf8" }).status,
+    0,
+    "uninstall-native must refuse symlink .rexphone-install marker",
+  );
+  assert.equal(fs.readFileSync(localWork, "utf8"), "uncommitted-work\n");
+
+  const validPrefix = path.join(realWork, "valid-prefix");
+  const validShare = path.join(validPrefix, "share/rexphone");
+  fs.mkdirSync(validShare, { recursive: true });
+  const refuseEmptyUninstall = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${validPrefix}`, "uninstall-native"], {
+    encoding: "utf8",
+  });
+  assert.notEqual(refuseEmptyUninstall.status, 0, "uninstall-native must refuse empty unmarked share/rexphone");
+
+  const installEmpty = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${validPrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.equal(installEmpty.status, 0, installEmpty.stderr);
+  const markerPath = path.join(validShare, ".rexphone-install");
+  assert.equal(fs.readFileSync(markerPath, "utf8"), "rexphone-native-install-v1\n");
+  assert.equal(fs.statSync(markerPath).mode & 0o777, 0o644);
+  assert.ok(fs.existsSync(path.join(validShare, "bridge/plugin.mjs")));
+  assert.ok(fs.existsSync(path.join(validShare, "skills/rexphone/SKILL.md")));
+  assert.ok(fs.existsSync(path.join(validShare, "skills/rexphone/SKILL.ko.md")));
+
+  const reinstallMarked = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${validPrefix}`, "install-native"], {
+    encoding: "utf8",
+  });
+  assert.equal(reinstallMarked.status, 0, reinstallMarked.stderr);
+  assert.equal(fs.readFileSync(markerPath, "utf8"), "rexphone-native-install-v1\n");
+  assert.equal(
+    fs.readlinkSync(path.join(validPrefix, "bin/rexphone-plugin")),
+    path.join(validShare, "bin/rexphone-plugin"),
+  );
+
+  const uninstallMarked = spawnSync("make", ["-C", REX_ROOT, `PREFIX=${validPrefix}`, "uninstall-native"], {
+    encoding: "utf8",
+  });
+  assert.equal(uninstallMarked.status, 0, uninstallMarked.stderr);
+  assert.equal(fs.existsSync(validShare), false);
+  assert.equal(fs.existsSync(path.join(validPrefix, "bin/rexphone-plugin")), false);
+});
+
+test("skills/rexphone/SKILL.ko.md has valid frontmatter, Korean prose, required flags, UTM tags, and no USB-only claim", () => {
+  const skillPath = path.join(REX_ROOT, "skills/rexphone/SKILL.ko.md");
+  const text = fs.readFileSync(skillPath, "utf8");
+  const fmMatch = text.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(fmMatch, "missing YAML frontmatter in skills/rexphone/SKILL.ko.md");
+  const fm = fmMatch[1];
+  assert.match(fm, /^name:\s*rexphone\s*$/m);
+  const descMatch = fm.match(/^description:\s*(.+)$/m);
+  assert.ok(descMatch && descMatch[1].trim().length >= 30, "frontmatter description must be non-empty");
+  assert.match(descMatch[1], /[가-힣]/, "frontmatter description must include Korean text");
+  assert.match(text, /[가-힣]/, "body must include Korean prose");
+  assert.doesNotMatch(text, /[—–]/, "must not contain em dashes or en dashes");
+
+  for (const token of [
+    "--focus=false",
+    "--reuse",
+    "--local-only",
+    "--url",
+    "REX_BLOCK",
+    "--device",
+    "--wda-url",
+    "--split=",
+    "--tab",
+    "--ratio",
+    "--title",
+    "--json",
+    "-b",
+    "rexphone devices",
+    "rexphone open",
+    "rexphone ls",
+    "rexphone focus",
+    "rexphone screenshot",
+    "rexphone close",
+    "rexphone doctor",
+  ]) {
+    assert.ok(text.includes(token), `expected ${token} in skills/rexphone/SKILL.ko.md`);
+  }
+
+  const appLinks = text.match(/https:\/\/app\.lusor\.ai\/[^\s)"'>]+/g) ?? [];
+  assert.ok(appLinks.length > 0, "expected at least one app.lusor.ai link");
+  for (const raw of appLinks) {
+    const parsed = new URL(raw);
+    assert.equal(parsed.searchParams.get("utm_source"), "rex", `missing utm_source on ${raw}`);
+    assert.equal(parsed.searchParams.get("utm_medium"), "integration", `missing utm_medium on ${raw}`);
+    assert.equal(parsed.searchParams.get("utm_campaign"), "lusor-phones", `missing utm_campaign on ${raw}`);
+  }
+
+  assert.doesNotMatch(text, /\busb[- ]only\b/i);
+});
+
+test("install.sh and uninstall.sh support --lang en|ko and LUSOR_SKILL_LANG with single-language loading", (t) => {
+  const work = mkTmpDir(t, "rexphone-skill-lang-");
+  const realWork = fs.realpathSync(work);
+  const stubBin = path.join(realWork, "stub-bin");
+  fs.mkdirSync(stubBin, { recursive: true });
+  fs.writeFileSync(
+    path.join(stubBin, "rex"),
+    `#!/bin/sh
+case "$1" in
+  version) echo "rex 1.1.0" ;;
+  *) exit 0 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const prefix = path.join(realWork, "local");
+  const skillDir = path.join(realWork, "skills");
+  const homeDir = path.join(realWork, "rexphone-home");
+  const configFile = path.join(realWork, "rex-config/init.lua");
+  const skillDst = path.join(skillDir, "rexphone");
+  const expectedShareSkill = path.join(prefix, "share/rexphone/skills/rexphone");
+  const koSource = fs.readFileSync(path.join(REX_ROOT, "skills/rexphone/SKILL.ko.md"), "utf8");
+
+  const baseEnv = {
+    ...process.env,
+    PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
+    PREFIX: prefix,
+    SKILLDIR: skillDir,
+    REXPHONE_HOME: homeDir,
+    REX_CONFIG: configFile,
+    REX_BIN: path.join(stubBin, "rex"),
+  };
+  delete baseEnv.LUSOR_SKILL_LANG;
+
+  const badLang = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang", "fr"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.notEqual(badLang.status, 0);
+  assert.match(badLang.stderr, /unsupported skill language/);
+
+  const missingLang = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.notEqual(missingLang.status, 0);
+  assert.match(missingLang.stderr, /missing value for --lang/);
+
+  const installKo = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang", "ko"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(installKo.status, 0, installKo.stderr);
+  assert.equal(fs.lstatSync(skillDst).isDirectory(), true);
+  assert.equal(fs.lstatSync(skillDst).isSymbolicLink(), false);
+  const mdFiles = fs.readdirSync(skillDst).filter((f) => f.endsWith(".md"));
+  assert.deepEqual(mdFiles, ["SKILL.md"], "Korean install must expose strictly one SKILL.md");
+  assert.equal(fs.readFileSync(path.join(skillDst, "SKILL.md"), "utf8"), koSource);
+  assert.equal(fs.readFileSync(path.join(skillDst, ".rexphone-skill-install"), "utf8"), "rexphone-skill-install-v1\n");
+
+  const switchToEn = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=en"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(switchToEn.status, 0, switchToEn.stderr);
+  assert.equal(fs.lstatSync(skillDst).isSymbolicLink(), true);
+  assert.equal(fs.readlinkSync(skillDst), expectedShareSkill);
+
+  const envKo = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only"], {
+    encoding: "utf8",
+    env: { ...baseEnv, LUSOR_SKILL_LANG: "ko" },
+  });
+  assert.equal(envKo.status, 0, envKo.stderr);
+  assert.equal(fs.lstatSync(skillDst).isDirectory(), true);
+  assert.equal(fs.lstatSync(skillDst).isSymbolicLink(), false);
+  assert.deepEqual(
+    fs.readdirSync(skillDst).filter((f) => f.endsWith(".md")),
+    ["SKILL.md"],
+  );
+  assert.equal(fs.readFileSync(path.join(skillDst, "SKILL.md"), "utf8"), koSource);
+
+  const uninstallKo = spawnSync("bash", [path.join(REX_ROOT, "uninstall.sh")], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(uninstallKo.status, 0, uninstallKo.stderr);
+  assert.equal(fs.existsSync(skillDst), false);
+  assert.throws(() => fs.lstatSync(skillDst));
+
+  const reinstallKoForNoNode = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=ko"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(reinstallKoForNoNode.status, 0, reinstallKoForNoNode.stderr);
+  assert.equal(fs.lstatSync(skillDst).isDirectory(), true);
+
+  const noNodeBin = path.join(realWork, "no-node-bin");
+  fs.mkdirSync(noNodeBin, { recursive: true });
+  for (const name of ["bash", "sh", "dirname", "basename", "readlink", "grep", "mktemp", "rm", "rmdir", "cat", "mkdir", "chmod", "ln", "jq", "make"]) {
+    const found = spawnSync("sh", ["-c", 'command -v "$1"', "_", name], { encoding: "utf8" });
+    if (found.status === 0) {
+      const binPath = found.stdout.trim();
+      if (binPath) fs.symlinkSync(binPath, path.join(noNodeBin, name));
+    }
+  }
+  fs.symlinkSync(path.join(stubBin, "rex"), path.join(noNodeBin, "rex"));
+  const uninstallKoNoNode = spawnSync("bash", [path.join(REX_ROOT, "uninstall.sh")], {
+    encoding: "utf8",
+    env: { ...baseEnv, PATH: noNodeBin },
+  });
+  assert.equal(uninstallKoNoNode.status, 0, uninstallKoNoNode.stderr);
+  assert.equal(fs.existsSync(skillDst), false);
+  assert.throws(() => fs.lstatSync(skillDst));
+
+  fs.rmSync(path.join(homeDir, "install.json"), { force: true });
+  fs.mkdirSync(skillDst, { recursive: true });
+  const userFile = path.join(skillDst, "custom.txt");
+  fs.writeFileSync(userFile, "keep-me\n");
+  const refuseClobberKo = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=ko"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(refuseClobberKo.status, 0, refuseClobberKo.stderr);
+  assert.match(refuseClobberKo.stderr, /already exists and is not a symlink/);
+  assert.doesNotMatch(refuseClobberKo.stdout, /Installed agent skill at/);
+  assert.equal(fs.readFileSync(userFile, "utf8"), "keep-me\n");
+  assert.equal(fs.existsSync(path.join(skillDst, ".rexphone-skill-install")), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(homeDir, "install.json"), "utf8")).skill_lang, undefined);
+
+  fs.rmSync(skillDst, { recursive: true, force: true });
+  const managedKo = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=ko"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(managedKo.status, 0, managedKo.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(homeDir, "install.json"), "utf8")).skill_lang, "ko");
+
+  const userKoFile = path.join(skillDst, "SKILL.ko.md");
+  fs.writeFileSync(userKoFile, "# user-authored ko notes\n");
+
+  const blockedReinstallKo = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=ko"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(blockedReinstallKo.status, 0, blockedReinstallKo.stderr);
+  assert.match(blockedReinstallKo.stderr, /contains extra files; leaving it untouched/);
+  assert.doesNotMatch(blockedReinstallKo.stdout, /Installed agent skill at/);
+  assert.equal(fs.readFileSync(userKoFile, "utf8"), "# user-authored ko notes\n");
+  assert.equal(fs.readFileSync(path.join(skillDst, "SKILL.md"), "utf8"), koSource);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(homeDir, "install.json"), "utf8")).skill_lang, "ko");
+
+  const blockedSwitchEn = spawnSync("bash", [path.join(REX_ROOT, "install.sh"), "--native-only", "--lang=en"], {
+    encoding: "utf8",
+    env: baseEnv,
+  });
+  assert.equal(blockedSwitchEn.status, 0, blockedSwitchEn.stderr);
+  assert.match(blockedSwitchEn.stderr, /contains extra files; leaving it untouched/);
+  assert.doesNotMatch(blockedSwitchEn.stdout, /Installed agent skill at/);
+  assert.equal(fs.lstatSync(skillDst).isDirectory(), true);
+  assert.equal(fs.lstatSync(skillDst).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(userKoFile, "utf8"), "# user-authored ko notes\n");
+  assert.equal(fs.readFileSync(path.join(skillDst, "SKILL.md"), "utf8"), koSource);
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(homeDir, "install.json"), "utf8")).skill_lang,
+    "ko",
+    "blocked ko -> en switch must not record en in install.json",
+  );
 });

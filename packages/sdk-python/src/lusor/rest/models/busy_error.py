@@ -4,6 +4,7 @@ from enum import StrEnum
 class BusyError(StrEnum):
     CAP_BUSY = "cap_busy"
     DEVICE_BUSY = "device_busy"
+    RATE_LIMITED = "rate_limited"
     RATE_LIMIT_EXCEEDED = "rate_limit_exceeded"
     REFUND_PENDING = "refund_pending"
     REPLACE_LIMIT = "replace_limit"

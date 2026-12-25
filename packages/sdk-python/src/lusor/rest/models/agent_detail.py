@@ -29,6 +29,7 @@ class AgentDetail:
         avatar (None | str): Avatar id, `<group>/<name>` (for example `emojis/rocket`).
         description (None | str):
         model (str): The agent's provider-qualified model id, for example `deepseek/deepseek-flash`.
+        is_primary (bool): Whether this is the workspace's primary agent.
         archived_at (datetime.datetime | None):
         purge_after (datetime.datetime | None):
         created_at (datetime.datetime):
@@ -50,6 +51,7 @@ class AgentDetail:
     avatar: None | str
     description: None | str
     model: str
+    is_primary: bool
     archived_at: datetime.datetime | None
     purge_after: datetime.datetime | None
     created_at: datetime.datetime
@@ -79,6 +81,8 @@ class AgentDetail:
         description = self.description
 
         model = self.model
+
+        is_primary = self.is_primary
 
         archived_at: None | str
         if isinstance(self.archived_at, datetime.datetime):
@@ -135,6 +139,7 @@ class AgentDetail:
                 "avatar": avatar,
                 "description": description,
                 "model": model,
+                "isPrimary": is_primary,
                 "archivedAt": archived_at,
                 "purgeAfter": purge_after,
                 "createdAt": created_at,
@@ -181,6 +186,8 @@ class AgentDetail:
         description = _parse_description(d.pop("description"))
 
         model = d.pop("model")
+
+        is_primary = d.pop("isPrimary")
 
         def _parse_archived_at(data: object) -> datetime.datetime | None:
             if data is None:
@@ -276,6 +283,7 @@ class AgentDetail:
             avatar=avatar,
             description=description,
             model=model,
+            is_primary=is_primary,
             archived_at=archived_at,
             purge_after=purge_after,
             created_at=created_at,

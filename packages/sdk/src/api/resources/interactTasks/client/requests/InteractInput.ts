@@ -38,6 +38,7 @@ export interface InteractInput {
      */
     formats?: Lusor.InteractFormat[];
     read?: Lusor.ReadMode;
+    skillLanguage?: Lusor.SkillLanguage;
     /**
      * Workspace scope for a credential that can reach several. A
      * workspace-bound API key may omit it.

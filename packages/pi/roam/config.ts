@@ -1,4 +1,7 @@
 import { delimiter } from "node:path";
+import { validateCloudBaseUrl } from "./live-tracker.ts";
+
+export { validateCloudBaseUrl };
 
 export const FOLLOWED_SHELL_VARS = ["LUSOR_API_KEY", "LUSOR_API_URL", "LUSOR_CLI_BIN", "PATH"] as const;
 
@@ -32,7 +35,6 @@ export class CloudConfigValidationError extends Error {
 }
 
 const FOLLOWED_SET: ReadonlySet<string> = new Set(FOLLOWED_SHELL_VARS);
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 export function nonEmptyValue(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -55,29 +57,6 @@ export function mergePathStrings(...paths: readonly (string | undefined)[]): str
     }
   }
   return ordered.length > 0 ? ordered.join(delimiter) : undefined;
-}
-
-export function validateCloudBaseUrl(raw: string): string {
-  const trimmed = raw.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error("API URL must be a valid https:// URL or a loopback http:// URL.");
-  }
-  if (parsed.username !== "" || parsed.password !== "") {
-    throw new Error("API URL must not include embedded credentials.");
-  }
-  if (parsed.search !== "" || trimmed.includes("?") || parsed.hash !== "" || trimmed.includes("#")) {
-    throw new Error("API URL must not include a query string or fragment.");
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const allowedProtocol =
-    parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(hostname));
-  if (!allowedProtocol) {
-    throw new Error("API URL must use https:// (or http:// for localhost / 127.0.0.1 / [::1]).");
-  }
-  return parsed.toString().replace(/\/+$/, "");
 }
 
 export interface ShellEnvStore {

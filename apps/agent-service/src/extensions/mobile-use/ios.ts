@@ -30,12 +30,13 @@ import {
 } from "./arguments.js";
 import { DEVICE_SNAPSHOT_TOOL, TOOL_SNIPPETS, toolSnippet } from "./prompt.js";
 import type { ChainRead, MobileSession } from "./session.js";
-import { iosShowsTyped, verifyScreenTypedView, type TypeMismatch } from "./typing.js";
+import { foldTypographicPunctuation, iosShowsTyped, verifyScreenTypedView, type TypeMismatch } from "./typing.js";
 
 export { iosShowsTyped };
 
 export const IOS_AT_READ_MS = 500;
 const IOS_HOME_BUTTON_BAR_PT = 20;
+const IOS_HID_UNMAPPED_ERROR = /no HID key mapping/i;
 
 export interface IosCapturedFrame {
   frame: Captured;
@@ -970,9 +971,24 @@ export function registerIos(mobile: MobileSession): void {
               wireParams.x = fx; wireParams.y = fy; wireParams.w = fw; wireParams.h = fh;
             }
           }
-          const r = await dispatchTypedVerb("type", wireParams, signal, {
-            deferPostDelay: mobile.iosReadSettles || !clearFirst, alreadyBumpedSeq: actionSeq, gateParams, sendGateSkip: req.sendGateSkip,
-          });
+          const dispatchOpts = {
+            deferPostDelay: mobile.iosReadSettles || !clearFirst,
+            alreadyBumpedSeq: actionSeq,
+            gateParams,
+            sendGateSkip: req.sendGateSkip,
+          };
+          let r = await dispatchTypedVerb("type", wireParams, signal, dispatchOpts);
+          if (!r.ok && IOS_HID_UNMAPPED_ERROR.test(r.error_message)) {
+            const folded = foldTypographicPunctuation(text);
+            if (folded !== text) {
+              const retryParams = { ...wireParams, text: folded };
+              r = await dispatchTypedVerb("type", retryParams, signal, {
+                ...dispatchOpts,
+                ...(gateParams ? { gateParams: { ...gateParams, text: folded } } : {}),
+              });
+              if (r.ok) wireParams.text = folded;
+            }
+          }
           if (!r.ok) return { ok: false, error: r.error_message, ...(r.unsupported ? { unsupported: true } : {}) };
           if (req.raw && !req.capture) return shellDispatchOutcome(r);
           let inlineCapture: InteractScreenInput<DeviceElement> | undefined;
@@ -1454,8 +1470,9 @@ export function registerIos(mobile: MobileSession): void {
         : iosTreeField(state.tree.split("\n"), frame);
       if (!field) return { mismatch: null, state };
       const el: IndexedElement = { index: 0, bounds: { left: 0, top: 0, right: 0, bottom: 0 }, stable_id: "", ...field };
-      const capped = !appended && typed.length > IOS_READ_CAP && typed.startsWith(field.text) &&
-        (field.text.length === IOS_READ_CAP || [...field.text].length === IOS_READ_CAP);
+      const capped = !appended && typed.length > IOS_READ_CAP
+        && foldTypographicPunctuation(typed).startsWith(foldTypographicPunctuation(field.text))
+        && (field.text.length === IOS_READ_CAP || [...field.text].length === IOS_READ_CAP);
       return {
         mismatch: capped || typedValueMatches(el, typed, appended) ? null : { actual: field.text, moved: false, untargeted: !frame },
         state,

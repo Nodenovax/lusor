@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Walk through Baemin guest onboarding and inspect the address selection gate without entering an address or signing in",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "16.36.1"
+    }
+  ]
+}

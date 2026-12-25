@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` (and your model provider key when running `agent.arun()`) f
 
 ## Option 1: Built-in `MCPTools` (`streamable-http`)
 
-`MCPTools` connects directly to `https://mcp.lusor.ai/mcp` with `transport="streamable-http"` and `Authorization: Bearer <key>`, exposing 26 API-key tools (OAuth sign-in in interactive clients exposes 19 tools). Pass `include_tools=["lusor_list_phones", "lusor_check_connection"]` so your agent starts read-only, and always call `await mcp_tools.close()` inside `finally` (in AgentOS apps, AgentOS manages connect and disconnect lifespans automatically).
+`MCPTools` connects directly to `https://mcp.lusor.ai/mcp` with `transport="streamable-http"` and `Authorization: Bearer <key>`, exposing 27 API-key tools (OAuth sign-in in interactive clients exposes 20 tools). Pass `include_tools=["lusor_list_phones", "lusor_check_connection"]` so your agent starts read-only, and always call `await mcp_tools.close()` inside `finally` (in AgentOS apps, AgentOS manages connect and disconnect lifespans automatically).
 
 ```python agno_mcp.py
 from __future__ import annotations
@@ -192,7 +192,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

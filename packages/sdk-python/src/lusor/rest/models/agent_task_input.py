@@ -8,6 +8,7 @@ from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.read_mode import ReadMode
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -55,6 +56,15 @@ class AgentTaskInput:
             default. Scrape and crawl have the screen picture judge where each
             page ends, so they take `hybrid` or `screen`; `tree` there is a
             `400 bad_request`. It applies to this call or turn only.
+        skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+            `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+            (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+            Omitted on a new run defaults to `en`; omitted on a continuation turn
+            inherits the session's persisted skill language.
+        callback_url (str | Unset): Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     """
 
     prompt: str
@@ -64,6 +74,8 @@ class AgentTaskInput:
     expires_in: int | Unset = UNSET
     max_credits: int | Unset = 10000
     read: ReadMode | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
+    callback_url: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -87,6 +99,12 @@ class AgentTaskInput:
         if not isinstance(self.read, Unset):
             read = self.read.value
 
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
+
+        callback_url = self.callback_url
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -106,6 +124,10 @@ class AgentTaskInput:
             field_dict["maxCredits"] = max_credits
         if read is not UNSET:
             field_dict["read"] = read
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
+        if callback_url is not UNSET:
+            field_dict["callbackUrl"] = callback_url
 
         return field_dict
 
@@ -143,6 +165,15 @@ class AgentTaskInput:
         else:
             read = ReadMode(_read)
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
+        callback_url = d.pop("callbackUrl", UNSET)
+
         agent_task_input = cls(
             prompt=prompt,
             schema=schema,
@@ -151,6 +182,8 @@ class AgentTaskInput:
             expires_in=expires_in,
             max_credits=max_credits,
             read=read,
+            skill_language=skill_language,
+            callback_url=callback_url,
         )
 
         agent_task_input.additional_properties = d

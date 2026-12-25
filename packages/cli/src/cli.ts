@@ -13,32 +13,36 @@ import {
   runRexCommand,
 } from "./rex.js";
 import { maybePrintStarNudge } from "./star-nudge.js";
+import { normalizeSkillLang, withSkillLang, type SkillLang } from "./skills.js";
 
 const USAGE = `lusor ${version}: run Lusor's phone agent, scrapes and crawls on your own Android phone or iPhone, or on Lusor Cloud.
 
 Usage:
   lusor devices [--wda-url <url>] [--cloud]
-  lusor run "<task>" [--device <id>] [--wda-url <url>] [--read <mode>] [--record] [--watch] [--model <provider/model>]
-            [--artifacts <dir>] [--cloud]
-  lusor scrape <app://address> [--device <id>] [--wda-url <url>] [--formats <list>] [--read <mode>] [--max-screens <n>]
-               [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
+  lusor run "<task>" [--device <id>] [--wda-url <url>] [--read <mode>] [--lang <en|ko>] [--record] [--watch]
+            [--model <provider/model>] [--artifacts <dir>] [--cloud]
+  lusor scrape <app://address> [--device <id>] [--wda-url <url>] [--formats <list>] [--read <mode>] [--lang <en|ko>]
+               [--max-screens <n>] [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
   lusor scrape <app://tiktok|instagram/reels|youtube/shorts> --formats video [--max-seconds <n>] [--prompt <text>]
-               [--device <id>] [--wda-url <url>] [--record] [--watch] [--artifacts <dir>]
-  lusor crawl <app://address> [--device <id>] [--wda-url <url>] [--formats markdown] [--read <mode>] [--limit <n>]
-              [--max-depth <n>] [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
+               [--lang <en|ko>] [--device <id>] [--wda-url <url>] [--record] [--watch] [--artifacts <dir>]
+  lusor crawl <app://address> [--device <id>] [--wda-url <url>] [--formats markdown] [--read <mode>] [--lang <en|ko>]
+              [--limit <n>] [--max-depth <n>] [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
   lusor crawl <app://tiktok|instagram/reels|youtube/shorts> --formats video [--limit <n>] [--max-seconds <n>]
-              [--prompt <text>] [--device <id>] [--wda-url <url>] [--record] [--watch] [--artifacts <dir>]
-  lusor interact [<address>] --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats <list>] [--read <mode>]
-                 [--max-seconds <n>] [--video-prompt <text>] [--fresh-launch] [--device <id>] [--wda-url <url>]
-                 [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
-  lusor interact --id <id> --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats <list>] [--read <mode>]
-                 [--max-seconds <n>] [--video-prompt <text>] [--watch] [--artifacts <dir>] [--cloud]
+              [--prompt <text>] [--lang <en|ko>] [--device <id>] [--wda-url <url>] [--record] [--watch] [--artifacts <dir>]
+  lusor interact [<address>] --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats <list>]
+                 [--read <mode>] [--lang <en|ko>] [--max-seconds <n>] [--video-prompt <text>] [--fresh-launch]
+                 [--device <id>] [--wda-url <url>] [--record] [--watch] [--model <provider/model>] [--artifacts <dir>] [--cloud]
+  lusor interact --id <id> --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats <list>]
+                 [--read <mode>] [--lang <en|ko>] [--max-seconds <n>] [--video-prompt <text>] [--watch] [--artifacts <dir>] [--cloud]
   lusor interact --id <id> --stop [--artifacts <dir>] [--cloud]
   lusor map <app://address> --cloud [--device <id>] [--search <words>] [--limit <n>]
   lusor search "<query>" --cloud --app <tiktok|instagram|youtube> [--device <id>] [--limit <n>]
   lusor browser [--device <id>] [--cloud]
   lusor doctor [--wda-url <url>] [--model <provider/model>] [--cloud]
   lusor init [--all] [--client <list>] [--auth <oauth|api-key>] [--scope <user|project>] [--dry-run]
+  lusor skills <list|install> [--lang <en|ko>] [--group <core|apps|kits|all>] [--skill <name>...]
+               [--agent <claude|cursor|codex|pi|agents>] [--scope <user|project>] [--target <dir>] [--source <dir>]
+               [--dry-run] [--json]
   lusor rex <setup|devices|open|ls|focus|close|screenshot|doctor|skill> [args...]
 
 Without --cloud, a command runs on this computer with your own model key. It drives an Android phone
@@ -60,8 +64,9 @@ per video. Set LUSOR_VIDEO_READER_BASE_URL, LUSOR_VIDEO_READER_API_KEY and LUSOR
 or OPENAI_API_KEY, for the vision model, and LUSOR_VIDEO_TRANSCRIBER_API_KEY or OPENAI_API_KEY for
 transcripts. --prompt asks each video a question. An iPhone clip carries the app's audio when
 ReplayKit Broadcast sends it; an Android clip is video only.
---model, --artifacts, --wda-url, --record, --max-seconds, --prompt, --video-prompt and run's --read
-apply to local runs.
+--lang, --model, --artifacts, --wda-url, --record, --max-seconds, --prompt, --video-prompt and run's --read
+apply to local runs. --lang en or --lang ko selects the active skill language for local runs without
+modifying your shell environment.
 
 interact works on a screen turn by turn. --direct runs phone actions in order with no model, given as
 JSON: one action or a list, such as '[{"type":"state"},{"type":"tap","ref":"e0","seq":1},{"type":"screenshot"}]'.
@@ -107,6 +112,8 @@ doctor checks local runtime, Android adb devices, iPhone WebDriverAgent and ipro
 provider keys, Lusor Cloud API authentication, and MCP client configuration. init configures Lusor
 MCP in Claude Code, Cursor, Codex, and Pi (auto-detected by default, or selected with --all or
 --client; use --auth oauth for browser sign-in or --auth api-key for LUSOR_API_KEY env references).
+skills lists and installs Lusor core skills, app skills, and Kits in one language at a time (--lang en
+or --lang ko) so your agent never loads two copies of the same skill.
 
 Every command prints JSON. A failure's "error" reads "<code>: <detail>".
 Exit codes: 0 completed, 1 the run failed, 2 the request was refused before anything ran.
@@ -125,6 +132,7 @@ const FLAGS = {
   model: { type: "string" },
   formats: { type: "string" },
   read: { type: "string" },
+  lang: { type: "string" },
   "max-screens": { type: "string" },
   limit: { type: "string" },
   "max-depth": { type: "string" },
@@ -160,6 +168,7 @@ const CLOUD_FLAGS = {
 } satisfies Record<string, readonly Flag[]>;
 
 const WATCH_COMMANDS = new Set(["run", "scrape", "crawl", "interact"]);
+const LANG_COMMANDS = new Set(["run", "scrape", "crawl", "interact"]);
 const STATUS_COMMANDS = new Set(["run", "scrape", "crawl", "interact"]);
 const AGENT_TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "awaiting_human", "waiting_for_input"]);
 const CRAWL_TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
@@ -743,6 +752,10 @@ async function main(argv: string[]): Promise<number> {
       const { runInitCommand } = await import("./init.js");
       return await runInitCommand(argv.slice(1));
     }
+    if (argv[0] === "skills") {
+      const { runSkillsCommand } = await import("./skills.js");
+      return await runSkillsCommand(argv.slice(1));
+    }
     const { values, positionals, tokens } = parseArgs({ args: argv, options: FLAGS, allowPositionals: true, strict: false, tokens: true });
     if (values.version === true) {
       process.stdout.write(`${version}\n`);
@@ -759,12 +772,16 @@ async function main(argv: string[]): Promise<number> {
     }
     const [command, ...rest] = positionals;
     if (!command) throw new Refusal("bad_request", "name a command; run lusor --help");
-    if (command === "doctor" || command === "init") {
+    if (command === "doctor" || command === "init" || command === "skills") {
       const index = argv.indexOf(command);
       const subArgv = index >= 0 ? [...argv.slice(0, index), ...argv.slice(index + 1)] : argv;
       if (command === "doctor") {
         const { runDoctorCommand } = await import("./doctor.js");
         return await runDoctorCommand(subArgv);
+      }
+      if (command === "skills") {
+        const { runSkillsCommand } = await import("./skills.js");
+        return await runSkillsCommand(subArgv);
       }
       const { runInitCommand } = await import("./init.js");
       return await runInitCommand(subArgv);
@@ -778,7 +795,32 @@ async function main(argv: string[]): Promise<number> {
       if (watch && !WATCH_COMMANDS.has(command)) {
         throw new Refusal("unsupported_option", `--watch is not an option of lusor ${command}`);
       }
+      const langTokens = tokens.flatMap((token) => (token.kind === "option" && token.name === "lang" ? [token] : []));
+      let skillLang: SkillLang | undefined;
+      if (langTokens.length > 1) {
+        throw new Refusal("bad_request", "--lang is given more than once");
+      }
+      const [langToken] = langTokens;
+      if (langToken) {
+        if (!LANG_COMMANDS.has(command)) {
+          throw new Refusal("unsupported_option", `--lang is not an option of lusor ${command}`);
+        }
+        if (typeof langToken.value !== "string" || !langToken.value.trim()) {
+          throw new Refusal("bad_request", "--lang needs a value (en or ko)");
+        }
+        const normalized = normalizeSkillLang(langToken.value);
+        if (!normalized) {
+          throw new Refusal("bad_request", `--lang must be en or ko, not "${langToken.value}"`);
+        }
+        skillLang = normalized;
+      }
       const dropped = new Set([...routing, ...watchTokens].map((token) => token.index));
+      if (langToken) {
+        dropped.add(langToken.index);
+        if (langToken.inlineValue === false && langToken.value !== undefined) {
+          dropped.add(langToken.index + 1);
+        }
+      }
       const localArgv = argv.filter((_, index) => !dropped.has(index));
       if (watch && !(command === "interact" && values.stop === true)) {
         const isContinuation = command === "interact" && typeof values.id === "string" && values.id.trim().length > 0;
@@ -792,7 +834,7 @@ async function main(argv: string[]): Promise<number> {
         activeStatusCommand = command;
         emitRexStatus("working", `lusor ${command}`);
       }
-      const exitCode = await runLocally(localArgv, command);
+      const exitCode = await withSkillLang(skillLang, () => runLocally(localArgv, command));
       if (activeStatusCommand) {
         emitRexStatus(exitCode === 0 ? "done" : "error", exitCode === 0 ? `lusor ${activeStatusCommand}` : `lusor ${activeStatusCommand} failed`);
         activeStatusCommand = undefined;
@@ -808,6 +850,9 @@ async function main(argv: string[]): Promise<number> {
     const switches = new Set<Switch>();
     for (const token of tokens) {
       if (token.kind !== "option" || token.name === "cloud" || token.name === "local") continue;
+      if (token.name === "lang" && cloud) {
+        throw new Refusal("unsupported_option", "--lang applies only to local runs and lusor skills, not --cloud");
+      }
       const name = allowed.find((flag) => flag === token.name);
       if (!name) throw new Refusal("unsupported_option", `--${token.name} is not an option of lusor ${command}${cloud ? " --cloud" : ""}`);
       if (isSwitch(name)) {

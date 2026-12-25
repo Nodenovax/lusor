@@ -4,23 +4,19 @@ Control real iPhones and Android phones and extract mobile app data inside Pi Ro
 
 This folder contains the native Pi Roam 1.10.0 plugin (`plugin.json` and `AgentTools` switches, plugin name `lusor.phone-use`) shipped inside `@lusor/pi-phone-use`. The plugin code in `roam/` has zero runtime dependencies outside Pi Roam, React, and Node built-ins.
 
-## Install from a local folder
+## Install in Pi Roam Desktop
 
-Because the plugin in `roam/` has zero external runtime dependencies, Pi Roam Desktop 1.10.0 loads it straight from a local checkout without running `npm install`.
+1. Open **Plugins** in Pi Roam Desktop and click **Add plugin**.
+2. Paste `https://github.com/lusor-ai/lusor@pi-roam` into the **Source** box.
+3. Click **Look up**, then click **Install** and apply plugin changes.
 
-1. Clone the repository:
+The `pi-roam` branch on `lusor-ai/lusor` mirrors the zero-dependency `packages/pi/roam/` files at branch root with no `package.json`, so Pi Roam Desktop installs it from the UI using `git` alone without needing `npm`. After you apply plugin changes, the **Lusor** switches and **Lusor Cloud** settings appear under workspace settings so you can toggle individual tools and store your encrypted API key per place.
 
-```sh
-git clone https://github.com/lusor-ai/lusor.git
-```
+### Other install options
 
-2. In Pi Roam Desktop, open **Plugins**, choose **Add plugin**, and select the `packages/pi` folder (or `packages/pi/roam` directly). Or install it from a terminal:
-
-```sh
-pi-roam plugin install ./lusor/packages/pi
-```
-
-3. Apply plugin changes in Pi Roam. The **Lusor** switches and **Lusor Cloud** settings appear under workspace settings so you can enable or disable individual tools and store your encrypted API key per place.
+- **Pi Roam on a Node server (where `npm` is available):** install `npm:@lusor/pi-phone-use`.
+- **Pi CLI (terminal):** run `pi install npm:@lusor/pi-phone-use`.
+- **Local folder:** clone `https://github.com/lusor-ai/lusor.git`, open **Plugins**, click **Add plugin**, and point **Source** at `packages/pi/roam` (or run `pi-roam plugin install ./lusor/packages/pi/roam`).
 
 ## Configure cloud or local phones
 
@@ -54,7 +50,7 @@ Deterministic `direct` and `code` turns need no model API key. Natural-language 
 
 Open **Live View** from the session side-pane menu to watch a phone beside your Pi Roam conversation:
 
-- **Lusor Cloud runs:** When an agent starts `agent`, `interact`, `scrape`, `crawl`, or `search` on Lusor Cloud, the pane tracks the active or paused task, embeds the validated `https://app.lusor.ai` Live View iframe, and provides **Open in Lusor Dashboard** and **Stop task** actions. When a Cloud phone is idle, start a Lusor Cloud task in chat or open the phone in the Lusor Dashboard.
+- **Lusor Cloud runs:** When an agent starts `agent`, `interact`, `scrape`, `crawl`, or `search` on Lusor Cloud, the pane tracks the active or paused task, streams frames natively from the server into Live View, paints screenshots returned by `interact` and `scrape` calls, and retains the last visible frame when a task finishes. It also provides **Refresh screen**, **Open in Lusor Dashboard**, and **Stop task** actions.
 - **Local phones, emulators, and simulators:** Pick a local device from the phone dropdown to stream frames directly over Pi Roam without opening localhost ports:
   - Android Emulators via direct gRPC (`EmulatorController/streamScreenshot`) with `adb exec-out screencap` fallback.
   - Local Android phones over Wi-Fi (`adb connect` and Wireless Debugging) or USB `adb`.

@@ -198,6 +198,116 @@ describe("LusorCloudClient", () => {
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
     }
   });
+
+  it("fetches Cloud device screenshots with workspace or device route, validates image bytes and size cap, and blocks redirects", async () => {
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 10, 0, 0, 0, 20, 8,
+      2, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const seenPaths: string[] = [];
+    const client = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async (input) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        seenPaths.push(url.pathname);
+        return new Response(pngBytes, {
+          status: 200,
+          headers: { "content-type": "image/png", "content-length": String(pngBytes.byteLength) },
+        });
+      },
+    });
+
+    const withWs = await client.getDeviceScreenshot("dev-1", "ws-1");
+    assert.equal(withWs.mime, "image/png");
+    assert.deepEqual(Buffer.from(withWs.bytes), pngBytes);
+
+    const withoutWs = await client.getDeviceScreenshot("dev-1");
+    assert.equal(withoutWs.mime, "image/png");
+    assert.deepEqual(seenPaths, ["/v1/workspaces/ws-1/devices/dev-1/screenshot", "/v1/devices/dev-1/screenshot"]);
+
+    const badTypeClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("<html>nope</html>", { status: 200, headers: { "content-type": "text/html" } }),
+    });
+    await assert.rejects(() => badTypeClient.getDeviceScreenshot("dev-1"), /unsupported content-type/);
+
+    const badBytesClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("not-a-png", { status: 200, headers: { "content-type": "image/png" } }),
+    });
+    await assert.rejects(() => badBytesClient.getDeviceScreenshot("dev-1"), /valid PNG or JPEG/);
+
+    await assert.rejects(() => client.getDeviceScreenshot("dev-1", undefined, undefined, 8), /maximum frame size/);
+
+    const redirectClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("", { status: 302, headers: { location: "https://evil.example/steal" } }),
+    });
+    await assert.rejects(
+      () => redirectClient.getDeviceScreenshot("dev-1"),
+      (error: unknown) => error instanceof LusorApiError && error.code === "redirect_not_allowed",
+    );
+  });
+
+  it("dispatches strictly 1 HTTP request on getDeviceScreenshot when maxRetries is 0 vs 3 by default", async () => {
+    let singleAttempts = 0;
+    const singleClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        singleAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => singleClient.getDeviceScreenshot("dev-1", undefined, undefined, undefined, 0),
+      (error: unknown) => error instanceof LusorApiError && error.statusCode === 503,
+    );
+    assert.equal(singleAttempts, 1);
+
+    let defaultAttempts = 0;
+    const defaultClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        defaultAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => defaultClient.getDeviceScreenshot("dev-1"),
+      (error: unknown) => error instanceof LusorApiError && error.statusCode === 503,
+    );
+    assert.equal(defaultAttempts, 3);
+
+    let abortedAttempts = 0;
+    const abortController = new AbortController();
+    abortController.abort();
+    const abortClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        abortedAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => abortClient.getDeviceScreenshot("dev-1", undefined, abortController.signal, undefined, 0),
+      /aborted/,
+    );
+    assert.equal(abortedAttempts, 0);
+  });
 });
 
 describe("validateDirectActions (0-based InteractEngine targeting)", () => {

@@ -10,6 +10,7 @@ from attrs import field as _attrs_field
 from ..models.interact_format_type_0 import InteractFormatType0
 from ..models.interact_start_format_type_1 import InteractStartFormatType1
 from ..models.read_mode import ReadMode
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -84,6 +85,11 @@ class InteractStartInput:
                 default. Scrape and crawl have the screen picture judge where each
                 page ends, so they take `hybrid` or `screen`; `tree` there is a
                 `400 bad_request`. It applies to this call or turn only.
+            skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+                `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+                (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+                Omitted on a new run defaults to `en`; omitted on a continuation turn
+                inherits the session's persisted skill language.
             formats (list[InteractFormatType0 | InteractStartFormatType1 | ScrapeJsonFormat | ScrapeScreenshotFormat] |
                 Unset): Scrape's formats for the screen the turn ends on, returned as
                 `data` once the turn completes. Without `prompt` or `code`, what
@@ -164,6 +170,7 @@ class InteractStartInput:
         | Unset
     ) = UNSET
     read: ReadMode | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
     formats: (
         list[InteractFormatType0 | InteractStartFormatType1 | ScrapeJsonFormat | ScrapeScreenshotFormat] | Unset
     ) = UNSET
@@ -320,6 +327,10 @@ class InteractStartInput:
         if not isinstance(self.read, Unset):
             read = self.read.value
 
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
+
         formats: list[dict[str, Any] | str] | Unset = UNSET
         if not isinstance(self.formats, Unset):
             formats = []
@@ -365,6 +376,8 @@ class InteractStartInput:
             field_dict["direct"] = direct
         if read is not UNSET:
             field_dict["read"] = read
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
         if formats is not UNSET:
             field_dict["formats"] = formats
         if max_screens is not UNSET:
@@ -770,6 +783,13 @@ class InteractStartInput:
         else:
             read = ReadMode(_read)
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
         _formats = d.pop("formats", UNSET)
         formats: (
             list[InteractFormatType0 | InteractStartFormatType1 | ScrapeJsonFormat | ScrapeScreenshotFormat] | Unset
@@ -841,6 +861,7 @@ class InteractStartInput:
             code=code,
             direct=direct,
             read=read,
+            skill_language=skill_language,
             formats=formats,
             max_screens=max_screens,
             device=device,

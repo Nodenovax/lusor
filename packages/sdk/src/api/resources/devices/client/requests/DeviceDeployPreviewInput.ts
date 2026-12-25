@@ -66,6 +66,14 @@ export interface DeviceDeployPreviewInput {
      * plan answers 409.
      */
     quantity?: number;
+    /**
+     * Optional ISO 3166-1 alpha-2 Cloud Android device region
+     * (case-insensitive). Must be one of `cloudAndroidRegions` from
+     * `GET /v1/workspaces/{workspaceId}/internet/locations`. Defaults to
+     * `internetExitCountry` when it is a supported Cloud Android region,
+     * otherwise `us`. Not supported for `platform: ios`.
+     */
+    deviceRegion?: string;
 }
 
 export namespace DeviceDeployPreviewInput {

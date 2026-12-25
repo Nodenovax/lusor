@@ -381,6 +381,7 @@ export interface DeviceHooks {
    *  checker, so a target is its one tree element, tapped at its centre; `hybrid` confirms each tree target on a screenshot, and
    *  turns `tree` for the rest of the run once the stream stops giving pictures. */
   readonly readMode: ReadMode;
+  readonly omitPictures?: boolean;
   readonly checkerConfigured?: boolean;
   readonly requireChecker?: boolean;
   readonly byokScreen?: boolean;
@@ -1781,7 +1782,7 @@ interface RouteWalk {
 export const A11Y_ENGINE_KEY_CODES: ReadonlySet<number> = new Set([3, 4, 66, 67, 187]);
 export const A11Y_ENGINE_MOVE_HINT = "To move a list or the focus, scroll or swipe instead (device_scroll, device_swipe).";
 
-export const deviceNamespace = (fromShot: boolean, a11yEngine: boolean): ToolNamespace => ({
+export const deviceNamespace = (fromShot: boolean, a11yEngine: boolean, omitPictures = false): ToolNamespace => ({
   name: "device",
   description: "Phone verbs. In a codemode script, `page` drives the phone: page.tap({ref})/page.fill({ref}, value)/page.getByRef(ref) act on current snapshot refs, " +
     "page.goto opens an app or walks named screens, page.getByText, getByLabel, getByTestId and getByDescription name declarative targets across screens, " +
@@ -1800,7 +1801,8 @@ export const deviceNamespace = (fromShot: boolean, a11yEngine: boolean): ToolNam
     "step by its visible name (URL-encode spaces); an http(s) address opens in a new Chrome tab on Android. " +
     "Also `page.openApp(app)`, `page.goBack()`, `page.pressHome()`, `page.scroll(\"down\")` (device_scroll), " +
     "`page.swipe({from: {x, y}, to: {x, y}})` (a drag), `page.waitForTimeout(ms)`, `page.keyboard.press(\"Enter\")`, `page.snapshot()`, " +
-    "`page.screenshot()`, `page.scrape(url, {maxScreens?})` and `page.crawl({levels?})`; each returns what its device_* tool returns.\n" +
+    (omitPictures ? "" : "`page.screenshot()`, ") +
+    "`page.scrape(url, {maxScreens?})` and `page.crawl({levels?})`; each returns what its device_* tool returns.\n" +
     "A target is a current-screen snapshot ref (`{ref: \"e4\"}` or `{ref: \"e4\", seq: 3}`, via `page.tap({ref})` / `page.getByRef(ref)`) for 0-check direct taps on the active snapshot, " +
     "or a declarative locator for future screens or cross-step scripts: `page.getByText(text)` (the exact visible text, case-insensitive), `page.getByLabel(desc)` (the " +
     "accessibility label or description, which an icon-only control still has), `page.getByTestId(res)` (an Android resource id " +
@@ -1842,8 +1844,11 @@ export const deviceNamespace = (fromShot: boolean, a11yEngine: boolean): ToolNam
       ? "tapped first; this phone has no Tab, Escape or arrow keys, so scroll with device_scroll), and "
       : "tapped first; an iPhone has only Enter and Search, plus Backspace, Tab and Escape on an iOS 27 iPhone on the native connection), and ") +
     "the queries " +
-    "`device_textContent({selector})`, `device_isVisible({selector})` (no waiting), `device_count({selector})` and " +
-    "`device_screenshot({})` ({width, height}); a query also takes the selector at the top level (`device_textContent({ref: \"e2\"})` or `device_textContent({describe: \"…\"})`). " +
+    "`device_textContent({selector})`, `device_isVisible({selector})` (no waiting)" +
+    (omitPictures
+      ? " and `device_count({selector})`; "
+      : ", `device_count({selector})` and `device_screenshot({})` ({width, height}); ") +
+    "a query also takes the selector at the top level (`device_textContent({ref: \"e2\"})` or `device_textContent({describe: \"…\"})`). " +
     "The screen read is `device_snapshot`: in a script `await page.snapshot()` " +
     "resolves with the screen as JSON ({seq, app, title, elements: [{ref, type, text, desc, res, box}]}) for picking refs or values in code; a " +
     "script's result already ends with the screen it left, so do not read the screen after it" +
@@ -1874,7 +1879,45 @@ function withScriptDeadline(code: string, timeoutMs: number): string {
   return `// @options: ${JSON.stringify({ ...opts, timeout_ms: timeoutMs })}${rest}`;
 }
 
-const AGENT_PAGE_PRELUDE = `const page = (() => {
+const AGENT_PAGE_PRELUDE = `const { setTimeout, clearTimeout } = (() => {
+  let seq = 0;
+  const active = new Set();
+  const setTimeout = (fn, ms, ...args) => {
+    if (typeof fn !== "function") throw new TypeError("setTimeout callback must be a function");
+    const id = ++seq;
+    active.add(id);
+    const raw = Number(ms);
+    const total = Number.isFinite(raw) && raw > 0 ? Math.min(${DEVICE_WAIT_MAX_MS}, Math.round(raw)) : 0;
+    if (total <= 0) {
+      Promise.resolve().then(() => {
+        if (!active.delete(id)) return;
+        fn(...args);
+      });
+      return id;
+    }
+    void (async () => {
+      await Promise.resolve();
+      let left = total;
+      while (left > 0) {
+        if (!active.has(id)) return;
+        const step = Math.min(${DEVICE_PAUSE_MAX_MS}, left);
+        left -= step;
+        try {
+          await tools.device_wait({ ms: step });
+        } catch {
+          active.delete(id);
+          return;
+        }
+      }
+      if (!active.delete(id)) return;
+      fn(...args);
+    })();
+    return id;
+  };
+  const clearTimeout = (h) => { active.delete(h); };
+  return { setTimeout, clearTimeout };
+})();
+const page = (() => {
   const missing = (name) => new Error(name + " is not part of page; describeNamespace(\\"device\\") lists what is");
   const guard = (owner, target) => new Proxy(target, { get(t, p) {
     if (typeof p === "symbol" || p in t || p === "then" || p === "toJSON") return t[p];
@@ -1928,6 +1971,51 @@ const AGENT_PAGE_PRELUDE = `const page = (() => {
       }
     },
   });
+  const lastLocator = (selector, name) => {
+    const resolveLast = async (o) => {
+      let { count } = await tools.device_count({ selector });
+      if (!(count > 0)) {
+        await tools.device_wait({ selector, state: "visible", ...timeout(o) });
+        ({ count } = await tools.device_count({ selector }));
+      }
+      if (!(count > 0)) throw new Error("NotFoundError: " + name + " matched 0 elements");
+      return { ...selector, index: count - 1 };
+    };
+    return guard(name, {
+      tap: async (o) => { await tools.device_tap({ selector: await resolveLast(o), ...timeout(o) }); },
+      click: async (o) => { await tools.device_tap({ selector: await resolveLast(o), ...timeout(o) }); },
+      longTap: async (o) => {
+        await tools.device_longTap({ selector: await resolveLast(o), ...(o && o.duration !== undefined ? { duration: o.duration } : {}), ...timeout(o) });
+      },
+      fill: async (value, o) => {
+        await tools.device_fill({ selector: await resolveLast(o), value: String(value), ...timeout(o) });
+      },
+      press: async (key, o) => {
+        await tools.device_press({ key: String(key), selector: await resolveLast(o), ...timeout(o) });
+      },
+      textContent: async (o) => (await tools.device_textContent({ selector: await resolveLast(o) })).text,
+      isVisible: async () => {
+        const { count } = await tools.device_count({ selector });
+        if (!(count > 0)) return false;
+        return (await tools.device_isVisible({ selector: { ...selector, index: count - 1 } })).visible;
+      },
+      count: async () => ((await tools.device_count({ selector })).count > 0 ? 1 : 0),
+      waitFor: async (o) => {
+        const wantGone = Boolean(o && (o.state === "hidden" || o.state === "detached"));
+        let { count } = await tools.device_count({ selector });
+        if (!(count > 0)) {
+          if (wantGone) return;
+          await tools.device_wait({ selector, state: "visible", ...timeout(o) });
+          ({ count } = await tools.device_count({ selector }));
+          if (!(count > 0)) throw new Error("NotFoundError: " + name + " matched 0 elements");
+        }
+        await tools.device_wait({ selector: { ...selector, index: count - 1 }, state: wantGone ? "gone" : "visible", ...timeout(o) });
+      },
+      scrollIntoViewIfNeeded: async (o) => {
+        await tools.device_wait({ selector: await resolveLast(o), state: "visible", scroll: true, ...timeout(o) });
+      },
+    });
+  };
   const locator = (selector, name) => guard(name, {
     ...shared(selector),
     nth: (i) => {
@@ -1942,11 +2030,32 @@ const AGENT_PAGE_PRELUDE = `const page = (() => {
       }
       return locator({ ...selector, index: 0 }, name + ".first()");
     },
+    last: () => {
+      if (selector && "describe" in selector && selector.describe !== undefined) {
+        throw new Error(name + ".last() does not support index; name the specific occurrence in getByDescription instead");
+      }
+      return selector && selector.index !== undefined
+        ? locator(selector, name + ".last()")
+        : lastLocator(selector, name + ".last()");
+    },
     waitFor: (o) => done(tools.device_wait({ selector, state: o && (o.state === "hidden" || o.state === "detached") ? "gone" : "visible", ...timeout(o) })),
     scrollIntoViewIfNeeded: (o) => done(tools.device_wait({ selector, state: "visible", scroll: true, ...timeout(o) })),
   });
   const by = (kind, method) => (value) => locator({ [kind]: String(value) }, "page." + method + "(" + JSON.stringify(String(value)) + ")");
-  const openApp = (app) => done(tools.device_openApp({ app: String(app) }));
+  const openApp = (app) => {
+    if (app && typeof app === "object" && !Array.isArray(app)) {
+      return done(tools.device_openApp({
+        ...(app.app !== undefined ? { app: String(app.app) } : {}),
+        ...(app.url !== undefined ? { url: String(app.url) } : {}),
+        ...(app.activity !== undefined ? { activity: String(app.activity) } : {}),
+        ...(app.timeout !== undefined ? { timeout: app.timeout } : {}),
+      }));
+    }
+    if (typeof app === "string" && /^https?:\\/\\//i.test(app.trim())) {
+      return done(tools.device_openApp({ url: app.trim() }));
+    }
+    return done(tools.device_openApp({ app: String(app) }));
+  };
   const walk = async (route, app) => {
     if (app !== undefined) await openApp(app);
     await tools.device_goto({ route });
@@ -1961,15 +2070,34 @@ const AGENT_PAGE_PRELUDE = `const page = (() => {
     const steps = (m[2] || "").split("/").filter((s) => s.length > 0).map(decodeURIComponent);
     return steps.length === 0 ? openApp(decodeURIComponent(m[1])) : walk(steps, decodeURIComponent(m[1]));
   };
+  const swipe = async (o) => {
+    if (typeof o === "string") { await tools.device_scroll({ direction: o }); return; }
+    if (o && typeof o === "object" && !Array.isArray(o)) {
+      if (o.direction !== undefined) { await tools.device_scroll({ direction: o.direction }); return; }
+      if (o.startX !== undefined || o.startY !== undefined || o.endX !== undefined || o.endY !== undefined) {
+        await tools.device_swipe({ startX: o.startX, startY: o.startY, endX: o.endX, endY: o.endY });
+        return;
+      }
+      if (o.from && o.to) {
+        await tools.device_swipe({ startX: o.from.x, startY: o.from.y, endX: o.to.x, endY: o.to.y });
+        return;
+      }
+    }
+    throw new Error("page.swipe: pass a direction, {from: {x, y}, to: {x, y}}, or {startX, startY, endX, endY}");
+  };
+  const tap = async (target, o) => {
+    await tools.device_tap({ selector: asTarget(target), ...timeout(o) });
+  };
+  const goBack = () => done(tools.device_back({}));
+  const pressHome = () => done(tools.device_pressHome({}));
   return guard("page", {
     getByRef: (ref, seq) => refLocator(refTarget(ref, seq), "page.getByRef(" + JSON.stringify(typeof ref === "string" ? ref : ref && ref.ref) + ")"),
     getByText: by("text", "getByText"),
     getByLabel: by("desc", "getByLabel"),
     getByTestId: by("res", "getByTestId"),
     getByDescription: by("describe", "getByDescription"),
-    tap: async (target, o) => {
-      await tools.device_tap({ selector: asTarget(target), ...timeout(o) });
-    },
+    tap,
+    click: tap,
     longTap: async (target, o) => {
       await tools.device_longTap({ selector: asTarget(target), ...(o && o.duration !== undefined ? { duration: o.duration } : {}), ...timeout(o) });
     },
@@ -1977,15 +2105,17 @@ const AGENT_PAGE_PRELUDE = `const page = (() => {
       await tools.device_fill({ selector: asTarget(target), value: String(value), ...timeout(o) });
     },
     goto,
-    goBack: () => done(tools.device_back({})),
+    goBack,
+    back: goBack,
     waitForTimeout: (ms) => done(tools.device_wait({ ms })),
+    wait: (arg) => done(typeof arg === "number" ? tools.device_wait({ ms: arg }) : tools.device_wait(arg || {})),
     scroll: (direction) => done(tools.device_scroll({ direction })),
-    swipe: (o) => done(typeof o === "string" ? tools.device_scroll({ direction: o })
-      : o && o.direction !== undefined ? tools.device_scroll({ direction: o.direction })
-      : tools.device_swipe({ startX: o.from.x, startY: o.from.y, endX: o.to.x, endY: o.to.y })),
+    swipe,
     keyboard: guard("page.keyboard", { press: (key) => done(tools.device_press({ key: String(key) })) }),
+    press: (key, target, o) => done(tools.device_press({ key: String(key), ...(target !== undefined ? { selector: asTarget(target) } : {}), ...timeout(o) })),
     openApp,
-    pressHome: () => done(tools.device_pressHome({})),
+    pressHome,
+    home: pressHome,
     snapshot: (o) => tools.device_snapshot(o || {}),
     screenshot: () => tools.device_screenshot({}),
     scrape: (url, o) => tools.device_scrape({ ...(o || {}), url: String(url) }),
@@ -4501,11 +4631,11 @@ async function screenshotAfter(run: DeviceRun, r: DeviceResult, sig: AbortSignal
 
 type ExecuteDeviceTool = (...args: Parameters<DeviceRuns["execute"]>) => ReturnType<ToolDefinition["execute"]>;
 
-function createDeviceToolList(runs: { execute: ExecuteDeviceTool }, fromShot: boolean, a11yEngine: boolean, byok: boolean): ToolDefinition[] {
+function createDeviceToolList(runs: { execute: ExecuteDeviceTool }, fromShot: boolean, a11yEngine: boolean, byok: boolean, omitPictures: boolean): ToolDefinition[] {
   const base = (name: string, description: string, parameters: TSchema, outputSchema?: TSchema) => ({
     name, label: name, description, parameters,
     exposure: "direct" as const,
-    namespace: deviceNamespace(fromShot, a11yEngine),
+    namespace: deviceNamespace(fromShot, a11yEngine, omitPictures),
     ...(outputSchema ? { outputSchema } : {}),
   });
   const schema = (extra: Record<string, TSchema>) => Type.Object({ ...extra, progress: Type.Optional(DEVICE_PROGRESS) });
@@ -4735,7 +4865,13 @@ export function createDeviceRuns(hooks: DeviceHooks): DeviceRuns {
       }
     },
   } satisfies DeviceRuns;
-  runs.tools = createDeviceToolList(runs, hooks.readMode === "screen", hooks.a11yEngine === true, byokTools(hooks));
+  runs.tools = createDeviceToolList(
+    runs,
+    hooks.readMode === "screen",
+    hooks.a11yEngine === true,
+    byokTools(hooks),
+    hooks.readMode === "tree" || hooks.omitPictures === true,
+  );
   return runs;
 }
 

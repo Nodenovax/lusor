@@ -31,7 +31,7 @@ VS Code Copilot connects to remote Streamable HTTP MCP servers configured under 
     VS Code tries Streamable HTTP first and handles MCP OAuth automatically via Client ID Metadata Documents or Dynamic Client Registration.
   </Step>
   <Step title="Start the server and sign in">
-    Select the **Start** CodeLens above `lusor` in `mcp.json` (or open Copilot Chat in **Agent** mode). VS Code opens your browser to sign in to Lusor and pick your workspace. OAuth sign-in exposes 19 tools.
+    Select the **Start** CodeLens above `lusor` in `mcp.json` (or open Copilot Chat in **Agent** mode). VS Code opens your browser to sign in to Lusor and pick your workspace. OAuth sign-in exposes 20 tools.
   </Step>
   <Step title="Try a zero-credit read-only check">
     In Copilot Chat (**Agent** mode), ask: *"List my Lusor phones and check connection status."*
@@ -45,7 +45,7 @@ VS Code Copilot connects to remote Streamable HTTP MCP servers configured under 
 
 ## Use an API key with VS Code input prompts
 
-Never commit plaintext tokens to `.vscode/mcp.json`. If you need all 26 API-key tools (the 19 sign-in tools plus 7 Lusor Phone management and `/v1` API tools) in VS Code, use a password `promptString` input in your user profile `mcp.json` so VS Code stores the key in SecretStorage:
+Never commit plaintext tokens to `.vscode/mcp.json`. If you need all 27 API-key tools (the 20 sign-in tools plus 7 Lusor Phone management and `/v1` API tools) in VS Code, use a password `promptString` input in your user profile `mcp.json` so VS Code stores the key in SecretStorage:
 
 ```json mcp.json
 {

@@ -7,6 +7,7 @@ from uuid import UUID
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="CreateAgentTurnInput")
@@ -20,12 +21,18 @@ class CreateAgentTurnInput:
         workspace_id (UUID | Unset): Optional for workspace-scoped API keys.
         device_id (str | Unset):
         idempotency_key (str | Unset): Body fallback; Idempotency-Key header takes precedence.
+        skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+            `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+            (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+            Omitted on a new run defaults to `en`; omitted on a continuation turn
+            inherits the session's persisted skill language.
     """
 
     prompt: str
     workspace_id: UUID | Unset = UNSET
     device_id: str | Unset = UNSET
     idempotency_key: str | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -38,6 +45,10 @@ class CreateAgentTurnInput:
         device_id = self.device_id
 
         idempotency_key = self.idempotency_key
+
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -52,6 +63,8 @@ class CreateAgentTurnInput:
             field_dict["device_id"] = device_id
         if idempotency_key is not UNSET:
             field_dict["idempotencyKey"] = idempotency_key
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
 
         return field_dict
 
@@ -71,11 +84,19 @@ class CreateAgentTurnInput:
 
         idempotency_key = d.pop("idempotencyKey", UNSET)
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
         create_agent_turn_input = cls(
             prompt=prompt,
             workspace_id=workspace_id,
             device_id=device_id,
             idempotency_key=idempotency_key,
+            skill_language=skill_language,
         )
 
         create_agent_turn_input.additional_properties = d

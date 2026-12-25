@@ -8,6 +8,16 @@ import type {
 } from "@lusor/local/device-driver";
 import type { StructuredNode } from "@lusor/format";
 import { TREE_READS_NO_PICTURE, type ReadMode } from "@lusor/local/read-gate";
+import {
+  completionTransport,
+  createInMemoryCompletionTransport,
+  registerCompletionTransport,
+} from "../src/completion.js";
+import {
+  clearAwakeableOutcome,
+  forgetMechanicalRunners,
+  getDirectRunner,
+} from "../src/extensions/mobile-use/registry.js";
 import { createMobileUseExtension } from "../src/extensions/mobile-use/session.js";
 import { createReadPolicy } from "../src/read-policy.js";
 
@@ -60,6 +70,8 @@ const PROGRESS = { cursor: { next: "inspect screen" }, list: [] };
 
 interface SessionHarnessOptions {
   readMode?: ReadMode;
+  sessionId?: string;
+  extraEnv?: Record<string, string | undefined>;
   streamFrame?: () => Promise<FrameOutcome>;
   takeScreenshot?: () => Promise<ScreenshotOutcome>;
   latestScreenshot?: () => Promise<FrameOutcome>;
@@ -152,10 +164,11 @@ async function setupAndroidSession(opts: SessionHarnessOptions = {}) {
       MOBILE_USE_OWN_ANDROID: "1",
       MOBILE_USE_DEVICE_SHELL: "1",
       MOBILE_USE_DEVICE_ID: "dev-stream-idle",
-      MOBILE_USE_SESSION_ID: "sess-stream-idle",
+      MOBILE_USE_SESSION_ID: opts.sessionId ?? "sess-stream-idle",
       MOBILE_USE_READ_MODE: opts.readMode ?? "hybrid",
       MOBILE_USE_ADB_POST_DELAY_MS: "0",
       MOBILE_USE_TASK: "Inspect screen",
+      ...opts.extraEnv,
     },
     { deviceDriver: driver },
   );
@@ -336,20 +349,42 @@ describe("explicit device_screenshot during transient stream_idle fallback", () 
     expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
   });
 
-  test("permanent tree mode refuses device_screenshot with TREE_READS_NO_PICTURE and 0 driver calls", async () => {
-    const harness = await setupAndroidSession({
-      readMode: "tree",
-      takeScreenshot: async () => ({
-        answered: true,
-        reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
-      }),
-    });
-    const deviceScreenshot = harness.tools.get("device_screenshot")!;
+  test("permanent tree mode omits device_screenshot from registered tools and refuses direct screenshot with TREE_READS_NO_PICTURE and 0 driver calls", async () => {
+    const prevTransport = completionTransport();
+    const transport = createInMemoryCompletionTransport();
+    const sessionId = "sess-stream-idle-perm-tree";
+    const awakeableId = "awk-stream-idle-perm-tree";
+    registerCompletionTransport(transport);
+    try {
+      const harness = await setupAndroidSession({
+        readMode: "tree",
+        sessionId,
+        extraEnv: {
+          MOBILE_USE_INTERACT_DIRECT: "1",
+          MOBILE_USE_AWAKEABLE_ID: awakeableId,
+        },
+        takeScreenshot: async () => ({
+          answered: true,
+          reply: { ok: true, capture: { mime_type: "image/png", png_base64: FALLBACK_PNG_B64 } },
+        }),
+      });
+      expect(harness.tools.get("device_screenshot")).toBeUndefined();
+      expect(harness.tools.get("screenshot")).toBeUndefined();
 
-    await expect(
-      deviceScreenshot.execute("shot-perm-tree", { progress: PROGRESS }, undefined, undefined, IMAGE_CTX),
-    ).rejects.toThrow(TREE_READS_NO_PICTURE);
-    expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
+      const runDirect = getDirectRunner(sessionId);
+      expect(runDirect).not.toBeNull();
+      await runDirect!([{ type: "screenshot" }], true);
+      const settled = await transport.wait(awakeableId);
+      expect(settled.status).toBe("resolved");
+      const payload = settled.status === "resolved" ? settled.payload as Record<string, unknown> : {};
+      expect(payload.status).toBe("failed");
+      expect(String(payload.message ?? "")).toContain(TREE_READS_NO_PICTURE);
+      expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
+    } finally {
+      registerCompletionTransport(prevTransport);
+      forgetMechanicalRunners(sessionId);
+      clearAwakeableOutcome(awakeableId);
+    }
   });
 
   test("post-streamPicturesGone downgrade refuses device_screenshot with TREE_READS_NO_PICTURE and 0 driver calls", async () => {

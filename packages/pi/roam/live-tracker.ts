@@ -3,7 +3,6 @@ export const LUSOR_LIVE_VIEW_ORIGIN = "https://app.lusor.ai";
 export const LUSOR_DEVICES_DASHBOARD_URL = `${LUSOR_LIVE_VIEW_ORIGIN}/devices`;
 
 export const LIVE_VIEW_CSP: Readonly<Record<string, readonly string[]>> = {
-  "frame-src": [LUSOR_LIVE_VIEW_ORIGIN],
   "img-src": ["blob:"],
 };
 
@@ -15,12 +14,85 @@ export interface SessionLiveTask {
   readonly kind: SessionLiveTaskKind;
   readonly status: string;
   readonly liveViewUrl: string | null;
+  readonly liveViewApiUrl: string | null;
   readonly finished: boolean;
   readonly updatedAt: number;
 }
 
-export function isLiveTaskActive(task: SessionLiveTask | null): boolean {
+export function isLiveTaskActive(task: Pick<SessionLiveTask, "finished" | "status"> | null): boolean {
   return task !== null && (!task.finished || task.status === "waiting_for_input" || task.status === "awaiting_human");
+}
+
+export function canUseCloudScreenshotFallback(args: {
+  readonly canControl: boolean;
+  readonly hasCloudApiKey: boolean;
+}): boolean {
+  return args.canControl && args.hasCloudApiKey;
+}
+
+export type CloudLiveViewBootstrapDecision =
+  | { readonly kind: "refuse" }
+  | { readonly kind: "start"; readonly apiUrl: string; readonly allowScreenshotFallback: boolean };
+
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+export function validateCloudBaseUrl(raw: string): string {
+  const trimmed = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("API URL must be a valid https:// URL or a loopback http:// URL.");
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("API URL must not include embedded credentials.");
+  }
+  if (parsed.search !== "" || trimmed.includes("?") || parsed.hash !== "" || trimmed.includes("#")) {
+    throw new Error("API URL must not include a query string or fragment.");
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const allowedProtocol =
+    parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(hostname));
+  if (!allowedProtocol) {
+    throw new Error("API URL must use https:// (or http:// for localhost / 127.0.0.1 / [::1]).");
+  }
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+function normalizeLiveViewApiUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 2048) return null;
+  if (CONTROL_CHAR_RE.test(trimmed) || WHITESPACE_RE.test(trimmed)) return null;
+  try {
+    return validateCloudBaseUrl(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+export function resolveCloudLiveViewBootstrap(args: {
+  readonly liveViewApiUrl: string | null | undefined;
+  readonly currentApiBaseUrl: string | null | undefined;
+  readonly canControl: boolean;
+  readonly hasCloudApiKey: boolean;
+}): CloudLiveViewBootstrapDecision {
+  const apiUrl = normalizeLiveViewApiUrl(args.liveViewApiUrl);
+  if (apiUrl === null) {
+    return { kind: "refuse" };
+  }
+  const currentApiUrl = normalizeLiveViewApiUrl(args.currentApiBaseUrl);
+  return {
+    kind: "start",
+    apiUrl,
+    allowScreenshotFallback:
+      canUseCloudScreenshotFallback({
+        canControl: args.canControl,
+        hasCloudApiKey: args.hasCloudApiKey,
+      }) &&
+      currentApiUrl !== null &&
+      currentApiUrl === apiUrl,
+  };
 }
 
 export class LiveViewValidationError extends Error {
@@ -28,6 +100,59 @@ export class LiveViewValidationError extends Error {
     super(message);
     this.name = "LiveViewValidationError";
   }
+}
+
+export class LiveViewPermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LiveViewPermissionError";
+  }
+}
+
+export interface TrackedLiveScreenshotInput {
+  readonly deviceId?: string | null;
+  readonly taskId?: string | null;
+  readonly mime: "image/png" | "image/jpeg";
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: Uint8Array;
+}
+
+export interface TrackedLiveScreenshot {
+  readonly seq: number;
+  readonly deviceId: string;
+  readonly taskId: string | null;
+  readonly mime: "image/png" | "image/jpeg";
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: Uint8Array;
+  readonly byteLength: number;
+  readonly updatedAt: number;
+}
+
+export type CloudFrameBindingDecision =
+  | { readonly kind: "accept"; readonly deviceId: string; readonly bindSelection: boolean }
+  | { readonly kind: "drop"; readonly reason: "missing_device" | "route_mismatch" | "device_mismatch" };
+
+export function resolveCloudFrameDeviceBinding(args: {
+  readonly selectedDeviceId: string | null;
+  readonly selectedRoute: string | null;
+  readonly confirmedDeviceId: string | null | undefined;
+}): CloudFrameBindingDecision {
+  const confirmed = typeof args.confirmedDeviceId === "string" ? args.confirmedDeviceId.trim() : "";
+  if (confirmed.length === 0) {
+    return { kind: "drop", reason: "missing_device" };
+  }
+  if (args.selectedRoute !== null && args.selectedRoute !== "cloud") {
+    return { kind: "drop", reason: "route_mismatch" };
+  }
+  if (args.selectedDeviceId === null) {
+    return { kind: "accept", deviceId: confirmed, bindSelection: true };
+  }
+  if (args.selectedDeviceId !== confirmed) {
+    return { kind: "drop", reason: "device_mismatch" };
+  }
+  return { kind: "accept", deviceId: confirmed, bindSelection: false };
 }
 
 export interface LiveFrameTarget {
@@ -166,10 +291,51 @@ export async function stopTrackedLiveTask(args: {
       deviceId: tracked.deviceId,
       status,
       liveViewUrl: tracked.liveViewUrl,
+      liveViewApiUrl: tracked.liveViewApiUrl,
       finished: true,
     });
   }
   return { ok: true, status };
+}
+
+export async function captureBoundCloudScreenshot(args: {
+  readonly canControl: boolean;
+  readonly deviceId: string;
+  readonly epoch: number;
+  readonly nextSeq: () => number;
+  readonly fetchScreenshot: () => Promise<{
+    readonly mime: "image/png" | "image/jpeg";
+    readonly width: number;
+    readonly height: number;
+    readonly bytes: Uint8Array;
+  }>;
+  readonly maxBytes?: number;
+  readonly now?: () => number;
+}): Promise<LiveFrameRecord> {
+  if (!args.canControl) {
+    throw new LiveViewPermissionError("lusor: edit or use permission is required to control phones.");
+  }
+  const cap = Math.min(MAX_LIVE_FRAME_BYTES, Math.max(1, args.maxBytes ?? MAX_LIVE_FRAME_BYTES));
+  const shot = await args.fetchScreenshot();
+  if (shot.bytes.byteLength === 0 || shot.bytes.byteLength > cap) {
+    throw new LiveViewValidationError("Cloud phone screenshot exceeded the live frame size limit.");
+  }
+  if (!Number.isInteger(shot.width) || shot.width < 1 || !Number.isInteger(shot.height) || shot.height < 1) {
+    throw new LiveViewValidationError("Cloud phone screenshot returned invalid image dimensions.");
+  }
+  const copy = new Uint8Array(shot.bytes.byteLength);
+  copy.set(shot.bytes);
+  return {
+    seq: args.nextSeq(),
+    epoch: args.epoch,
+    deviceId: args.deviceId,
+    mime: shot.mime,
+    width: shot.width,
+    height: shot.height,
+    bytes: copy,
+    byteLength: copy.byteLength,
+    updatedAt: (args.now ?? Date.now)(),
+  };
 }
 
 export interface SessionLiveTaskPatch {
@@ -178,6 +344,7 @@ export interface SessionLiveTaskPatch {
   readonly kind: SessionLiveTaskKind;
   readonly status: string;
   readonly liveViewUrl?: string | null;
+  readonly liveViewApiUrl?: string | null;
   readonly finished: boolean;
 }
 
@@ -197,7 +364,9 @@ export type LiveViewAdmissionDecision =
 
 const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
 const WHITESPACE_RE = /\s/;
+const LIVE_VIEW_TOKEN_PATH_RE = /^\/live\/([A-Za-z0-9._-]{8,2048})\/?$/;
 const DEFAULT_MAX_SESSIONS = 500;
+const MAX_SCREENSHOTS_PER_SESSION = 8;
 
 export function validateLiveViewUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -216,6 +385,17 @@ export function validateLiveViewUrl(raw: unknown): string | null {
   if (parsed.username !== "" || parsed.password !== "") return null;
   if (!parsed.pathname.startsWith("/")) return null;
   return parsed.toString();
+}
+
+export function extractLiveViewToken(raw: unknown): string | null {
+  const safeUrl = validateLiveViewUrl(raw);
+  if (safeUrl === null) return null;
+  const parsed = new URL(safeUrl);
+  const match = LIVE_VIEW_TOKEN_PATH_RE.exec(parsed.pathname);
+  if (!match) return null;
+  const token = match[1]!;
+  if (token.includes("..")) return null;
+  return token;
 }
 
 export function evaluateLiveViewAdmission(
@@ -247,6 +427,9 @@ export function evaluateLiveViewAdmission(
 export interface SessionLiveTracker {
   get(session: string, thing: string): SessionLiveTask | null;
   update(session: string, thing: string, patch: SessionLiveTaskPatch): SessionLiveTask;
+  recordScreenshot(session: string, thing: string, shot: TrackedLiveScreenshotInput): TrackedLiveScreenshot | null;
+  getScreenshot(session: string, thing: string, deviceId?: string | null): TrackedLiveScreenshot | null;
+  clearScreenshots(session: string, thing: string): void;
   clear(session: string, thing: string): void;
   subscribe(session: string, thing: string, listener: () => void): () => void;
   size(): number;
@@ -265,7 +448,9 @@ export function createSessionLiveTracker(options: SessionLiveTrackerOptions = {}
   const now = options.now ?? (() => Date.now());
   const maxSessions = Math.max(1, options.maxSessions ?? DEFAULT_MAX_SESSIONS);
   const tasks = new Map<string, SessionLiveTask>();
+  const screenshots = new Map<string, Map<string, TrackedLiveScreenshot>>();
   const listeners = new Map<string, Set<() => void>>();
+  let screenshotSeq = 0;
 
   function notify(key: string): void {
     const subs = listeners.get(key);
@@ -291,6 +476,19 @@ export function createSessionLiveTracker(options: SessionLiveTrackerOptions = {}
             : sameTask
               ? existing.liveViewUrl
               : null;
+      const incomingApiUrl = patch.liveViewApiUrl === undefined ? undefined : normalizeLiveViewApiUrl(patch.liveViewApiUrl);
+      const liveViewApiUrl =
+        incomingUrl !== undefined && incomingUrl !== null
+          ? incomingApiUrl !== undefined
+            ? incomingApiUrl
+            : sameTask && existing.liveViewUrl === incomingUrl
+              ? existing.liveViewApiUrl
+              : null
+          : patch.liveViewUrl === null
+            ? null
+            : sameTask && liveViewUrl !== null
+              ? existing.liveViewApiUrl
+              : null;
       const deviceId =
         patch.deviceId !== undefined
           ? patch.deviceId
@@ -303,6 +501,7 @@ export function createSessionLiveTracker(options: SessionLiveTrackerOptions = {}
         kind: patch.kind,
         status: patch.status,
         liveViewUrl,
+        liveViewApiUrl,
         finished: patch.finished,
         updatedAt: now(),
       };
@@ -312,14 +511,90 @@ export function createSessionLiveTracker(options: SessionLiveTrackerOptions = {}
         const oldest = tasks.keys().next().value;
         if (oldest === undefined) break;
         tasks.delete(oldest);
+        screenshots.delete(oldest);
       }
       notify(key);
       return record;
     },
 
+    recordScreenshot(session, thing, shot) {
+      const deviceKey = typeof shot.deviceId === "string" ? shot.deviceId.trim() : "";
+      if (
+        deviceKey.length === 0 ||
+        shot.bytes.byteLength === 0 ||
+        shot.bytes.byteLength > MAX_LIVE_FRAME_BYTES ||
+        !Number.isInteger(shot.width) ||
+        shot.width < 1 ||
+        !Number.isInteger(shot.height) ||
+        shot.height < 1
+      ) {
+        return null;
+      }
+      const key = trackerKey(session, thing);
+      let byDevice = screenshots.get(key);
+      if (byDevice) {
+        screenshots.delete(key);
+      } else {
+        byDevice = new Map();
+      }
+      screenshots.set(key, byDevice);
+      const copy = new Uint8Array(shot.bytes.byteLength);
+      copy.set(shot.bytes);
+      screenshotSeq += 1;
+      const record: TrackedLiveScreenshot = {
+        seq: screenshotSeq,
+        deviceId: deviceKey,
+        taskId: shot.taskId ?? null,
+        mime: shot.mime,
+        width: shot.width,
+        height: shot.height,
+        bytes: copy,
+        byteLength: copy.byteLength,
+        updatedAt: now(),
+      };
+      if (byDevice.has(deviceKey)) byDevice.delete(deviceKey);
+      byDevice.set(deviceKey, record);
+      while (byDevice.size > MAX_SCREENSHOTS_PER_SESSION) {
+        const oldestDevice = byDevice.keys().next().value;
+        if (oldestDevice === undefined) break;
+        byDevice.delete(oldestDevice);
+      }
+      while (screenshots.size > maxSessions) {
+        const oldestSession = screenshots.keys().next().value;
+        if (oldestSession === undefined) break;
+        screenshots.delete(oldestSession);
+      }
+      notify(key);
+      return record;
+    },
+
+    getScreenshot(session, thing, deviceId) {
+      const byDevice = screenshots.get(trackerKey(session, thing));
+      if (!byDevice || byDevice.size === 0) return null;
+      if (typeof deviceId === "string") {
+        const trimmed = deviceId.trim();
+        if (trimmed.length === 0) return null;
+        return byDevice.get(trimmed) ?? null;
+      }
+      let latest: TrackedLiveScreenshot | null = null;
+      for (const entry of byDevice.values()) {
+        if (latest === null || entry.seq > latest.seq) latest = entry;
+      }
+      return latest;
+    },
+
+    clearScreenshots(session, thing) {
+      const key = trackerKey(session, thing);
+      if (screenshots.delete(key)) {
+        notify(key);
+      }
+    },
+
     clear(session, thing) {
       const key = trackerKey(session, thing);
-      if (tasks.delete(key)) {
+      const deletedTask = tasks.delete(key);
+      const deletedShots = screenshots.delete(key);
+      if (deletedTask || deletedShots) {
         notify(key);
       }
     },

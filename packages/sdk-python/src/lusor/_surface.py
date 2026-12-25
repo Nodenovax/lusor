@@ -40,6 +40,31 @@ from .rest.api.app_installs import (
 )
 from .rest.api.billing import get_plan
 from .rest.api.catalog import get_catalog_app_icon, list_catalog_apps, search_ios_catalog
+from .rest.api.data import (
+    data_amazon_product,
+    data_amazon_search,
+    data_amazon_stealth_product,
+    data_amazon_stealth_search,
+    data_app_store_app,
+    data_app_store_charts,
+    data_app_store_reviews,
+    data_app_store_search,
+    data_google_maps_search,
+    data_google_shopping_search,
+    data_instagram_profile,
+    data_play_store_app,
+    data_play_store_reviews,
+    data_play_store_search,
+    data_tiktok_profile,
+    data_tiktok_search,
+    data_tiktok_video,
+    data_x_profile,
+    data_youtube_channel,
+    data_youtube_comments,
+    data_youtube_search,
+    data_youtube_transcript,
+    data_youtube_video,
+)
 from .rest.api.datasets import delete_dataset, get_dataset, list_datasets, promote_session_dataset, update_dataset
 from .rest.api.devices import (
     cancel_persistent_ip,
@@ -143,6 +168,14 @@ from .rest.api.sessions import (
 )
 from .rest.api.shell import device_shell
 from .rest.api.skills import create_skill, delete_skill, get_skill, list_skills, update_skill
+from .rest.api.webhooks import (
+    create_webhook,
+    delete_webhook,
+    list_webhooks,
+    rotate_webhook_secret,
+    rotate_workspace_webhook_signing_secret,
+    test_webhook,
+)
 from .rest.api.workspaces import get_me, get_workspace
 from .rest.models.abandon_number_order_body import AbandonNumberOrderBody
 from .rest.models.abandon_number_order_response_200 import AbandonNumberOrderResponse200
@@ -178,6 +211,50 @@ from .rest.models.create_routine_response_201 import CreateRoutineResponse201
 from .rest.models.create_session_input import CreateSessionInput
 from .rest.models.create_session_result import CreateSessionResult
 from .rest.models.create_skill_input import CreateSkillInput
+from .rest.models.data_amazon_product_input import DataAmazonProductInput
+from .rest.models.data_amazon_product_response import DataAmazonProductResponse
+from .rest.models.data_amazon_search_input import DataAmazonSearchInput
+from .rest.models.data_amazon_search_response import DataAmazonSearchResponse
+from .rest.models.data_amazon_stealth_product_input import DataAmazonStealthProductInput
+from .rest.models.data_amazon_stealth_search_input import DataAmazonStealthSearchInput
+from .rest.models.data_app_store_app_input import DataAppStoreAppInput
+from .rest.models.data_app_store_app_response import DataAppStoreAppResponse
+from .rest.models.data_app_store_charts_input import DataAppStoreChartsInput
+from .rest.models.data_app_store_charts_response import DataAppStoreChartsResponse
+from .rest.models.data_app_store_reviews_input import DataAppStoreReviewsInput
+from .rest.models.data_app_store_reviews_response import DataAppStoreReviewsResponse
+from .rest.models.data_app_store_search_input import DataAppStoreSearchInput
+from .rest.models.data_app_store_search_response import DataAppStoreSearchResponse
+from .rest.models.data_google_maps_search_input import DataGoogleMapsSearchInput
+from .rest.models.data_google_maps_search_response import DataGoogleMapsSearchResponse
+from .rest.models.data_google_shopping_search_input import DataGoogleShoppingSearchInput
+from .rest.models.data_google_shopping_search_response import DataGoogleShoppingSearchResponse
+from .rest.models.data_instagram_profile_input import DataInstagramProfileInput
+from .rest.models.data_instagram_profile_response import DataInstagramProfileResponse
+from .rest.models.data_play_store_app_input import DataPlayStoreAppInput
+from .rest.models.data_play_store_app_response import DataPlayStoreAppResponse
+from .rest.models.data_play_store_reviews_input import DataPlayStoreReviewsInput
+from .rest.models.data_play_store_reviews_response import DataPlayStoreReviewsResponse
+from .rest.models.data_play_store_search_input import DataPlayStoreSearchInput
+from .rest.models.data_play_store_search_response import DataPlayStoreSearchResponse
+from .rest.models.data_tiktok_profile_input import DataTiktokProfileInput
+from .rest.models.data_tiktok_profile_response import DataTiktokProfileResponse
+from .rest.models.data_tiktok_search_input import DataTiktokSearchInput
+from .rest.models.data_tiktok_search_response import DataTiktokSearchResponse
+from .rest.models.data_tiktok_video_input import DataTiktokVideoInput
+from .rest.models.data_tiktok_video_response import DataTiktokVideoResponse
+from .rest.models.data_x_profile_input import DataXProfileInput
+from .rest.models.data_x_profile_response import DataXProfileResponse
+from .rest.models.data_youtube_channel_input import DataYoutubeChannelInput
+from .rest.models.data_youtube_channel_response import DataYoutubeChannelResponse
+from .rest.models.data_youtube_comments_input import DataYoutubeCommentsInput
+from .rest.models.data_youtube_comments_response import DataYoutubeCommentsResponse
+from .rest.models.data_youtube_search_input import DataYoutubeSearchInput
+from .rest.models.data_youtube_search_response import DataYoutubeSearchResponse
+from .rest.models.data_youtube_transcript_input import DataYoutubeTranscriptInput
+from .rest.models.data_youtube_transcript_response import DataYoutubeTranscriptResponse
+from .rest.models.data_youtube_video_input import DataYoutubeVideoInput
+from .rest.models.data_youtube_video_response import DataYoutubeVideoResponse
 from .rest.models.dataset_list_response import DatasetListResponse
 from .rest.models.dataset_response import DatasetResponse
 from .rest.models.delete_dataset_response import DeleteDatasetResponse
@@ -310,8 +387,14 @@ from .rest.models.update_routine_response_200 import UpdateRoutineResponse200
 from .rest.models.update_session_input import UpdateSessionInput
 from .rest.models.update_skill_body import UpdateSkillBody
 from .rest.models.upload_file_response_201 import UploadFileResponse201
+from .rest.models.webhook_create_input import WebhookCreateInput
+from .rest.models.webhook_created_response import WebhookCreatedResponse
+from .rest.models.webhook_list_response import WebhookListResponse
+from .rest.models.webhook_secret_rotated_response import WebhookSecretRotatedResponse
+from .rest.models.webhook_test_response import WebhookTestResponse
 from .rest.models.workspace_scope_input import WorkspaceScopeInput
 from .rest.models.workspace_secret_list_response import WorkspaceSecretListResponse
+from .rest.models.workspace_webhook_signing_secret_rotated_response import WorkspaceWebhookSigningSecretRotatedResponse
 from .rest.types import UNSET, File, Unset
 
 if TYPE_CHECKING:
@@ -350,6 +433,301 @@ class AgentsTurns(_Group):
         """Cancel a turn that has not started."""
         return self._lusor._call(
             cancel_agent_turn.sync_detailed, False, id=id, session_id=session_id, body=_model(WorkspaceScopeInput, body)
+        )
+
+
+class DataAmazon(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def product(
+        self, *, body: DataAmazonProductInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAmazonProductResponse:
+        """Get public Amazon product details."""
+        return self._lusor._call(
+            data_amazon_product.sync_detailed,
+            False,
+            body=_model(DataAmazonProductInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def search(
+        self, *, body: DataAmazonSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAmazonSearchResponse:
+        """Search public Amazon products."""
+        return self._lusor._call(
+            data_amazon_search.sync_detailed,
+            False,
+            body=_model(DataAmazonSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def stealth_product(
+        self, *, body: DataAmazonStealthProductInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAmazonProductResponse:
+        """Get Amazon product details via stealth browser."""
+        return self._lusor._call(
+            data_amazon_stealth_product.sync_detailed,
+            False,
+            body=_model(DataAmazonStealthProductInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def stealth_search(
+        self, *, body: DataAmazonStealthSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAmazonSearchResponse:
+        """Search Amazon products via stealth browser."""
+        return self._lusor._call(
+            data_amazon_stealth_search.sync_detailed,
+            False,
+            body=_model(DataAmazonStealthSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataAppStore(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def search(
+        self, *, body: DataAppStoreSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAppStoreSearchResponse:
+        """Search Apple App Store apps."""
+        return self._lusor._call(
+            data_app_store_search.sync_detailed,
+            False,
+            body=_model(DataAppStoreSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def app(
+        self, *, body: DataAppStoreAppInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAppStoreAppResponse:
+        """Get Apple App Store app details."""
+        return self._lusor._call(
+            data_app_store_app.sync_detailed,
+            False,
+            body=_model(DataAppStoreAppInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def charts(
+        self, *, body: DataAppStoreChartsInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAppStoreChartsResponse:
+        """Get Apple App Store top charts."""
+        return self._lusor._call(
+            data_app_store_charts.sync_detailed,
+            False,
+            body=_model(DataAppStoreChartsInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def reviews(
+        self, *, body: DataAppStoreReviewsInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataAppStoreReviewsResponse:
+        """Get Apple App Store user reviews."""
+        return self._lusor._call(
+            data_app_store_reviews.sync_detailed,
+            False,
+            body=_model(DataAppStoreReviewsInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataGoogleMaps(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def search(
+        self, *, body: DataGoogleMapsSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataGoogleMapsSearchResponse:
+        """Search Google Maps places."""
+        return self._lusor._call(
+            data_google_maps_search.sync_detailed,
+            False,
+            body=_model(DataGoogleMapsSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataGoogleShopping(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def search(
+        self, *, body: DataGoogleShoppingSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataGoogleShoppingSearchResponse:
+        """Search Google Shopping products."""
+        return self._lusor._call(
+            data_google_shopping_search.sync_detailed,
+            False,
+            body=_model(DataGoogleShoppingSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataInstagram(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def profile(
+        self, *, body: DataInstagramProfileInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataInstagramProfileResponse:
+        """Get public Instagram profile and recent grid posts."""
+        return self._lusor._call(
+            data_instagram_profile.sync_detailed,
+            False,
+            body=_model(DataInstagramProfileInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataPlayStore(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def search(
+        self, *, body: DataPlayStoreSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataPlayStoreSearchResponse:
+        """Search Google Play Store apps."""
+        return self._lusor._call(
+            data_play_store_search.sync_detailed,
+            False,
+            body=_model(DataPlayStoreSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def app(
+        self, *, body: DataPlayStoreAppInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataPlayStoreAppResponse:
+        """Get Google Play Store app details."""
+        return self._lusor._call(
+            data_play_store_app.sync_detailed,
+            False,
+            body=_model(DataPlayStoreAppInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def reviews(
+        self, *, body: DataPlayStoreReviewsInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataPlayStoreReviewsResponse:
+        """Get Google Play Store user reviews."""
+        return self._lusor._call(
+            data_play_store_reviews.sync_detailed,
+            False,
+            body=_model(DataPlayStoreReviewsInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataTiktok(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def profile(
+        self, *, body: DataTiktokProfileInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataTiktokProfileResponse:
+        """Get public TikTok profile."""
+        return self._lusor._call(
+            data_tiktok_profile.sync_detailed,
+            False,
+            body=_model(DataTiktokProfileInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def video(
+        self, *, body: DataTiktokVideoInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataTiktokVideoResponse:
+        """Get public TikTok video details."""
+        return self._lusor._call(
+            data_tiktok_video.sync_detailed,
+            False,
+            body=_model(DataTiktokVideoInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def search(
+        self, *, body: DataTiktokSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataTiktokSearchResponse:
+        """Search public TikTok videos."""
+        return self._lusor._call(
+            data_tiktok_search.sync_detailed,
+            False,
+            body=_model(DataTiktokSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+
+class DataX(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def profile(
+        self, *, body: DataXProfileInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataXProfileResponse:
+        """Get public X profile and recent posts."""
+        return self._lusor._call(
+            data_x_profile.sync_detailed, False, body=_model(DataXProfileInput, body), idempotency_key=idempotency_key
+        )
+
+
+class DataYoutube(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def search(
+        self, *, body: DataYoutubeSearchInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataYoutubeSearchResponse:
+        """Search YouTube videos."""
+        return self._lusor._call(
+            data_youtube_search.sync_detailed,
+            False,
+            body=_model(DataYoutubeSearchInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def video(
+        self, *, body: DataYoutubeVideoInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataYoutubeVideoResponse:
+        """Get YouTube video metadata."""
+        return self._lusor._call(
+            data_youtube_video.sync_detailed,
+            False,
+            body=_model(DataYoutubeVideoInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def channel(
+        self, *, body: DataYoutubeChannelInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataYoutubeChannelResponse:
+        """Get YouTube channel profile."""
+        return self._lusor._call(
+            data_youtube_channel.sync_detailed,
+            False,
+            body=_model(DataYoutubeChannelInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def comments(
+        self, *, body: DataYoutubeCommentsInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataYoutubeCommentsResponse:
+        """Get YouTube video comments."""
+        return self._lusor._call(
+            data_youtube_comments.sync_detailed,
+            False,
+            body=_model(DataYoutubeCommentsInput, body),
+            idempotency_key=idempotency_key,
+        )
+
+    def transcript(
+        self, *, body: DataYoutubeTranscriptInput | dict[str, Any], idempotency_key: str | Unset = UNSET
+    ) -> DataYoutubeTranscriptResponse:
+        """Get YouTube video transcript."""
+        return self._lusor._call(
+            data_youtube_transcript.sync_detailed,
+            False,
+            body=_model(DataYoutubeTranscriptInput, body),
+            idempotency_key=idempotency_key,
         )
 
 
@@ -592,6 +970,20 @@ class Catalog(_Group):
     def get_app_icon(self, package: str, *, workspace_id: UUID | Unset = UNSET) -> File:
         """Get a catalog app's icon (binary image)."""
         return self._lusor._call(get_catalog_app_icon.sync_detailed, True, package=package, workspace_id=workspace_id)
+
+
+class Data(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+        self.amazon = DataAmazon(self._lusor)
+        self.app_store = DataAppStore(self._lusor)
+        self.google_maps = DataGoogleMaps(self._lusor)
+        self.google_shopping = DataGoogleShopping(self._lusor)
+        self.instagram = DataInstagram(self._lusor)
+        self.play_store = DataPlayStore(self._lusor)
+        self.tiktok = DataTiktok(self._lusor)
+        self.x = DataX(self._lusor)
+        self.youtube = DataYoutube(self._lusor)
 
 
 class Datasets(_Group):
@@ -1169,6 +1561,39 @@ class Skills(_Group):
         return cast(None, self._lusor._call(delete_skill.sync_detailed, False, id=id))
 
 
+class Webhooks(_Group):
+    def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
+        super().__init__(lusor, device, session)
+
+    def create(self, *, body: WebhookCreateInput | dict[str, Any]) -> WebhookCreatedResponse:
+        """Create a run webhook subscription."""
+        return self._lusor._call(create_webhook.sync_detailed, False, body=_model(WebhookCreateInput, body))
+
+    def list(self, *, workspace_id: UUID | Unset = UNSET) -> WebhookListResponse:
+        """List workspace run webhook subscriptions."""
+        return self._lusor._call(list_webhooks.sync_detailed, True, workspace_id=workspace_id)
+
+    def rotate_signing_secret(
+        self, *, workspace_id: UUID | Unset = UNSET
+    ) -> WorkspaceWebhookSigningSecretRotatedResponse:
+        """Initialize or rotate the workspace callbackUrl signing secret."""
+        return self._lusor._call(
+            rotate_workspace_webhook_signing_secret.sync_detailed, False, workspace_id=workspace_id
+        )
+
+    def delete(self, id: UUID, *, workspace_id: UUID | Unset = UNSET) -> None:
+        """Delete a run webhook subscription."""
+        return cast(None, self._lusor._call(delete_webhook.sync_detailed, False, id=id, workspace_id=workspace_id))
+
+    def rotate_secret(self, id: UUID, *, workspace_id: UUID | Unset = UNSET) -> WebhookSecretRotatedResponse:
+        """Rotate a webhook subscription signing secret."""
+        return self._lusor._call(rotate_webhook_secret.sync_detailed, False, id=id, workspace_id=workspace_id)
+
+    def test(self, id: UUID, *, workspace_id: UUID | Unset = UNSET) -> WebhookTestResponse:
+        """Send a synthetic signed test webhook."""
+        return self._lusor._call(test_webhook.sync_detailed, False, id=id, workspace_id=workspace_id)
+
+
 class Workspaces(_Group):
     def __init__(self, lusor: Lusor, device: Device | None = None, session: Session | None = None) -> None:
         super().__init__(lusor, device, session)
@@ -1522,6 +1947,7 @@ class _Resources:
         self.agents = Agents(self._lusor)
         self.billing = Billing(self._lusor)
         self.catalog = Catalog(self._lusor)
+        self.data = Data(self._lusor)
         self.datasets = Datasets(self._lusor)
         self.devices = Devices(self._lusor)
         self.emails = Emails(self._lusor)
@@ -1538,6 +1964,7 @@ class _Resources:
         self.secrets = Secrets(self._lusor)
         self.sessions = Sessions(self._lusor)
         self.skills = Skills(self._lusor)
+        self.webhooks = Webhooks(self._lusor)
         self.workspaces = Workspaces(self._lusor)
 
 

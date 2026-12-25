@@ -1,21 +1,22 @@
 ---
 title: "Make"
-description: "Connect Make scenarios to Lusor using Make's built-in MCP Client at https://mcp.lusor.ai/mcp or HTTP > Make a request with X-Api-Key, Tools > Sleep and GET polling."
+description: "Connect Make scenarios to Lusor using Make's built-in MCP Client, signed outbound webhooks (callbackUrl or /v1/webhooks), or HTTP > Make a request with Sleep and GET polling."
 ---
 
-Connect Make scenarios to real iPhones, Android phones, and hosted Lusor Cloud Phones in two ways:
+Connect Make scenarios to real iPhones, Android phones, and hosted Lusor Cloud Phones in three ways:
 
 - **Make MCP Client (built-in)**: connect Make's built-in **MCP Client** app to `https://mcp.lusor.ai/mcp` over Streamable HTTP for fixed tool calls (`Call a tool`) or AI-routed calls (`Execute an action with AI`).
 - **HTTP > Make a request + Tools > Sleep**: call synchronous Lusor `/v1` routes directly, or start async tasks (`HTTP 202`), pause with **Tools > Sleep**, and poll the matching `GET` status route by task `id` without re-POSTing.
+- **Signed outbound webhooks (Webhooks > Custom webhook)**: pass a verifying HTTPS receiver URL (or a Make **Webhooks > Custom webhook** configured with **Get request headers** and **JSON pass-through** plus a signature verification step before handling any payload) in `callbackUrl` on `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (on enabled workspaces), or register it once via `/v1/webhooks`, so Lusor triggers your scenario when the run finishes.
 
 <Note>
-Native outbound webhook callbacks from Lusor are not yet generally available. Make scenarios use synchronous routes (`GET /v1/devices`, `POST /v1/map`), bounded **Tools > Sleep** plus `GET` status polling, or Make's **MCP Client** app today.
+Lusor supports live signed outbound HTTP callbacks (`callbackUrl` on `POST /v1/agent`, `/v1/crawl`, `/v1/scrape`, and `/v1/search` on enabled workspaces, or persistent `/v1/webhooks` subscriptions) that push to a verifying HTTPS receiver URL, or to a Make **Webhooks > Custom webhook** configured with **Get request headers**, **JSON pass-through**, and a signature verification step before handling any payload. These are generic signed HTTP webhooks rather than a native Lusor Make trigger app. `/v1/interact` does not emit run webhooks; use synchronous steps or `GET /v1/interact/{id}` polling for `/v1/interact`. See [Webhooks](/core/webhooks).
 </Note>
 
 ## Prerequisites
 
 - **Make account** with access to the built-in **MCP Client**, **HTTP**, and **Tools** apps.
-- **Lusor workspace API key** (for all 26 API-key MCP tools and every `/v1` REST route) or a Lusor account (for OAuth MCP with 19 tools). Create API keys in the [Lusor app](https://app.lusor.ai) under **Settings**, then **API Keys**. Keys start with `lusor_` and are shown once. See [Authentication](/authentication).
+- **Lusor workspace API key** (for all 27 API-key MCP tools and every `/v1` REST route) or a Lusor account (for OAuth MCP with 20 tools). Create API keys in the [Lusor app](https://app.lusor.ai) under **Settings**, then **API Keys**. Keys start with `lusor_` and are shown once. See [Authentication](/authentication).
 - **A connected phone.** Pair your own iPhone or Android phone, or add a hosted [Lusor Cloud Phone](/phones/personal-vs-cloud) under **Phones**. A single-phone workspace uses its only phone when `device` is omitted. When your workspace has more than one phone, read its id from `GET /v1/devices` or `lusor_list_phones` and include `device` (REST) or `phone_id` (MCP).
 
 ## Option 1: Make's built-in MCP Client (Streamable HTTP)
@@ -33,8 +34,8 @@ https://mcp.lusor.ai/mcp
 ```
 
 4. Choose your authentication method:
-   - **API key (26 tools)**: paste your `lusor_...` workspace key into **API Key / Access token**. This grants all 26 workspace API-key tools (the 19 core tools plus 7 Cloud Phone management, catalog app install, and `/v1` API tools).
-   - **OAuth (19 tools)**: leave the token field empty if Make prompts for OAuth sign-in, click **Save**, and authorize your Lusor workspace in the browser. Make's MCP OAuth redirect URI is `https://www.make.com/oauth/cb/mcp`. OAuth exposes 19 tools and refuses the 7 API-key-only tools.
+   - **API key (27 tools)**: paste your `lusor_...` workspace key into **API Key / Access token**. This grants all 27 workspace API-key tools (the 20 core tools plus 7 Cloud Phone management, catalog app install, and `/v1` API tools).
+   - **OAuth (20 tools)**: leave the token field empty if Make prompts for OAuth sign-in, click **Save**, and authorize your Lusor workspace in the browser. Make's MCP OAuth redirect URI is `https://www.make.com/oauth/cb/mcp`. OAuth exposes 20 tools and refuses the 7 API-key-only tools.
 
 ### 2. Verify with `Call a tool` before AI routing
 
@@ -109,6 +110,24 @@ Make caps a single scenario execution at **5 minutes on Free plans** and **40 mi
 
 Each phone runs one task at a time and queues additional `scrape`, `search`, `agent`, `crawl`, and address-start `interact` tasks per phone for up to 15 minutes before expiring uncharged with `queue_expired`. Paused phones do not queue and answer `409 device_paused`. If `GET /v1/scrape/{id}`, `GET /v1/search/{id}`, or `GET /v1/agent/{id}` returns HTTP `503` `result_unavailable`, treat it as a terminal read error and inspect the task before starting a new run.
 
+## Option 3: Signed outbound webhooks (Webhooks > Custom webhook)
+
+Avoid Sleep and Repeater loops for `agent`, `crawl`, `scrape`, and `search` runs by triggering a Make scenario directly from Lusor's signed HTTPS callbacks. This uses Lusor's generic signed HTTP webhooks rather than a native Lusor Make trigger app.
+
+1. Set up a verified HTTPS receiver for your Make scenario:
+   - Signature verification on `lusor-timestamp` (skew check) and `lusor-signature` (HMAC-SHA256 over `${lusor-timestamp}.${rawBody}`) against the exact raw request body is mandatory before parsing the payload, checking `event.type`, recording the verified JSON body's top-level `id` (`event.id`) for deduplication, fetching truncated results, or forwarding downstream.
+   - In Make, **Webhooks > Custom webhook** exposes headers when **Get request headers** is enabled under **Advanced settings** and exposes the raw JSON string when **JSON pass-through** is enabled. If your Custom webhook setup does not expose the exact raw request body for HMAC verification, route callbacks through a small HTTPS verifier endpoint (such as a Worker or Edge function) that checks `lusor-timestamp` and `lusor-signature` before forwarding to your `https://hook....make.com/...` URL.
+2. Connect your HTTPS receiver URL to Lusor in either of two ways:
+   - **Per-run `callbackUrl`**: include `"callbackUrl": "https://..."` in your `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (enabled workspaces) request body. Initialize your workspace signing secret once with `POST /v1/webhooks/signing-secret/rotate`.
+   - **Workspace subscription**: register the URL once via `POST /v1/webhooks` with `"events": ["run.completed", "run.failed"]` and optional `"kinds": ["agent", "crawl", "scrape", "search"]`, then send a 0-credit synthetic check with `POST /v1/webhooks/{id}/test` (5 requests per minute per workspace/caller pair, returning HTTP `429` when exceeded) so Make learns the payload schema. HTTP `200` only means Lusor ran the test attempt, so confirm `data.delivered === true` (and inspect `data.httpStatus` and `data.error` on failure).
+3. Handle `webhook.test`, deduplicate retries, and fetch truncated payloads only after signature verification passes:
+   - Check `event.type` first. Synthetic test deliveries use `type: "webhook.test"` with `run.status: "completed"` and `run.deviceId: null`. Place a Make filter before business processing, or on every business route after a **Flow Control > Router**, that requires `event.type` to be `run.completed` or `run.failed` and explicitly excludes `event.type = webhook.test`. If you also return a **Webhooks > Webhook response** with HTTP `2xx` for `webhook.test` on a separate Router branch, still filter `event.type != webhook.test` on every business route, including deduplication and truncated-result fetches, because Make's Router evaluates every matching branch and a Webhook Response does not stop scenario execution.
+   - Store the **verified JSON body's top-level `id`** (`event.id`, for example `evt_...`) in a Make Data Store to deduplicate retries after verification succeeds. Never rely on the unsigned `lusor-event-id` header alone, because `lusor-event-id` is outside the HMAC input (which signs only `lusor-timestamp` and the raw body). Use the verified JSON body's top-level `id` (`event.id`) for deduplication only.
+   - If the serialized webhook body exceeds **256 KB**, Lusor omits `run.data` and sets `run.truncated: true`. Add a **Flow Control > Router** branch filtered on `run.truncated = true` and allowlisted `run.kind` (`agent`, `crawl`, `scrape`, or `search`) that calls **HTTP > Make a request** (`GET` on `https://api.lusor.ai/v1/{{run.kind}}/{{encodeURL(run.id)}}` using verified `run.kind` and `run.id`, never `event.id`, with your `X-Api-Key` keychain and **Allow redirects** set to **No**). Never blindly send your Lusor API key to an unverified `run.resultUrl` string. The `GET` call returns the full status response (`data` for `agent` and `crawl`, or top-level `markdown`, `json`, `videos`, `warning`, `metadata`, and `error` for `scrape` and `search`).
+4. For `/v1/interact`, continue using Option 1 or Option 2; `/v1/interact` does not support `callbackUrl` or emit run webhooks.
+
+See [Webhooks](/core/webhooks) for verification code examples, header details, retry timing, and auto-disable rules.
+
 ## Common failures and recovery
 
 | Symptom | Cause | Fix |
@@ -124,16 +143,16 @@ Each phone runs one task at a time and queues additional `scrape`, `search`, `ag
 ## Next steps
 
 <CardGroup cols={2}>
+  <Card title="Webhooks" icon="bolt" href="/core/webhooks">
+    Set up callbackUrl or /v1/webhooks subscriptions, verify HMAC-SHA256 signatures, and fetch truncated results.
+  </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Create workspace API keys and review header and workspace scoping rules.
-  </Card>
-  <Card title="Scrape" icon="file-lines" href="/core/scrape">
-    Read app screens into Markdown, page-checked JSON fields, and screenshots.
   </Card>
   <Card title="Interact" icon="arrow-pointer" href="/interact">
     Run multi-turn prompt, code, or 0-based direct actions on real phones.
   </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools and 26 API-key tools on the Lusor MCP server.
+    Review all 20 OAuth tools and 27 API-key tools on the Lusor MCP server.
   </Card>
 </CardGroup>

@@ -630,6 +630,7 @@ export const LusorLiveView = lusorPlugin.remote(
       readFrame: method(obj({ seq: int({ min: 0 }), epoch: int({ min: 0 }) }), union([LiveFramePayloadSchema, nul()])),
       startStream: method(obj({ deviceId: str({ min: 1, max: 512 }) }), LiveViewStateSchema),
       stopStream: method(obj({}), LiveViewStateSchema),
+      refreshScreenshot: method(obj({ deviceId: str({ min: 1, max: 512 }) }), LiveViewStateSchema),
       tap: method(
         obj({
           deviceId: str({ min: 1, max: 512 }),
@@ -650,7 +651,7 @@ export const LusorLiveView = lusorPlugin.remote(
       stopTask: method(obj({ taskId: str({ min: 1, max: 255 }) }), obj({ ok: bool(), status: str() })),
     },
     ticks: {
-      control: { gives: ["startStream", "stopStream", "tap", "key", "stopTask"] },
+      control: { gives: ["startStream", "stopStream", "refreshScreenshot", "tap", "key", "stopTask"] },
     },
   },
   { linger: false },

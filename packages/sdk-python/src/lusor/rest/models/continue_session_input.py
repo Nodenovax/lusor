@@ -7,6 +7,7 @@ from uuid import UUID
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="ContinueSessionInput")
@@ -19,11 +20,17 @@ class ContinueSessionInput:
         prompt (str): The follow-up message.
         max_duration_secs (int | Unset): Optional cap on the follow-up run's duration, in seconds. The server applies
             its own upper bound.
+        skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+            `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+            (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+            Omitted on a new run defaults to `en`; omitted on a continuation turn
+            inherits the session's persisted skill language.
         workspace_id (UUID | Unset): Optional for workspace-scoped API keys.
     """
 
     prompt: str
     max_duration_secs: int | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
     workspace_id: UUID | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -31,6 +38,10 @@ class ContinueSessionInput:
         prompt = self.prompt
 
         max_duration_secs = self.max_duration_secs
+
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
 
         workspace_id: str | Unset = UNSET
         if not isinstance(self.workspace_id, Unset):
@@ -45,6 +56,8 @@ class ContinueSessionInput:
         )
         if max_duration_secs is not UNSET:
             field_dict["maxDurationSecs"] = max_duration_secs
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
         if workspace_id is not UNSET:
             field_dict["workspaceId"] = workspace_id
 
@@ -57,6 +70,13 @@ class ContinueSessionInput:
 
         max_duration_secs = d.pop("maxDurationSecs", UNSET)
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
         _workspace_id = d.pop("workspaceId", UNSET)
         workspace_id: UUID | Unset
         if isinstance(_workspace_id, Unset):
@@ -67,6 +87,7 @@ class ContinueSessionInput:
         continue_session_input = cls(
             prompt=prompt,
             max_duration_secs=max_duration_secs,
+            skill_language=skill_language,
             workspace_id=workspace_id,
         )
 

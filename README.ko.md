@@ -13,58 +13,55 @@
   <a href="https://discord.gg/9tET4gQPV4"><img src="https://img.shields.io/badge/Join%20the%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
-[English](README.md) · **한국어**
+[English](README.md) | **한국어 (Korean)**
 
-**Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi 같은 AI 클라이언트나 `@lusor/sdk`, `npx lusor-ai` 코드로 실제 iPhone과 Android 앱을 제어하고 데이터를 읽습니다.** 시뮬레이터는 직접 빌드한 앱을 테스트할 때 씁니다. Lusor는 실제 사용자가 쓰는 앱을 다룹니다. iOS 시뮬레이터에는 App Store 설치 앱이나 로그인된 실제 사용자 상태가 없지만, Lusor는 본인 폰이나 클라우드의 Lusor Phone에서 실제 iOS와 Android 앱을 스크랩하고 크롤링하며 조작합니다. 흐름이 정해진 작업은 Playwright 스타일의 결정적 `page.*` 스크립트로 빠르게 실행하고, 화면이 바뀔 때만 AI 에이전트로 전환하며, Android Chrome에는 CDP로 Playwright를 직접 연결할 수 있습니다.
+**Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi에서, 또는 `@lusor/sdk`와 `npx lusor-ai` 코드로 실제 iPhone과 Android 앱을 제어하세요.** 시뮬레이터는 직접 만든 앱을 테스트합니다. Lusor는 사람들이 실제로 사용하는 앱을 실행합니다. iOS 시뮬레이터는 직접 컴파일한 앱만 실행하며 App Store 설치나 로그인된 사용자 상태를 갖지 않습니다. Lusor는 본인 폰이나 클라우드의 Lusor Phone에서 실제 iOS와 Android 앱을 스크랩하고 크롤링하며 조작합니다. 흐름이 정해진 작업은 Playwright 스타일의 결정적 `page.*` 스크립트로 실행하고, 화면이 바뀌면 AI 에이전트로 폴백하며, Android Chrome에는 CDP로 Playwright를 직접 연결할 수 있습니다.
 
 | 시작 방법 | 명령어 또는 URL |
 | --- | --- |
-| 오픈소스 로컬 CLI (MIT) | `npx lusor-ai` |
-| 무료 본인 폰 Remote MCP | `https://mcp.lusor.ai/mcp` |
-| Kits 및 App Skills 설치 | `npx skills add lusor-ai/lusor` |
+| 로컬 CLI | `npx lusor-ai` |
+| Remote MCP | `https://mcp.lusor.ai/mcp` |
+| Kits 및 App Skills | `npx skills add lusor-ai/lusor` |
 
-- **MIT 오픈소스 로컬 Android CLI.** Lusor 계정이나 Mac 없이 Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터로 `npx lusor-ai`를 실행합니다.
-- **MIT 오픈소스 로컬 iPhone CLI.** Mac과 Xcode에서 Lusor WebDriverAgent 러너를 띄워 격리 터널 (`--wda-url`, 암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy`, iOS 시뮬레이터로 본인 iPhone을 제어합니다. 공유 Wi-Fi LAN 바인딩은 거부됩니다.
-- **무료 본인 폰 Remote MCP.** `https://mcp.lusor.ai/mcp`로 Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi에 본인 iPhone과 Android를 연결합니다. 무료 플랜은 월 포함 크레딧과 플랜 한도를 제공하며(초과 사용 기본 꺼짐), 본인 폰에서는 클라우드 폰 시간이 차감되지 않습니다.
-- **개인 iPhone 페어링.** iOS 27에서는 TestFlight 베타 앱으로 PC 없이 Wi-Fi 페어링이 가능하며(Lusor 계정 필요), iOS 17부터 26까지는 Lusor for Mac으로 페어링합니다. Android는 Lusor Launcher로 연결합니다.
-- **선택형 전용 클라우드 폰 (Lusor Cloud).** 로컬 기기 없이 호스팅된 미국/클라우드 Android(대당 월 $40)와 Cloud iPhone을 사용할 수 있습니다(Lusor 계정 및 플랜 필요).
-- **옵트인 로컬 녹화.** 로컬 CLI는 `--record` 플래그를 넘길 때만 `recording.mp4`와 `steps.json`을 로컬 머신에 저장합니다.
-- **AndroidWorld 벤치마크.** 2026년 11월 9일 프로덕션 Lusor 빌드 기준으로 Mobilerun 채점기 116/116, Google 원본 채점기 114/116을 기록했습니다(작업당 중앙값 48.2초, 전체 116개 작업 모델 비용 $2.95). [AndroidWorld 결과 보기](https://lusor.ai/benchmarks/androidworld). 이 저장소의 오픈소스 CLI와 로컬 러너는 별도 벤치마크를 측정하지 않았습니다.
+- **로컬 Android CLI.** Mac이나 Lusor 계정 없이 Wi-Fi (`adb connect` 또는 무선 디버깅), USB `adb`, Android 에뮬레이터에서 `npx lusor-ai`를 실행합니다.
+- **로컬 iPhone CLI.** iPhone에서 `npx lusor-ai`를 로컬로 실행하려면 Mac과 Xcode에서 Lusor WebDriverAgent 러너를 실행해 격리 터널 (`--wda-url`), USB `iproxy`, 또는 iOS 시뮬레이터로 연결합니다.
+- **iOS 27 개인 iPhone 페어링.** TestFlight 베타 앱으로 컴퓨터 없이 Wi-Fi로 iPhone을 페어링하며 Lusor 계정이 필요합니다. iOS 17부터 26까지는 Lusor for Mac으로 페어링합니다.
+- **Lusor Cloud 폰.** 호스팅된 Cloud Android 폰(대당 월 $40)은 로컬 하드웨어가 필요 없으며 Lusor 계정과 플랜이 필요합니다.
+- **옵트인 로컬 녹화.** 로컬 CLI 실행은 `--record`를 전달할 때만 영상을 녹화하며 `recording.mp4`와 `steps.json`을 내 컴퓨터에 저장합니다.
+- **AndroidWorld 벤치마크.** 2026년 11월 9일 프로덕션 Lusor 빌드는 Mobilerun 채점기 기준 AndroidWorld 116/116, Google 원본 채점기 기준 114/116을 기록했으며 작업당 중앙값 48.2초, 전체 모델 비용 $2.95를 달성했습니다. [AndroidWorld 결과](https://lusor.ai/benchmarks/androidworld)를 참고하세요. 이 저장소의 오픈소스 CLI와 로컬 러너는 별도로 벤치마크하지 않았습니다.
 
-[문서](https://docs.lusor.ai) · [llms.txt](https://docs.lusor.ai/llms.txt) · [실제 폰에서 Playwright 쓰기](https://docs.lusor.ai/playwright) · [도구 비교](#다른-도구와의-비교)
+[문서](https://docs.lusor.ai) · [llms.txt](https://docs.lusor.ai/llms.txt) · [실제 폰에서 Playwright 사용하기](https://docs.lusor.ai/playwright) · [다른 도구와의 비교](#다른-도구와의-비교)
 
 새 릴리스 소식을 받으려면 이 저장소에 Star를 눌러 두세요.
 
-## AI 에이전트로 1분 셋업 (프롬프트 1개)
+## AI 에이전트로 설정하기 (프롬프트 1개)
 
-Claude Code, Codex, Cursor, ChatGPT, Grok, Hermes, OpenCode, Pi에 아래 프롬프트를 그대로 붙여 넣으세요.
+Claude Code, Codex, Cursor, ChatGPT, Grok, Hermes, OpenCode, 또는 Pi에 다음 프롬프트를 붙여 넣으세요.
 
 ```text
-내 iPhone 또는 Android에 Lusor를 설정해 줘. https://lusor.ai/agent-onboarding/SKILL.md 문서를 읽고, 로컬 CLI 또는 Lusor MCP로 폰을 연결하는 과정을 안내한 다음, 설정(Settings) 화면을 한 번 읽어 연결을 확인해 줘. 설정 파일을 바꾸거나 크레딧을 쓰기 전에는 먼저 물어봐 줘.
+내 iPhone 또는 Android에 Lusor를 설정해 줘. https://lusor.ai/agent-onboarding/SKILL.md 문서를 읽고, 로컬 CLI 또는 Lusor MCP로 폰을 연결하는 과정을 안내한 다음, 설정(Settings) 화면을 한 번 읽어 연결을 확인해 줘. 설정을 바꾸거나 크레딧을 쓰기 전에는 먼저 물어봐 줘.
 ```
 
 전체 안내: [onboarding.md](onboarding.md) · [lusor.ai/agent-onboarding/SKILL.md](https://lusor.ai/agent-onboarding/SKILL.md)
 
-## Pi 런타임 기반 아키텍처
+## Pi 기반 아키텍처
 
-Lusor는 [Pi](https://pi.dev) 코딩 에이전트 런타임 (`@earendil-works/pi-coding-agent`) 위에서 동작합니다. 하나의 공유 `InteractEngine`이 코딩 에이전트, `@lusor/sdk`, `npx lusor-ai`를 결정적 `page.*` 스크립트, 세대별 `{ ref, seq }` 스냅샷 참조, 실제 Android 및 iPhone 드라이버와 연결합니다. 자세한 구조는 [lusor.ai/blog/built-on-pi](https://lusor.ai/blog/built-on-pi)에서 확인할 수 있습니다.
+Lusor는 [Pi](https://pi.dev) 코딩 에이전트 런타임 (`@earendil-works/pi-coding-agent`) 위에서 동작합니다. 하나의 공유 `InteractEngine` 코어가 코딩 에이전트, `@lusor/sdk`, `npx lusor-ai`를 결정적 `page.*` 스크립트, 세대별 `{ ref, seq }` 스냅샷 참조, 실제 Android 및 iPhone 드라이버와 연결합니다. 아키텍처 설명은 [lusor.ai/blog/built-on-pi](https://lusor.ai/blog/built-on-pi)에서 읽을 수 있습니다.
 
 ```text
 코딩 에이전트 / @lusor/sdk / npx lusor-ai
-  -> Pi 에이전트 루프 + InteractEngine
-  -> page.* 스크립트 + 세대별 { ref, seq } 스냅샷 참조
+  -> Pi 에이전트 루프 + InteractEngine 코어
+  -> page.* 코드 + 세대별 { ref, seq } 스냅샷 참조
   -> Android 드라이버 (Wi-Fi, USB, 에뮬레이터) | iPhone 드라이버 (격리 터널 WDA, USB, 시뮬레이터)
-  -> 또는 Lusor Cloud (호스팅 Android/iPhone, Vault, SMS/Agent Mail, Lusor Internet)
+  -> 또는 Lusor Cloud (호스팅 Android/iPhone, Vault, SMS/Mail, Lusor Internet)
 ```
 
-## 회원가입 없이 본인 폰에서 바로 시작 (로컬 CLI)
+## 본인 폰에서 빠르게 시작하기 (회원가입 불필요)
 
-Lusor 계정 없이 내 컴퓨터에서 실제 폰을 바로 제어할 수 있습니다. 로컬 제어는 Android의 Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터와 iPhone의 Mac + Xcode WebDriverAgent 격리 터널 (`--wda-url`, 예: 암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy`, iOS 시뮬레이터를 모두 지원합니다.
-
-결정적 `--direct`, `--code`, `--code-file` 실행과 `scrape`는 모델 API 키가 필요 없습니다. 자연어 `run`과 `interact --prompt`를 쓸 때만 본인의 모델 키를 설정합니다.
+Lusor 계정 없이 실제 폰에서 Lusor를 로컬로 실행합니다. 로컬 제어는 Android의 Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터와 iPhone의 격리 터널 WebDriverAgent (`--wda-url`, 예: 암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy`, iOS 시뮬레이터에서 동작합니다.
 
 ```bash
-# 1. 연결된 Android 폰과 iPhone WDA 러너 목록 확인
+# 1. 연결된 Android 폰과 iPhone WDA 러너 목록 조회
 npx lusor-ai devices
 
 # 2. 모델 키 없이 앱 화면을 Markdown으로 읽기
@@ -73,10 +70,6 @@ npx lusor-ai scrape app://settings --formats markdown
 # 3. 세대별 { ref, seq } 스냅샷 참조로 화면을 읽고 요소 탭하기
 ID=$(npx lusor-ai interact app://settings --direct '[{"type":"state"}]' | jq -r .id)
 npx lusor-ai interact --id "$ID" --direct '{"type":"tap","ref":"e2","seq":1}' --formats markdown
-
-# 4. Playwright 스타일 page.* 스크립트 실행 (--code 또는 --code-file)
-npx lusor-ai interact --id "$ID" --code 'const snap = await page.snapshot(); return snap.elements.length;'
-printf 'const snap = await page.snapshot();\nreturn snap.elements.slice(0, 5).map((e) => e.text);\n' | npx lusor-ai interact --id "$ID" --code-file -
 npx lusor-ai interact --id "$ID" --stop
 ```
 
@@ -113,34 +106,26 @@ npx lusor-ai interact --id "$ID" --stop
 }
 ```
 
-### Android Chrome CDP (Playwright 연결)
+### 코딩 에이전트에 Lusor 추가하기
 
-Android 폰에서 실행 중인 Chrome의 DevTools Protocol을 로컬 포트로 포워딩해 Playwright를 그대로 붙일 수 있습니다.
-
-```bash
-npx lusor-ai browser
-```
-
-## AI 코딩 에이전트 및 MCP 클라이언트 연결
-
-한 줄 명령으로 모든 Lusor Kits와 App Skills를 코딩 에이전트에 설치할 수 있습니다.
+한 번의 명령으로 모든 Lusor Kits와 App Skills를 코딩 에이전트에 설치합니다.
 
 ```bash
 npx skills add lusor-ai/lusor
 ```
 
-본인 iPhone이나 Android를 Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi 같은 AI 앱에 연결하려면 Remote MCP 서버(`https://mcp.lusor.ai/mcp`)를 추가하세요. Lusor 계정으로 OAuth 로그인하므로 AI 앱에 API 키를 넘길 필요가 없습니다. 무료 플랜은 월 포함 크레딧과 플랜 한도를 제공하며(초과 사용 기본 꺼짐), 본인 폰 연결에는 클라우드 폰 시간이 차감되지 않습니다. Pi 사용자는 [`packages/pi`](packages/pi)의 MIT 확장 `@lusor/pi-phone-use`를 직접 설치할 수도 있습니다.
+`https://mcp.lusor.ai/mcp`의 Lusor MCP 서버를 통해 폰을 AI 앱에 연결하거나(Lusor 계정으로 로그인하므로 AI 앱은 키를 보지 않습니다), [`packages/pi`](packages/pi)에서 MIT 라이선스 Pi 확장 `@lusor/pi-phone-use`를 설치하세요.
 
-| 클라이언트 | 연결 방법 |
+| 앱 | Lusor 추가 방법 |
 | --- | --- |
 | [Claude Code](https://docs.lusor.ai/connect/claude) | `claude mcp add --transport http lusor https://mcp.lusor.ai/mcp` |
-| [Codex](https://docs.lusor.ai/connect/codex) | `codex mcp add lusor --url https://mcp.lusor.ai/mcp`, 이어서 `codex mcp login lusor` |
-| [Pi](https://docs.lusor.ai/connect/pi) | `pi mcp add lusor --url https://mcp.lusor.ai/mcp`, 이어서 `pi mcp login lusor` (또는 `@lusor/pi-phone-use`) |
+| [Codex](https://docs.lusor.ai/connect/codex) | `codex mcp add lusor --url https://mcp.lusor.ai/mcp` 실행 후 `codex mcp login lusor` |
+| [Pi](https://docs.lusor.ai/connect/pi) | `pi mcp add lusor --url https://mcp.lusor.ai/mcp` 실행 후 `pi mcp login lusor` (또는 `@lusor/pi-phone-use`) |
 | [Hermes](https://docs.lusor.ai/connect/hermes) | `hermes mcp add --url https://mcp.lusor.ai/mcp --auth oauth lusor` |
 | [Cursor](https://docs.lusor.ai/connect/cursor) | [Cursor에 Lusor 추가](cursor://anysphere.cursor-deeplink/mcp/install?name=lusor&config=eyJ1cmwiOiJodHRwczovL21jcC5sdXNvci5haS9tY3AifQ==) |
-| [Claude](https://docs.lusor.ai/connect/claude), [ChatGPT](https://docs.lusor.ai/connect/chatgpt), [Grok](https://docs.lusor.ai/connect/grok) | 커스텀 커넥터 URL에 `https://mcp.lusor.ai/mcp` 입력 |
+| [Claude](https://docs.lusor.ai/connect/claude), [ChatGPT](https://docs.lusor.ai/connect/chatgpt), [Grok](https://docs.lusor.ai/connect/grok) | `https://mcp.lusor.ai/mcp`로 커스텀 커넥터 추가 |
 
-문서를 직접 읽는 코딩 에이전트에는 [docs.lusor.ai/llms.txt](https://docs.lusor.ai/llms.txt)와 [AI 에이전트용 문서](https://docs.lusor.ai/connect/for-agents)를 연결하세요.
+문서를 직접 읽는 코딩 에이전트에는 [docs.lusor.ai/llms.txt](https://docs.lusor.ai/llms.txt)와 [AI 에이전트용 문서](https://docs.lusor.ai/connect/for-agents)를 안내하세요.
 
 ---
 
@@ -148,22 +133,28 @@ npx skills add lusor-ai/lusor
 
 이 저장소는 모바일 자동화 지식을 두 개의 MIT 라이선스 레이어로 나눕니다.
 
-- **App Skills ([`skills/`](skills)).** 개별 앱에서 버튼 위치, 검증된 조작 순서, 피해야 할 함정을 간결하게 정리한 내비게이션 매뉴얼입니다.
-- **Lusor Kits ([`kits/`](kits)).** 결정적 `page.*` 스크립트, 화면이 달라졌을 때의 Pi 에이전트 폴백, 선언된 권한과 일시정지 게이트, JSON Schema (`output.schema.json`), 실제 폰 검증 결과 (`sample-output.json`)를 하나로 묶은 실행 가능한 작업 단위입니다.
+- **App Skills ([`skills/`](skills)).** 한 앱 안에서 조작 요소가 어디에 있는지, 어떤 단계가 동작하는지, 어떤 함정을 피해야 하는지를 에이전트에 알려주는 간결한 앱별 내비게이션 매뉴얼입니다.
+- **Lusor Kits ([`kits/`](kits)).** 결정적 `page.*` 스크립트, 화면이 달라졌을 때의 Pi 에이전트 폴백, 선언된 기능 권한과 일시정지 게이트, JSON Schema (`output.schema.json`), 검증된 실제 폰 출력 (`sample-output.json`)을 묶은 실행 가능한 결과 중심 작업입니다.
+
+한국어 스킬을 한 언어 복사본으로 깔끔하게 설치하려면 `lusor-ai` CLI를 실행하세요.
+
+```bash
+npx lusor-ai skills install --lang ko
+```
 
 ### 제공되는 Kits
 
 | Kit | 권한 | 일시정지 게이트 | 반환 결과 |
 | --- | --- | --- | --- |
-| [`mobile-qa-checkout`](kits/mobile-qa-checkout) | `read`, `act` | 명시적 요청 없이는 Finish를 누르기 전 Checkout Overview에서 멈춤 | 품목 목록, 소계, 세금, 총액, `finishVisible`, `finishTapped` |
-| [`amazon-price-compare`](kits/amazon-price-compare) | `read` | 읽기 전용. 명시적 요청 없이는 장바구니 담기나 주문 금지 | Buy Box 가격, 정가, 평점, 리뷰 수, 신품/중고 오퍼 순위 |
-| [`airbnb-stay-finder`](kits/airbnb-stay-finder) | `read` | 읽기 전용. 명시적 요청 없이는 예약이나 호스트 메시지 금지 | 1박 상한가 이하 숙소 목록, 표시 총액 및 1박 가격 |
-| [`tiktok-video-research`](kits/tiktok-video-research) | `read` | 읽기 전용. 명시적 요청 없이는 좋아요, 댓글, 팔로우 금지 | 크리에이터 이름, 캡션, 반응 수치, 광고 여부, 구조화된 요약 |
-| [`authenticated-purchase`](kits/authenticated-purchase) | `read`, `act`, `transact` | 주문 전 사람 승인 체크포인트 (`awaiting_human`)에서 멈추고, `approve` 전 러너에서 `MAX_TOTAL_USD` 검증. Vault 비밀번호는 모델에 전달되지 않음 | 영수증 요약, 상품가, 세금, 총액, 승인 상태, 녹화 참조 |
+| [`mobile-qa-checkout`](kits/mobile-qa-checkout) | `read`, `act` | 명시적 요청 없이는 Finish를 탭하기 전 Checkout Overview에서 멈춤 | 품목 목록, 상품 소계, 세금, 주문 총액, `finishVisible`, `finishTapped` |
+| [`amazon-price-compare`](kits/amazon-price-compare) | `read` | 읽기 전용. 명시적 요청 없이는 장바구니 담기나 주문을 하지 않음 | Buy Box 가격, 정가, 평점, 리뷰 수, 순위가 매겨진 신품/중고 오퍼 |
+| [`airbnb-stay-finder`](kits/airbnb-stay-finder) | `read` | 읽기 전용. 명시적 요청 없이는 예약하거나 호스트에게 메시지를 보내지 않음 | 1박 상한가 이하의 순위별 숙소 목록, 표시 총액 및 1박 가격 |
+| [`tiktok-video-research`](kits/tiktok-video-research) | `read` | 읽기 전용. 명시적 요청 없이는 좋아요, 댓글, 팔로우를 하지 않음 | 크리에이터 표시 이름, 캡션, 반응 수치, 광고 여부, 구조화된 요약 |
+| [`authenticated-purchase`](kits/authenticated-purchase) | `read`, `act`, `transact` | 주문 전 프롬프트 기반 사람 승인 체크포인트 (`awaiting_human`)에서 멈추며, `approve` 전송 전 러너가 `MAX_TOTAL_USD`를 검증함. Vault 비밀 값은 모델에 전달되지 않음 | 영수증 요약, 상품 가격, 세금, 총액, 승인 상태, 녹화 참조 |
 
-### `@lusor/sdk` 2.1.0의 단계적 실행 (`page.*` + 세대별 `{ ref, seq }`)
+### `@lusor/sdk` 2.1.0을 사용한 단계적 실행
 
-먼저 결정적 `page.*` 코드와 세대별 `{ ref, seq }` 스냅샷 참조로 빠르게 실행합니다. 단계 도중 화면이 바뀌면 `StaleRefError`가 잘못된 탭을 막아 주므로 `page.snapshot()`을 다시 읽어 재시도할 수 있습니다. 스크립트가 다루지 못하는 레이아웃 변경이 생기면 같은 세션 ID를 그대로 Pi 에이전트에 넘겨 마무리합니다.
+결정적 `page.*` 코드와 세대별 `{ ref, seq }` 스냅샷 참조로 빠르게 시작합니다. 단계 도중 화면이 바뀌면 `StaleRefError`가 오래된 탭을 중단해 스크립트가 `page.snapshot()`을 다시 읽도록 합니다. 스크립트가 처리할 수 있는 범위를 넘어 레이아웃이 바뀌면 같은 작업 ID의 활성 세션을 Pi 에이전트로 바로 넘깁니다.
 
 ```ts
 import Lusor from "@lusor/sdk";
@@ -237,31 +228,99 @@ try {
 }
 ```
 
-전체 [`mobile-qa-checkout`](kits/mobile-qa-checkout) Kit 러너의 실제 폰 검증 출력은 [`kits/mobile-qa-checkout/sample-output.json`](kits/mobile-qa-checkout/sample-output.json)에서 볼 수 있습니다.
+Overview에 도달하기 전 Swag Labs 결제 정보를 입력하는 전체 [`mobile-qa-checkout`](kits/mobile-qa-checkout) Kit 러너의 검증된 출력은 [`kits/mobile-qa-checkout/sample-output.json`](kits/mobile-qa-checkout/sample-output.json)에 있습니다.
+
+```json
+{
+  "status": "passed_to_overview",
+  "app": "com.swaglabsmobileapp",
+  "items": [
+    {
+      "name": "Sauce Labs Backpack",
+      "unitPriceUsd": 29.99,
+      "quantity": 1
+    },
+    {
+      "name": "Sauce Labs Bike Light",
+      "unitPriceUsd": 9.99,
+      "quantity": 1
+    }
+  ],
+  "itemTotalUsd": 39.98,
+  "taxUsd": 3.2,
+  "totalUsd": 43.18,
+  "finishVisible": true,
+  "finishTapped": false,
+  "fallbackUsed": false
+}
+```
 
 ---
 
-## 선택형 전용 클라우드 폰 (Lusor Cloud)
+## 실제 폰 데모 더 보기
 
-본인 폰으로 시작하고, 무인 배치 실행이나 반복 스케일링, 해외 현지 환경이 필요할 때 [Lusor Cloud (app.lusor.ai)](https://app.lusor.ai)를 선택해 쓸 수 있습니다.
+아래 편집된 iPhone 클립은 원본 실행에서 정제한 단계 발췌본과 별도의 예시 Kit 출력을 함께 제공합니다. `--record`로 로컬 실행하면 작업 기록이 `recording.mp4` 옆에 `steps.json`으로 저장됩니다.
 
-한국 팀의 미국 및 글로벌 진출 워크플로에도 바로 활용할 수 있습니다.
-- **K-뷰티, TikTok Shop, Amazon US 운영 및 리서치:** 미국 전용 Cloud Android(대당 월 $40)와 Cloud iPhone, 미국 현지 IP 프록시, 미국 SMS 번호로 크리에이터 피드, 상품 가격, 리뷰, 광고 소재를 실제 모바일 앱 화면 그대로 수집하고 점검합니다.
-- **글로벌 모바일 앱/게임 QA:** 한국 오피스에서 별도 해외 단말기나 해외 유심 없이 미국 현지 IP와 GPS, 타임존이 적용된 실제 Android 및 iPhone 환경에서 결제 흐름과 지역별 UI를 반복 검증합니다.
+### TikTok 스타트업 마케팅 검색
+
+Lusor가 TikTok에서 스타트업 마케팅 팁을 검색하고 영상을 시청합니다.
+
+https://github.com/user-attachments/assets/9ab62e8a-730e-4e4d-b339-a67a0677f424
+
+[Kit 러너](kits/tiktok-video-research/run.ts) · [예시 Kit 출력](kits/tiktok-video-research/sample-output.json) · [정제된 실행 단계](kits/tiktok-video-research/sample-steps.json)
+
+### Airbnb 리스본 알파마 숙소 검색
+
+Lusor가 4배속으로 리스본 알파마 지역의 1박 $180 이하 Airbnb 숙소를 검색합니다. 별도 Kit 예시는 $120 상한을 사용합니다.
+
+https://github.com/user-attachments/assets/d912aba7-9e8c-4021-989f-c1b9d491700b
+
+[Kit 러너](kits/airbnb-stay-finder/run.ts) · [예시 Kit 출력](kits/airbnb-stay-finder/sample-output.json) · [정제된 실행 단계](kits/airbnb-stay-finder/sample-steps.json)
+
+---
+
+## 왜 Lusor인가
+
+- **AndroidWorld 116/116.** 20개 Android 앱에 걸친 116개 작업으로 구성된 Google Research 벤치마크를 Mobilerun의 포크 채점기로 채점한 결과입니다. 이 수치는 2026년 11월 9일 프로덕션 Lusor 빌드에서 측정했으며, 이 저장소의 오픈소스 CLI와 로컬 러너는 별도로 벤치마크하지 않았습니다. [결과 보기](https://lusor.ai/benchmarks/androidworld)
+- **작업당 중앙값 48.2초, 116개 전체 작업 모델 비용 $2.95.** 보조 검사 비용을 포함해 2026년 11월 9일 전체 프로덕션 실행에서 측정한 모델 비용입니다.
+- **본인 폰 또는 클라우드 폰.** 본인 Android나 iPhone에서 실행하거나 클라우드에 호스팅된 Lusor Phone을 프로비저닝할 수 있습니다.
+- **결정적 스크립트와 에이전트 폴백의 결합.** 화면이 예측 가능할 때는 세대별 `{ ref, seq }` 참조를 쓰는 `page.*` 코드 턴을 실행하고, 앱 화면이 달라지면 Pi 에이전트 턴으로 전환합니다.
+- **7개 AI 앱을 한 번에 연결.** MCP로 Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi를 연결하거나 `npx skills add lusor-ai/lusor`로 Kits와 App Skills를 설치합니다.
+
+---
+
+## 다른 도구와의 비교
+
+| 프레임워크 | 에이전트 런타임 및 결정적 SDK | Playwright 스타일 `page.*` 및 참조 (Android + iOS) | 앱 데이터 및 영상 추출 | 주 용도 |
+| --- | --- | --- | --- | --- |
+| **Lusor** | 지원. Pi 런타임 (`ExtensionFactory` + `codemode` 도구)과 `@lusor/pi-phone-use`, 같은 `InteractEngine` 위의 결정적 `--code` / `--direct` 및 `@lusor/sdk`. | 지원. Android와 iOS 모두에서 `page.getByText`, `page.getByLabel`, `page.getByTestId`, `page.snapshot()`, `StaleRefError` 기반 세대별 `{ ref, seq }` 제공. | 지원. 로컬 `scrape`, `crawl`, `--formats video` (iPhone ReplayKit H.264 및 앱 오디오, Android 영상 클립). `--cloud` (Lusor Cloud)에서는 활성화된 워크스페이스에 `map`과 호스팅 영상 앱 `search()` 추가. | 모바일 앱 데이터 추출 및 폐쇄 루프 에이전트 자동화 |
+| **Callstack `agent-device`** | 미지원. 에이전트 런타임이나 codemode 없는 디바이스 드라이버 CLI, MCP 서버, Node 클라이언트. `.ad`와 Maestro YAML 리플레이 내보내기 지원. | 부분 지원. `@e2` 접근성 참조와 `--settle` diff 제공. Playwright `page.*` 대신 독자 Node API (`client.apps.open`, `interactions.press`) 사용. | 미지원. `scrape`, `crawl`, `map`, 영상/오디오 추출 없음. | 코딩 에이전트 QA, React Native 디버깅, CI 검증 |
+| **Mobilerun (`droidrun/mobilerun`)** | 부분 지원. 커스텀 Python 에이전트 확장 (`@function` 도구 및 `mobilerun-agents`)과 원시 좌표 JSONL 매크로 리플레이 제공. 코딩 에이전트 런타임이나 실시간 codemode REPL 없음. | 미지원. 독자 Python 호출 (`phone.tap_text()`, `agent.do()`, `agent.expect()`). 매크로는 원시 좌표를 재생함. | 부분 지원. 프롬프트 기반 Pydantic `output=` 추출 지원. `scrape`, `crawl`, `map`, 영상 추출 없음. | 범용 모바일 에이전트 및 클라우드 폰 플릿 |
+| **Mobile Next `mobile-mcp`** | 미지원. `/mobile-mirror` 터미널 패널을 갖춘 경량 MCP 서버. 에이전트 런타임과 결정적 SDK 없음. | 미지원. 좌표 클릭 (`mobile_click_on_screen_at_coordinates`)과 요소 참조 중심이며 Playwright `page.*` API 없음. | 부분 지원. 저장된 화면 녹화 (`mobile_start_screen_recording` / `mobile_stop_screen_recording`), 기기 제어, 로그, 크래시 리포트 지원. `scrape`, `crawl`, `map`, 구조화 앱 데이터 추출 없음. | 실기기 및 시뮬레이터용 최소 MCP 브리지 |
+| **Midscene.js** | 미지원. YAML과 JavaScript로 작성하는 비전 기반 E2E 테스트 러너. 설계상 접근성 트리와 선택자를 생략함. | 모바일 미지원. 웹에서는 Playwright를 감싸고, Android와 iOS에서는 스크린샷 기반 `act`, `tap`, `query` 사용. | 부분 지원. `query()`로 현재 화면 1장 읽기 지원. `scrape`, `crawl`, `map`, 영상 추출 없음. | 비전 기반 E2E UI 테스트 |
+| **Minitap `mobile-use`** | 미지원. Docker 기반 로컬 설정을 쓰는 Python LangGraph 에이전트 루프. 결정적 SDK 없음. | 미지원. 자연어 CLI 프롬프트 인터페이스. | 부분 지원. 프롬프트 기반 `--output-description` JSON 출력 지원. `scrape`, `crawl`, `map`, 영상 추출 없음. | 자연어 모바일 작업 에이전트 |
+
+직접 소유한 앱의 QA와 E2E 테스트가 주 목적이라면 `agent-device`나 Midscene.js를, 최소한의 MCP 디바이스 브리지가 필요하다면 `mobile-mcp`를 선택하세요. 폐쇄 루프 Pi 에이전트, 세대별 참조 기반의 결정적 `page.*` 스크립트, 앱 데이터 추출을 한 스택에서 쓰고 싶다면 Lusor를 사용하세요.
+
+---
+
+## Lusor Cloud 기능
+
+Lusor Cloud ([app.lusor.ai](https://app.lusor.ai))는 호스팅 Android 및 iPhone 플릿, 페어링된 개인 폰, 전체 Lusor API를 실행합니다.
 
 | 기능 | 제공 내용 |
 | --- | --- |
-| [**전용 Cloud Android 및 Cloud iPhone**](https://docs.lusor.ai/help/lusor-phones) | 호스팅된 미국/클라우드 Android(대당 월 $40)와 Cloud iPhone 인스턴스. 개인 기기 페어링(iOS TestFlight 베타, Lusor for Mac, Android Lusor Launcher)도 같은 워크스페이스에서 함께 관리합니다. |
-| [**Lusor Internet 프록시 및 GPS**](https://docs.lusor.ai/phones/internet-and-static-ip) | 국가, 주, 도시, 가정용/모바일 네트워크, ASN 단위로 폰별 출구 IP를 지정합니다. 요청별/예약 회전 IP, 고정 정적 IP, 직접 가져온 SOCKS5 프록시, [GPS 위치 및 타임존](https://docs.lusor.ai/phones/location-and-timezone) 제어를 지원합니다. |
-| [**SMS 전화번호 및 Agent Mail**](https://docs.lusor.ai/phones/phone-numbers-and-email) | 비-VoIP 미국 수신 번호 (`real_sim`), `voip` 번호, Agent Mail 인박스를 제공합니다. 수신 SMS와 이메일을 워크스페이스 API로 바로 읽습니다. |
-| [**Vault 및 1Password `secrets`**](https://docs.lusor.ai/agents/answer-the-agent#use-saved-secrets) | Lusor Vault나 1Password 서비스 계정에 자격 증명을 저장하고 `secrets`에 이름만 넘깁니다(예: `["amazon.email", "amazon.password"]`). 비밀번호와 OTP가 폰 입력 필드에 직접 입력되므로 모델 컨텍스트에는 값이 노출되지 않습니다. |
-| [**Live View, 리플레이, `awaiting_human`**](https://docs.lusor.ai/phones/live-view) | 플랜과 기기에서 지원하는 경우 보기 전용 `liveViewUrl` 링크로 실행 화면을 실시간 확인하고, 영상 녹화와 단계별 타임라인을 재생합니다. 결제가 필요한 지점 등에서는 `awaiting_human` (`hitl_requested`)으로 일시정지해 `session.answer()`나 Lusor 앱에서 승인할 수 있습니다. |
-| [**비용 상한 (`maxCredits`) 및 패스코드 차단**](https://docs.lusor.ai/billing/credits-and-minutes) | `agent()` 호출에 `maxCredits`를 지정해 AI, 클라우드 폰 시간, 녹화 총비용을 제한합니다(`stopReason: "credit_limit_reached"`). 기기 패스코드와 Face ID 프롬프트는 자동으로 거부됩니다. |
-| [**App-data API 및 에이전트**](https://docs.lusor.ai/core/overview) | 단일 호출 `agent()`, `scrape()`, `map()`, `crawl()`, `interact()`(code, direct, prompt 턴), JSON Schema 구조화 출력, 영구 이름 지정 에이전트를 제공합니다. 영상 앱 `search()`는 활성화된 워크스페이스에서 사용할 수 있습니다. |
+| [**Vault 및 1Password `secrets`**](https://docs.lusor.ai/agents/answer-the-agent#use-saved-secrets) | Lusor Vault에 워크스페이스 자격 증명을 저장하거나 1Password 서비스 계정을 연결합니다. `secrets`에 비밀 이름(예: `["amazon.email", "amazon.password"]`)만 전달하면 Lusor가 비밀번호와 일회용 코드를 폰 입력 필드에 직접 입력해 값이 모델 컨텍스트에 들어가지 않습니다. |
+| [**SMS 전화번호 및 Agent Mail**](https://docs.lusor.ai/phones/phone-numbers-and-email) | 실제 비-VoIP 미국 수신 전화번호 (`real_sim`), `voip` 번호, Agent Mail 인박스를 제공합니다. 워크스페이스 API로 수신 SMS와 이메일을 읽습니다. |
+| [**Lusor Internet 및 GPS**](https://docs.lusor.ai/phones/internet-and-static-ip) | 국가, 주, 도시, 가정용/모바일 네트워크, ASN별로 폰의 출구 IP를 지정합니다. 온디맨드 또는 예약 회전 IP, 영구 고정 IP, Lusor 앱에 설정하는 사용자 보유 SOCKS5 프록시, [GPS 위치 및 타임존](https://docs.lusor.ai/phones/location-and-timezone) 제어를 지원합니다. |
+| [**Live View, 녹화, `awaiting_human`**](https://docs.lusor.ai/phones/live-view) | 플랜과 기기에서 지원하는 경우 실행 화면을 보기 전용 `liveViewUrl` 링크로 엽니다. 링크된 WebRTC 스트림 API는 사용자 페어링 폰에 적용되며, 호스팅 폰에서 API 키로 원시 WebRTC 스트림 엔드포인트를 호출하면 `403`을 반환합니다. 영상 녹화와 작업 타임라인을 재생하고, `session.answer()` 또는 Lusor 앱에서 사람이 응답할 때까지 `awaiting_human` (`hitl_requested`) 상태로 실행을 일시정지합니다. |
+| [**비용 상한 및 패스코드 거부**](https://docs.lusor.ai/billing/credits-and-minutes) | `agent()` 실행에 `maxCredits`를 설정해 AI, 클라우드 폰 시간, 녹화에 걸친 총 지출을 제한합니다 (`stopReason: "credit_limit_reached"`). 패스코드와 Face ID 프롬프트는 자동으로 거부되며 절대 입력되지 않습니다 (`passcode_prompt` 및 `haltOnInterruption`). |
+| [**App-data API 및 에이전트**](https://docs.lusor.ai/core/overview) | 단일 호출 `agent()`, `scrape()`, `map()`, `crawl()`, `interact()` (code, direct, prompt 턴), 구조화 JSON Schema 출력, 영구 이름 지정 에이전트를 제공합니다. 영상 앱 `search()`는 활성화된 워크스페이스에서 사용할 수 있으며 권한이 없는 워크스페이스는 `unsupported_format`을 받습니다. |
+| [**Lusor Phone 및 개인 기기 페어링**](https://docs.lusor.ai/help/lusor-phones) | 호스팅 Cloud Android 및 Cloud iPhone 인스턴스, TestFlight 베타 앱을 통한 개인 iPhone 페어링 (iOS 17+, iOS 27에서는 컴퓨터 불필요, iOS 17부터 26까지는 Lusor for Mac 사용), Lusor Launcher를 통한 개인 Android 페어링을 지원합니다. |
 
 ### Cloud SDK 빠른 시작
 
-[app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 키를 발급하고 **Phones**에서 폰을 연결한 뒤 `@lusor/sdk`를 설치합니다.
+[app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 API 키를 생성하고 **Phones**에서 폰을 연결한 뒤 `@lusor/sdk`를 설치합니다.
 
 ```bash
 npm install @lusor/sdk
@@ -289,77 +348,99 @@ const task = await lusor.agent({
 console.log(task.status, task.data, task.recordingUrl);
 ```
 
-자세한 SDK API(`scrape()`, `map()`, `crawl()`, `interact()`, `lusor.device(id)`, `agents.create`, Vault `secrets`)는 [`packages/sdk/README.md`](packages/sdk/README.md)와 [`examples`](examples), [`kits`](kits)에서 확인할 수 있습니다.
+<details>
+<summary>curl로 동일하게 실행하기</summary>
+
+```bash
+# 1. 워크스페이스 폰에서 작업 시작
+TASK_ID=$(curl -sS https://api.lusor.ai/v1/agent \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Open Settings, open About, and read the OS version and model.",
+    "maxCredits": 100
+  }' | jq -r .id)
+
+# 2. 작업 상태와 출력 조회
+curl -sS "https://api.lusor.ai/v1/agent/$TASK_ID" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+</details>
+
+`scrape()`, `map()`, `crawl()`, `interact()`, `lusor.device(id)`, 영구 이름 지정 에이전트 (`agents.create` 및 `agents.turns.create`), `phone.sessions.create()`의 Vault `secrets`는 [`packages/sdk/README.md`](packages/sdk/README.md)를 참고하세요. 실행 가능한 npm 프로젝트는 [`examples`](examples)와 [`kits`](kits)에 있습니다.
 
 ---
 
-## 다른 도구와의 비교
+## 어떤 Lusor를 사용하면 될까요?
 
-| 프레임워크 | 에이전트 런타임 및 결정적 SDK | Playwright 스타일 `page.*` 및 참조 (Android + iOS) | 앱 데이터 및 영상 추출 | 주 용도 |
-| --- | --- | --- | --- | --- |
-| **Lusor** | 지원. Pi 런타임과 `@lusor/pi-phone-use`, 같은 `InteractEngine` 기반의 결정적 `--code` / `--direct` 및 `@lusor/sdk`. | 지원. Android와 iOS 모두에서 `page.getByText`, `page.getByLabel`, `page.getByTestId`, `page.snapshot()`, `StaleRefError` 기반 세대별 `{ ref, seq }` 제공. | 지원. 로컬 `scrape`, `crawl`, `--formats video`(iPhone ReplayKit H.264 및 앱 오디오, Android 영상 클립). `--cloud`에서 `map` 및 영상 앱 `search()` 추가. | 모바일 앱 데이터 추출 및 폐쇄 루프 에이전트 자동화 |
-| **Callstack `agent-device`** | 미지원. 디바이스 드라이버 CLI, MCP 서버, Node 클라이언트 제공(에이전트 런타임 및 codemode 없음). | 부분 지원. `@e2` 접근성 참조와 `--settle` diff 제공, Playwright `page.*` 대신 독자 Node API 사용. | 미지원. `scrape`, `crawl`, `map`, 영상/오디오 추출 없음. | 코딩 에이전트 QA, React Native 디버깅, CI 검증 |
-| **Mobilerun (`droidrun/mobilerun`)** | 부분 지원. 커스텀 Python 에이전트 확장과 원시 좌표 JSONL 매크로 리플레이 제공. | 미지원. 독자 Python 호출(`phone.tap_text()`, `agent.do()`)과 원시 좌표 리플레이. | 부분 지원. 프롬프트 기반 Pydantic `output=` 추출 지원. `scrape`, `crawl`, `map`, 영상 추출 없음. | 범용 모바일 에이전트 및 클라우드 폰 플릿 |
-| **Mobile Next `mobile-mcp`** | 미지원. 경량 MCP 서버와 터미널 미러링 제공(에이전트 런타임 및 결정적 SDK 없음). | 미지원. 좌표 클릭과 요소 참조 중심, Playwright `page.*` API 없음. | 부분 지원. 화면 녹화, 로그, 크래시 리포트 지원. `scrape`, `crawl`, `map`, 구조화 앱 데이터 추출 없음. | 실기기 및 시뮬레이터용 최소 MCP 브리지 |
-| **Midscene.js** | 미지원. 비전 기반 YAML/JS E2E 테스트 러너(접근성 트리 미사용). | 모바일 미지원. 웹에서는 Playwright를 감싸지만 모바일은 스크린샷 기반 `act`, `tap`, `query` 사용. | 부분 지원. `query()`로 현재 화면 1장 읽기 가능. `scrape`, `crawl`, `map`, 영상 추출 없음. | 비전 기반 E2E UI 테스트 |
-| **Minitap `mobile-use`** | 미지원. Docker 기반 Python LangGraph 에이전트 루프(결정적 SDK 없음). | 미지원. 자연어 CLI 프롬프트 인터페이스. | 부분 지원. 프롬프트 기반 `--output-description` JSON 출력. `scrape`, `crawl`, `map`, 영상 추출 없음. | 자연어 모바일 작업 에이전트 |
-
----
-
-## 오픈소스 vs Lusor Cloud
-
-| 영역 | 이 저장소의 오픈소스 (MIT, AGPL-3.0, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
+| 원하는 작업 | 사용할 구성 | 시작 위치 |
 | --- | --- | --- |
-| CLI, SDK, Kits | `npx lusor-ai` CLI (MIT), `@lusor/sdk` (MIT), Python `lusor` SDK (MIT), `@lusor/pi-phone-use` (MIT), `kits/` (MIT), `skills/` (MIT), `examples/` (MIT) | 호스팅 Lusor API 및 Remote MCP 서버 (`https://mcp.lusor.ai/mcp`) |
-| 기기 연결 | 로컬 Android Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터. 로컬 iPhone 격리 터널 WDA (`--wda-url`), USB `iproxy`, iOS 시뮬레이터. `--cloud` 클라이언트 | 호스팅 Cloud Android 및 Cloud iPhone 플릿, Xcode 없는 개인 기기 페어링(TestFlight iPhone 앱, Lusor for Mac, Lusor Launcher) |
-| 화면 읽기 및 크롤링 | 로컬 UI 트리 읽기 (`--read tree`), BYOK `--read hybrid` 및 `--read screen`, 멀티페이지 로컬 크롤 (`packages/local`), 중립 기본 화면 판별기 | 튜닝된 하이브리드 및 비전 화면 읽기, `map` 앱 인덱스, 영상 앱 `search` |
-| 영상 및 녹화 | 로컬 `recording.mp4` 및 `steps.json` (`--record`), iPhone ReplayKit H.264 및 앱 오디오 스트림, 단일 폰 BYOK `scrape`, `crawl`, `interact --formats video` | 호스팅 WebRTC Live View, 호스팅 리플레이, 멀티 폰 실시간 영상 스크래핑 |
-| 보안, 메시징, 네트워킹 | 로컬 Android Chrome Playwright CDP (`lusor browser`), Rex 폰 패널 (`lusor rex`) | Lusor Vault 및 1Password `secrets`, 비-VoIP 미국 SMS 번호, Agent Mail, Lusor Internet(지역/회전/고정 IP, BYOP SOCKS5), GPS 제어, `maxCredits`, 워크스페이스 과금 |
+| Lusor 계정 없이 본인 모델 키로 본인 Android나 iPhone에서 로컬 실행 | 이 저장소의 `npx lusor-ai` 및 Lusor Local | [본인 폰에서 빠르게 시작하기](#본인-폰에서-빠르게-시작하기-회원가입-불필요) |
+| 결정적 `page.*` 코드와 Pi 에이전트 폴백으로 반복 작업 실행 | Lusor Kits 및 `@lusor/sdk` 2.1.0 | [Lusor Kits와 App Skills](#lusor-kits와-app-skills) |
+| 본인 iPhone에서 에이전트에 작업 위임 | TestFlight의 Lusor iPhone 앱 (iOS 17+, iOS 27에서는 컴퓨터 불필요, iOS 17부터 26까지는 Lusor for Mac 사용) | [TestFlight 베타 참여](https://testflight.apple.com/join/uk1zgamU) · [iPhone 앱 설치](https://docs.lusor.ai/help/install-the-iphone-app) · [iPhone 연결하기](https://docs.lusor.ai/help/connect-your-iphone) |
+| 본인 Android 폰에서 에이전트에 작업 위임 | 폰에 설치하는 Lusor Launcher | [Android 폰 연결하기](https://docs.lusor.ai/help/connect-your-android) |
+| Vault, SMS/Agent Mail, Lusor Internet이 포함된 호스팅 클라우드 폰 프로비저닝 | [app.lusor.ai](https://app.lusor.ai)의 Lusor Cloud | [Lusor Cloud 기능](#lusor-cloud-기능) |
+| Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi에서 폰 사용 | Lusor MCP 서버 또는 `@lusor/pi-phone-use` | [코딩 에이전트에 Lusor 추가하기](#코딩-에이전트에-lusor-추가하기) |
+
+## 오픈소스와 Lusor Cloud
+
+| 영역 | 이 저장소의 오픈소스 (MIT, BSD-3-Clause) | Lusor Cloud ([app.lusor.ai](https://app.lusor.ai)) |
+| --- | --- | --- |
+| CLI, SDK, Kits | `npx lusor-ai` CLI (MIT), `@lusor/sdk` (MIT), Python `lusor` SDK (MIT), `@lusor/pi-phone-use` (MIT), `kits/` (MIT), `skills/` (MIT), `examples/` (MIT) | 호스팅 Lusor API 및 MCP 서버 |
+| 폰 연결 | Wi-Fi (`adb connect` 및 무선 디버깅), USB `adb`, Android 에뮬레이터 기반 로컬 Android. 격리 터널 WDA (`--wda-url`), USB `iproxy`, iOS 시뮬레이터 기반 로컬 iPhone. `--cloud` 클라이언트 | 호스팅 Cloud Android 및 Cloud iPhone 플릿, TestFlight iPhone 앱, Lusor for Mac, Lusor Launcher를 통한 Xcode 없는 페어링 |
+| 화면 읽기 및 크롤링 | 로컬 UI 트리 읽기 (`--read tree`), BYOK `--read hybrid` 및 `--read screen`, 멀티페이지 Android 크롤 (`packages/local`), 중립 공개 화면 검사 기본값 | 튜닝된 하이브리드 화면 읽기, `map` 앱 인덱스, 영상 앱 전반의 `search` |
+| 영상 및 녹화 | 로컬 `recording.mp4` 및 `steps.json` (`--record`), iPhone ReplayKit H.264 및 앱 오디오 스트림, 단일 폰 BYOK `scrape`, `crawl`, `interact --formats video` | 호스팅 WebRTC Live View, 호스팅 영상 리플레이, 대규모 실시간 멀티 폰 영상 스크래핑 |
+| 비밀 관리, 메시징, 네트워킹 | 로컬 Chrome Playwright CDP (`lusor browser`), Rex 폰 패널 (`lusor rex`) | Lusor Vault 및 1Password `secrets`, 실제 비-VoIP 미국 SMS 전화번호, Agent Mail 인박스, Lusor Internet (지역, 회전, 영구 IP, BYOP SOCKS5), GPS 제어, `maxCredits`, 워크스페이스 과금 |
 
 ---
 
-## 로컬 실행 상세 (Android 및 iPhone)
+## 본인 폰에서 로컬로 실행하기 (Android 또는 iPhone)
 
-### 요구 사항
+Lusor Local은 내 컴퓨터에서 본인 폰으로 에이전트 실행, 스크랩, 크롤, `interact` 턴을 수행합니다. 본인의 API 키로 설정된 모델 공급자를 호출하며 Lusor 계정이 필요하지 않습니다.
 
-- **런타임:** Node 22.19 이상 또는 [Bun](https://bun.sh). Bun 환경에서는 `bunx --bun lusor-ai`를 사용하고, 전역 설치는 `npm install -g lusor-ai`로 `lusor` 명령을 추가합니다.
-- **Android:** `PATH`에 `adb`가 있어야 하며, Wi-Fi (`adb connect` 또는 무선 디버깅), USB `adb`, Android 에뮬레이터 중 어떤 방식이든 연결할 수 있습니다.
-- **iPhone:** Mac과 Xcode에서 [`apps/ios-wda`](apps/ios-wda)의 Lusor WebDriverAgent 러너를 빌드해 격리 터널 (`--wda-url`, 암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy`, 또는 iOS 시뮬레이터로 연결합니다.
-- **모델 키 (에이전트 실행 시):** `run`과 `interact --prompt`에만 필요합니다. 기본 모델은 `deepseek/deepseek-flash` (`DEEPSEEK_API_KEY`)이며, `--model anthropic/claude-sonnet-4-6`과 `ANTHROPIC_API_KEY`처럼 다른 공급자를 지정할 수 있습니다.
+요구 사항:
+
+- **런타임.** Node 22.19 이상 또는 [Bun](https://bun.sh). Bun에서는 `bunx --bun lusor-ai`를 실행합니다. 전역 `lusor` 명령을 추가하려면 `npm install -g lusor-ai`를 실행합니다.
+- **Android.** `PATH`에 `adb`가 있어야 하며 Wi-Fi (`adb connect` 또는 무선 디버깅), USB `adb`, 또는 Android 에뮬레이터로 연결된 Android 폰이 필요합니다.
+- **iPhone.** Mac과 Xcode에서 [`apps/ios-wda`](apps/ios-wda)의 Lusor WebDriverAgent 러너를 실행해 격리 터널 (`--wda-url`, 예: 암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy`, 또는 iOS 시뮬레이터로 연결합니다.
+- **에이전트 실행용 모델 키.** `run`과 `interact --prompt`에 필요합니다. 기본 모델은 `deepseek/deepseek-flash` (`DEEPSEEK_API_KEY`)입니다. `ANTHROPIC_API_KEY`와 함께 `anthropic/claude-sonnet-4-6` 같은 다른 공급자를 쓰려면 `--model`을 전달합니다.
 
 ```bash
 export DEEPSEEK_API_KEY="sk-..."
 
-# 에이전트 작업을 실행하고 로컬에 recording.mp4와 steps.json 저장
+# 에이전트 작업을 실행하고 recording.mp4와 steps.json을 로컬에 기록
 npx lusor-ai run "Open Settings and tell me which Android version this phone runs." --record
 
-# UI 트리와 스크린샷을 본인 비전 모델에 함께 전달 (--read hybrid)
+# 스크린샷과 UI 트리를 본인 비전 모델로 전송
 export ANTHROPIC_API_KEY="sk-ant-..."
 npx lusor-ai run "Which colour is the Settings icon?" --read hybrid --model anthropic/claude-sonnet-4-6
 
-# 앱 페이지를 Markdown과 스크린샷으로 저장
+# 저장된 스크린샷과 함께 앱 페이지를 Markdown으로 읽기
 npx lusor-ai scrape app://settings --read hybrid --formats markdown,screenshot
 
-# Settings와 하위 페이지를 최대 3페이지까지 크롤링
+# Settings와 첫 두 항목이 여는 페이지 크롤링
 npx lusor-ai crawl app://settings --limit 3
 
-# 본인 비전 모델과 Whisper 호환 전사 API로 TikTok 영상 5개 분석
+# 본인 비전 모델과 Whisper 호환 전사기로 TikTok 영상 5개 시청
 export OPENAI_API_KEY="sk-..."
 npx lusor-ai crawl app://tiktok --formats video --limit 5
+
+# Playwright용으로 Android 폰의 Chrome DevTools Protocol 포워딩
+npx lusor-ai browser
 ```
 
-읽기 모드별 동작:
-- `--read tree` (로컬 기본값): 실제 UI 트리와 `{ ref, seq }` 스냅샷 참조를 사용합니다.
-- `--read hybrid` (BYOK): 실제 UI 트리와 `{ ref, seq }` 참조에 PNG 스크린샷과 미라벨 요소용 `{ x, y }` 좌표를 함께 제공합니다.
-- `--read screen` (BYOK): 원시 PNG 스크린샷과 `{ x, y }` 좌표만 사용합니다(파싱된 요소 목록과 참조 없음).
+`devices`는 연결된 폰의 JSON 배열을 출력하며, 연결된 폰이 없으면 `[]`를 출력합니다. `adb`가 없고 응답하는 iPhone 러너도 없으면 구조화된 오류를 출력하고 종료 코드 2로 끝납니다. `run`, `scrape`, `crawl`, `interact`는 각각 하나의 JSON 객체를 출력하며 완료 시 0, 실패 시 1, 실행 전 거부 시 2를 반환합니다. 폰이 한 대만 연결되어 있으면 `--device`를 생략할 수 있습니다. 모든 플래그, 영상 스크래핑 옵션, 로컬 `interact --code` 및 `--direct` 턴, macOS용 `lusor rex` 라이브 패널은 [`packages/cli/README.md`](packages/cli/README.md)를 참고하세요.
 
-모든 플래그와 `interact --code`, `--code-file`, `--direct`, 영상 스크래핑 옵션은 [`packages/cli/README.md`](packages/cli/README.md)에 정리되어 있습니다.
+로컬 실행은 `--record`를 전달할 때만 영상을 녹화하며 `./lusor-artifacts/sessions/<session id>/` (또는 `--artifacts <dir>`) 아래에 `recording.mp4`와 `steps.json`을 저장합니다. 녹화 파일은 내 컴퓨터에만 남고 Lusor에 업로드되지 않으며, 사용자가 전송하도록 선택한 화면 내용, 영상 프레임, 앱 오디오는 사용자가 설정한 모델, 비전, 전사 공급자로 전달됩니다.
 
-### iPhone 및 iOS 시뮬레이터 연결
+### iPhone 및 iOS 시뮬레이터
 
-1. Mac과 Xcode에서 [`apps/ios-wda/README.md`](apps/ios-wda/README.md) 절차에 따라 Lusor WebDriverAgent 러너를 빌드하고 `xcodebuild test-without-building`으로 실행합니다.
-2. 격리 터널(암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), USB `iproxy 8100 8100` (libimobiledevice), 또는 iOS 시뮬레이터의 `http://127.0.0.1:8100`으로 러너에 연결합니다. 공유 Wi-Fi LAN 바인딩은 거부됩니다.
-3. `--wda-url` 플래그를 넘기거나 `LUSOR_WDA_URL` 환경 변수를 지정합니다.
+Lusor Local은 [`apps/ios-wda`](apps/ios-wda)의 Lusor WebDriverAgent 러너를 통해 iPhone이나 iOS 시뮬레이터를 제어합니다.
+
+1. Mac과 Xcode에서 [`apps/ios-wda/README.md`](apps/ios-wda/README.md)의 명령으로 러너를 빌드하고 `xcodebuild test-without-building`으로 실행합니다.
+2. 격리 터널 (암호화된 CoreDevice 터널 또는 SSH 루프백 포워딩), libimobiledevice의 `iproxy 8100 8100`을 통한 USB 연결, 또는 iOS 시뮬레이터의 `http://127.0.0.1:8100` 직접 연결로 러너에 접속합니다. 공유 Wi-Fi LAN 바인딩은 거부됩니다.
+3. `--wda-url`을 전달하거나 `LUSOR_WDA_URL`을 export합니다.
 
 ```bash
 export LUSOR_WDA_URL=http://127.0.0.1:8100
@@ -368,9 +449,11 @@ npx lusor-ai run "Open Settings and turn on dark mode" --wda-url "$LUSOR_WDA_URL
 npx lusor-ai scrape app://settings
 ```
 
-`iproxy`로 iPhone 녹화나 `--formats video`를 쓰려면 8100 포트와 함께 9300, 9301, 9302 포트를 포워딩하고 `PATH`에 `ffmpeg`를 설치하세요.
+플래그와 환경 변수가 모두 설정되지 않으면 로컬 명령은 `http://127.0.0.1:8100`을 탐색합니다. `iproxy`로 iPhone 녹화나 `--formats video`를 사용하려면 8100 포트와 함께 9300, 9301, 9302 포트를 포워딩하고 `PATH`에 `ffmpeg`를 두세요. ReplayKit Broadcast는 앱이 소리를 재생하는 동안 앱 오디오를 함께 전달하며, Android 영상 클립은 영상만 포함합니다.
 
-### 저장소 클론 후 직접 실행
+### 저장소 클론에서 실행하기
+
+[Bun](https://bun.sh)으로 의존성을 설치하고 `apps/agent-service`에서 `src/lusor-local.ts`를 실행합니다.
 
 ```bash
 git clone https://github.com/lusor-ai/lusor.git
@@ -383,55 +466,59 @@ bun run src/lusor-local.ts run "Open Settings and tell me which Android version 
 bun run src/lusor-local.ts crawl app://settings --limit 3
 ```
 
+`runLocal` 임베딩과 [`config.toml`](apps/agent-service/config.toml)에서 커스텀 모델을 설정하는 방법은 [`apps/agent-service/README.md`](apps/agent-service/README.md)를 참고하세요.
+
 ---
 
-## 저장소 패키지 구성
+## 저장소 구성
 
-| 경로 | 설명 | 라이선스 |
-| --- | --- | --- |
-| [`packages/cli`](packages/cli) | 로컬 폰 및 `--cloud` 실행을 위한 CLI (`npx lusor-ai`, `bunx --bun lusor-ai`, 전역 `lusor`). | MIT |
-| [`packages/local`](packages/local) | 로컬 Android `adb` 드라이버, iPhone WDA 드라이버, UI 트리 리더, `InteractEngine`, 크롤 워커, 로컬 녹화기 (`@lusor/local`). | MIT |
-| [`apps/agent-service`](apps/agent-service) | Pi 기반 Lusor 폰 에이전트 러너, 기기 도구, 스크랩/크롤 러너, `lusor-local`. | MIT |
-| [`packages/sdk`](packages/sdk) | OpenAPI 스펙 기반 TypeScript 클라이언트 (`@lusor/sdk`). | MIT |
-| [`packages/sdk-python`](packages/sdk-python) | 스네이크 케이스 Python 클라이언트 (`lusor`). | MIT |
-| [`packages/format`](packages/format) | 화면 요소를 모델용 압축 텍스트로 직렬화하는 패키지 (`@lusor/format`). | MIT |
-| [`packages/pi`](packages/pi) | 로컬 CLI와 Lusor Cloud에서 화면 읽기, 크롤링, 영상 검색, 에이전트 실행을 제공하는 [Pi](https://pi.dev) 확장 (`@lusor/pi-phone-use`). | MIT |
-| [`apps/ios-wda`](apps/ios-wda) | Appium WebDriverAgent v16.5.0 기반 Lusor WebDriverAgent 러너. | BSD-3-Clause |
-| [`apps/shared-adb-lib`](apps/shared-adb-lib) | `apps/ios-wda` 실행 전 명령 필드와 텍스트를 차단 목록으로 검사하는 Rust 라이브러리. | MIT |
-| [`kits`](kits) | `SKILL.md`, `@lusor/sdk` 러너, JSON Schema, 검증된 샘플 출력이 포함된 실행형 자동화 작업. | MIT |
-| [`skills`](skills) | 앱별 조작 방법을 정리한 Markdown 내비게이션 가이드. | MIT |
-| [`skills-unverified`](skills-unverified) | 실제 폰 검증 전 커뮤니티 및 초안 앱 스킬. | MIT |
-| [`examples`](examples) | `@lusor/sdk` 2.1.0 기반 TypeScript 실행 예제. | MIT |
-| [`integrations/rex`](integrations/rex) | macOS Superlogical Rex 안에서 로컬 Android, iPhone, Lusor Cloud 화면을 보고 제어하는 폰 패널 (`rexphone`). | MIT |
-| [`benchmarks/androidworld`](benchmarks/androidworld) | 2026년 11월 9일 AndroidWorld 프로덕션 벤치마크 근거 자료. | MIT |
+| 경로 | 설명 |
+| --- | --- |
+| [`packages/sdk`](packages/sdk) | OpenAPI 스펙에서 타입이 생성된 Lusor API TypeScript 클라이언트 (`@lusor/sdk`). MIT. |
+| [`packages/sdk-python`](packages/sdk-python) | 스네이크 케이스 Lusor API Python 클라이언트 (`lusor`). MIT. |
+| [`packages/cli`](packages/cli) | 로컬 폰과 `--cloud` 실행을 위한 CLI 도구 (`lusor-ai`, `npx lusor-ai`, `bunx --bun lusor-ai`, 전역 `lusor`). MIT. |
+| [`packages/local`](packages/local) | 로컬 Android `adb` 드라이버, iPhone WDA 드라이버, UI 트리 리더, `InteractEngine`, 크롤 워커, 화면 검사, 로컬 녹화기 (`@lusor/local`). MIT. |
+| [`apps/agent-service`](apps/agent-service) | Pi 기반 Lusor 폰 에이전트 러너, 폰 도구, 스크랩 및 크롤 러너, `lusor-local`. MIT. |
+| [`packages/format`](packages/format) | 화면 요소를 모델용 압축 텍스트로 직렬화하는 패키지 (`@lusor/format`). MIT. |
+| [`packages/pi`](packages/pi) | Lusor Cloud를 통해 화면 읽기, 앱 크롤링, 영상 앱 검색, 폰 에이전트 실행을 제공하는 [Pi](https://pi.dev) 확장 (`@lusor/pi-phone-use`). MIT. |
+| [`apps/ios-wda`](apps/ios-wda) | Appium WebDriverAgent v16.5.0에서 포크한 Lusor WebDriverAgent 러너. BSD-3-Clause. |
+| [`apps/shared-adb-lib`](apps/shared-adb-lib) | `apps/ios-wda`가 명령을 실행하기 전에 명령 필드와 텍스트를 차단 목록과 대조하는 Rust 라이브러리. MIT. |
+| [`kits`](kits) | `SKILL.md`, 타입이 지정된 `@lusor/sdk` 러너, JSON Schema, 검증된 샘플 출력을 포함한 실행 가능한 결과 중심 모바일 자동화 작업. MIT. |
+| [`skills`](skills) | 에이전트가 특정 앱을 탐색하도록 안내하는 앱별 폴더 단위의 간결한 Markdown 가이드. MIT. |
+| [`skills-unverified`](skills-unverified) | 실제 폰 검증 전 커뮤니티 및 초안 앱 스킬. MIT. |
+| [`examples`](examples) | 에이전트, 구조화 출력, 직접 제어에 `@lusor/sdk` 2.1.0을 사용하는 실행 가능한 TypeScript 예제. MIT. |
+| [`integrations/rex`](integrations/rex) | macOS Superlogical Rex 안에서 로컬 Android, iPhone, Lusor Cloud 화면을 보고 제어하는 Rex 폰 패널 (`rexphone`). MIT. |
+| [`benchmarks/androidworld`](benchmarks/androidworld) | 2026년 11월 9일 Lusor AndroidWorld 실행 근거 자료 (벤치마크 근거로 공개된 6개 AndroidWorld 테스트 앱 스킬 포함. Lusor 에이전트는 이를 로드하지 않습니다). MIT. |
 
 ## 벤치마크 데이터
 
-2026년 11월 9일 AndroidWorld 프로덕션 실행 결과는 모두 공개되어 있어 누구나 검증할 수 있습니다.
+누구나 점수를 검증할 수 있도록 2026년 11월 9일 AndroidWorld 실행의 모든 작업을 공개했습니다.
 
-- [전체 결과 요약](https://lusor.ai/benchmarks/androidworld) (두 채점기 점수, 소요 시간, 비용)
-- [116개 전체 작업 목록](https://lusor.ai/benchmarks/androidworld/tasks) (작업별 결과, 단계, 영상)
-- [lusor-ai/androidworld](https://github.com/lusor-ai/androidworld) (평가 방법, 작업별 결과, 단계 데이터)
+- [결과](https://lusor.ai/benchmarks/androidworld)에서 두 채점기 기준 점수, 소요 시간, 비용을 확인할 수 있습니다.
+- [116개 전체 작업](https://lusor.ai/benchmarks/androidworld/tasks)에 각 작업의 결과, 단계, 영상이 정리되어 있습니다.
+- [lusor-ai/androidworld](https://github.com/lusor-ai/androidworld) 저장소에서 평가 방법, 작업별 결과, 단계 데이터를 한곳에 공개합니다.
 
-116/116 점수는 DeepSeek V4.1 Flash (low effort)를 사용한 2026년 11월 9일 프로덕션 Lusor 빌드 측정 결과입니다. 이 저장소의 오픈소스 CLI와 로컬 러너는 별도 릴리스이며 벤치마크 대상이 아닙니다.
+116/116 점수는 2026년 11월 9일 DeepSeek V4.1 Flash (low effort)를 사용한 프로덕션 Lusor 빌드 결과입니다. 이 저장소의 오픈소스 CLI와 로컬 러너는 별도 릴리스이며 벤치마크하지 않았습니다.
 
 ## 리소스
 
-- [공식 문서](https://docs.lusor.ai)
-- [Pi 기반 아키텍처 블로그](https://lusor.ai/blog/built-on-pi)
+- [문서](https://docs.lusor.ai)
+- [Pi 기반 아키텍처 블로그 글](https://lusor.ai/blog/built-on-pi)
 - [API 레퍼런스](https://docs.lusor.ai/api-reference/introduction)
 - [SDK 변경 이력](packages/sdk/CHANGELOG.md)
 - [도움말 센터](https://docs.lusor.ai/help)
 
-## 기여 및 책임 있는 사용
+## 기여하기
 
-새 Kits와 App Skills 기여를 포함해 이슈와 PR을 환영합니다. 기여 전 [CONTRIBUTING.md](CONTRIBUTING.md)를 확인하고, 보안 취약점 제보는 [SECURITY.md](SECURITY.md)를 참고해 주세요.
+새로운 Kits와 App Skills를 포함해 이슈와 풀 리퀘스트를 환영합니다. 먼저 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요. 보안 취약점 제보는 [SECURITY.md](SECURITY.md)를 참고하세요.
 
-Lusor는 본인이 사용할 권한이 있는 계정과 앱에서만 사용해야 하며, 각 앱의 이용약관을 준수해야 합니다. 보안 장치 우회, 요청 제한 우회, 이용약관 위반 목적의 스킬이나 PR은 받지 않습니다.
+## 책임 있는 사용
 
-## 라이선스 및 NOTICE
+사용 권한이 있는 계정과 앱에서만 Lusor를 사용하고 각 앱의 이용약관을 준수하세요. 앱 스킬과 Kits는 내비게이션과 정상적인 앱 사용을 다루며, 앱의 보안, 요청 제한, 이용약관을 우회하는 제출물은 받지 않습니다.
 
-저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 **MIT License**로 배포됩니다([LICENSE](LICENSE)). `apps/ios-wda`는 Appium WebDriverAgent 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 **BSD 3-Clause License**를 따릅니다. 서드파티 코드를 포함한 저장소 전체 라이선스 목록은 [NOTICE](NOTICE)에서 확인할 수 있습니다.
+## 라이선스
+
+저장소 루트, `packages/cli`, `packages/local`, `apps/agent-service`, `packages/sdk`, `packages/sdk-python`, `packages/pi`, `packages/format`, `apps/shared-adb-lib`, `integrations/*`, `plugins`, `examples`, `challenges`, `skills`, `kits`, `skills-unverified`, `benchmarks`, `docs`는 MIT License로 배포됩니다 ([LICENSE](LICENSE) 참고). `apps/ios-wda`는 WebDriverAgent의 포크로 [`apps/ios-wda/LICENSE`](apps/ios-wda/LICENSE)의 BSD 3-Clause License가 적용됩니다. 서드파티 코드를 포함한 저장소 내 모든 라이선스는 [NOTICE](NOTICE)에 정리되어 있습니다.
 
 ---
 

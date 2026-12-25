@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.8]
+
+- Added `lusor skills list` and `lusor skills install` with `--lang en|ko` (defaulting to `en`, normalizing `en-*` and `ko-*` tags) for single-language skill installs (`SKILL.ko.md` installed as `SKILL.md`, translated `references/*.ko.md` replacing English counterparts, per-skill English fallback, clean `en` and `ko` switching, bounded downloads, and target confinement checks).
+- Added `--lang en|ko` on local `lusor run` and `lusor interact` commands (forwarded through `LUSOR_SKILL_LANG`, normalized cleanly, and refused with exit code 2 on invalid values or with `--cloud`).
+- Updated local destination checks (`send-guard`) to inspect enclosing clickable controls so suggested-reply chips and multi-word labelled icon buttons stay guarded.
+- Serialized `adb.test.ts` shell stub argv logging with a POSIX-atomic `mkdir` lock to fix concurrent test flakes on macOS and Linux Bash.
+
 ## [0.2.7]
 
 - Added local Android Korean Hangul and full Unicode typing over `adb` via an embedded MIT clipboard helper and `KEYCODE_PASTE`, keeping pure ASCII on the fast `input text` path. Unicode `type_secret` inputs are marked `EXTRA_IS_SENSITIVE` on Android 13+ so system UI hides clipboard previews, then cleared after pasting.

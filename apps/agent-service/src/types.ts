@@ -24,6 +24,7 @@ export interface RunConfig {
   completion_id: string;
   skills_dir?: string;
   skill_paths?: string[];
+  skill_language?: string;
   skill_context?: Array<{ slug: string; title: string; content: string }>;
   restored_state_path?: string;
   session_jsonl_path?: string;

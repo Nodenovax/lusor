@@ -96,6 +96,7 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
   const frameAction = useAction(held.plain);
   const refreshAction = useAction(held.plain);
   const controlAction = useAction(control);
+  const screenshotAction = useAction(control);
   const inputAction = useAction(control);
 
   const [displayedFrame, setDisplayedFrame] = useState<DisplayedFrame | null>(null);
@@ -223,12 +224,6 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
   const safeLiveViewUrl = validateLiveViewUrl(live.task?.liveViewUrl);
   const taskActive = isLiveTaskActive(live.task);
   const selectedDevice = live.devices.find((item) => item.id === live.selectedDeviceId) ?? null;
-  const showCloudIframe =
-    safeLiveViewUrl !== null &&
-    taskActive &&
-    (live.selectedRoute === null ||
-      live.selectedRoute === "cloud" ||
-      (live.task?.deviceId !== null && live.task?.deviceId === live.selectedDeviceId));
 
   const visibleFrame =
     displayedFrame !== null &&
@@ -240,21 +235,25 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
 
   const cloudDevices = live.devices.filter((item) => item.mode === "cloud");
   const localDevices = live.devices.filter((item) => item.mode === "local");
-  const canTapLocal = Boolean(control && !showCloudIframe && (live.selectedRoute === "adb" || live.selectedRoute === "wda"));
+  const isCloudSelected = live.selectedRoute === "cloud" && selectedDevice !== null && selectedDevice.route === "cloud";
+  const canRefreshCloudScreen = Boolean(control && isCloudSelected && live.selectedDeviceId !== null);
+  const canTapLocal = Boolean(control && (live.selectedRoute === "adb" || live.selectedRoute === "wda"));
   const canSendNavKeys = Boolean(
     control && live.selectedDeviceId !== null && (live.selectedRoute === "adb" || live.selectedRoute === "wda"),
   );
+  const isWatchingCloudRun = live.selectedRoute === "cloud" && taskActive;
 
-  const badgeKey = showCloudIframe ? "cloud_run" : live.streamStatus;
-  const badgeText = showCloudIframe
-    ? t("liveViewStatusCloudRun")
-    : live.streamStatus === "streaming"
-      ? t("liveViewStatusStreaming")
-      : live.streamStatus === "connecting"
-        ? t("liveViewStatusConnecting")
-        : live.streamStatus === "error"
-          ? t("liveViewStatusError")
-          : t("liveViewStatusIdle");
+  const badgeKey = isWatchingCloudRun && live.streamStatus === "streaming" ? "cloud_run" : live.streamStatus;
+  const badgeText =
+    badgeKey === "cloud_run"
+      ? t("liveViewStatusCloudRun")
+      : live.streamStatus === "streaming"
+        ? t("liveViewStatusStreaming")
+        : live.streamStatus === "connecting"
+          ? t("liveViewStatusConnecting")
+          : live.streamStatus === "error"
+            ? t("liveViewStatusError")
+            : t("liveViewStatusIdle");
 
   const handleSelectPhone = (event: ChangeEvent<HTMLSelectElement>) => {
     if (control === undefined) return;
@@ -268,6 +267,12 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
 
   const handleRefresh = () => {
     void refreshAction.run((ctx) => held.plain.refreshDevices({}, ctx));
+  };
+
+  const handleRefreshScreen = () => {
+    if (control === undefined || !isCloudSelected || live.selectedDeviceId === null) return;
+    const deviceId = live.selectedDeviceId;
+    void screenshotAction.run((ctx) => control.refreshScreenshot({ deviceId }, ctx));
   };
 
   const handleStopTask = () => {
@@ -304,6 +309,14 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
 
   const handleShowCloudRun = () => {
     if (control === undefined) return;
+    const targetId =
+      (live.task?.deviceId && cloudDevices.some((device) => device.id === live.task?.deviceId)
+        ? live.task.deviceId
+        : cloudDevices[0]?.id) ?? null;
+    if (targetId !== null) {
+      void controlAction.run((ctx) => control.startStream({ deviceId: targetId }, ctx));
+      return;
+    }
     void controlAction.run((ctx) => control.stopStream({}, ctx));
   };
 
@@ -366,7 +379,7 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
           <span className={styles.taskLabel}>
             {live.task.kind}: {live.task.status}
           </span>
-          {!showCloudIframe && taskActive && safeLiveViewUrl !== null && control !== undefined ? (
+          {!isWatchingCloudRun && taskActive && safeLiveViewUrl !== null && control !== undefined ? (
             <button
               className={styles.button}
               disabled={controlAction.pending}
@@ -407,16 +420,7 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
       ) : null}
 
       <div className={styles.stage} data-lusor-stage="">
-        {showCloudIframe && safeLiveViewUrl !== null ? (
-          <iframe
-            allow="autoplay; fullscreen"
-            className={styles.cloudFrame}
-            data-lusor-cloud-iframe=""
-            referrerPolicy="no-referrer"
-            src={safeLiveViewUrl}
-            title={t("liveViewTitle")}
-          />
-        ) : visibleFrame !== null ? (
+        {visibleFrame !== null ? (
           <img
             alt={selectedDevice ? selectedDevice.name : t("liveViewTitle")}
             className={canTapLocal ? styles.screenInteractive : styles.screenImage}
@@ -438,6 +442,20 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
                   : t("liveViewEmptyPrompt")}
             </span>
             <div className={styles.emptyActions}>
+              {canRefreshCloudScreen ? (
+                <button
+                  className={styles.button}
+                  data-lusor-refresh-screen=""
+                  disabled={screenshotAction.pending || controlAction.pending}
+                  onClick={handleRefreshScreen}
+                  type="button"
+                >
+                  <span className={styles.icon}>
+                    <RefreshIcon />
+                  </span>
+                  {screenshotAction.pending ? t("liveViewRefreshingScreen") : t("liveViewRefreshScreen")}
+                </button>
+              ) : null}
               <a
                 className={styles.link}
                 href={externalCloudHref}
@@ -481,6 +499,34 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
             {t("liveViewHome")}
           </button>
         </div>
+      ) : visibleFrame !== null && isCloudSelected ? (
+        <div className={styles.controls}>
+          {canRefreshCloudScreen ? (
+            <button
+              className={styles.button}
+              data-lusor-refresh-screen=""
+              disabled={screenshotAction.pending || controlAction.pending}
+              onClick={handleRefreshScreen}
+              type="button"
+            >
+              <span className={styles.icon}>
+                <RefreshIcon />
+              </span>
+              {screenshotAction.pending ? t("liveViewRefreshingScreen") : t("liveViewRefreshScreen")}
+            </button>
+          ) : null}
+          <a
+            className={styles.link}
+            href={externalCloudHref}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            <span className={styles.icon}>
+              <OpenInNewIcon />
+            </span>
+            {t("liveViewOpenInLusor")}
+          </a>
+        </div>
       ) : null}
 
       {!live.canControl ? (
@@ -496,6 +542,7 @@ function LiveViewReady({ held }: { readonly held: ReadyHeld }) {
         <ErrorLine text={live.cloudError ?? undefined} />
         <ErrorLine text={live.localError ?? undefined} />
         <ErrorLine text={controlAction.error} />
+        <ErrorLine text={screenshotAction.error} />
         <ErrorLine text={inputAction.error} />
         <ErrorLine text={refreshAction.error} />
       </div>

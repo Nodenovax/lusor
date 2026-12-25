@@ -41,7 +41,7 @@ Goose's Streamable HTTP extensions obtain an OAuth client automatically via Clie
     ```
   </Step>
   <Step title="Sign in and run a zero-credit check">
-    Complete the browser OAuth sign-in when Goose connects (OAuth sign-in exposes 19 tools). In a Goose session, ask: *"List my Lusor phones and check connection status."*
+    Complete the browser OAuth sign-in when Goose connects (OAuth sign-in exposes 20 tools). In a Goose session, ask: *"List my Lusor phones and check connection status."*
 
     Expected result: Goose calls `lusor_list_phones` and `lusor_check_connection` at zero credit cost without opening an app.
   </Step>
@@ -52,7 +52,7 @@ Goose's Streamable HTTP extensions obtain an OAuth client automatically via Clie
 
 ## Use an API key with env_keys
 
-For all 26 API-key tools (the 19 sign-in tools plus 7 Lusor Phone management and `/v1` API tools) without placing a plaintext key in `config.yaml`, declare `LUSOR_API_KEY` under `env_keys` so Goose resolves it from your environment or secret store and substitutes `${LUSOR_API_KEY}` in `headers`:
+For all 27 API-key tools (the 20 sign-in tools plus 7 Lusor Phone management and `/v1` API tools) without placing a plaintext key in `config.yaml`, declare `LUSOR_API_KEY` under `env_keys` so Goose resolves it from your environment or secret store and substitutes `${LUSOR_API_KEY}` in `headers`:
 
 ```yaml ~/.config/goose/config.yaml
 extensions:

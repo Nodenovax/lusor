@@ -14,7 +14,7 @@ Manus does not currently list Lusor as a built-in connector in its catalog. Add 
 ## Prerequisites
 
 - **Manus account.** Access to **Connectors** (**Create**) or **Settings > Integrations > Custom MCP Servers** in Manus.
-- **Lusor account.** Sign up free at [app.lusor.ai](https://app.lusor.ai) (Free includes monthly credits for use with your own phone, with overages off by default). Create a workspace API key under **API keys** if you want the 26-tool API-key setup, or use OAuth sign-in for the 19-tool set.
+- **Lusor account.** Sign up free at [app.lusor.ai](https://app.lusor.ai) (Free includes monthly credits for use with your own phone, with overages off by default). Create a workspace API key under **API keys** if you want the 27-tool API-key setup, or use OAuth sign-in for the 20-tool set.
 - **A connected phone (optional for your first check).** You can test connectivity and call `lusor_list_phones` and `lusor_check_connection` with zero phones paired and zero Lusor credits charged (Manus task credits are billed separately by Manus). When ready to open apps, pair your own Android 12 or later phone with [Lusor Launcher](/help/connect-your-android), pair an iOS 27 iPhone over Wi-Fi with the [Lusor iPhone app](/help/install-the-iphone-app), pair an iOS 17 to 26 iPhone through [Lusor for Mac](/help/connect-your-iphone), or add a hosted [Lusor Cloud Phone](/phones/personal-vs-cloud).
 
 ## Add Lusor as a Custom MCP server in Manus
@@ -41,8 +41,8 @@ Follow Manus's [Connectors](https://manus.im/docs/integrations/connectors.md) an
   <Step title="Configure authentication">
     Choose one authentication mode for your Lusor workspace:
 
-    - **Bearer token / API key (26 tools):** Enter your workspace key from **API keys** in [app.lusor.ai](https://app.lusor.ai) as a Bearer token (`Authorization: Bearer <your-lusor-api-key>`). An API key exposes 26 tools: those 19 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API calls.
-    - **OAuth sign-in (19 tools):** Where Manus prompts for OAuth sign-in on `https://mcp.lusor.ai/mcp`, authorize in your browser and select your Lusor workspace. OAuth sign-in exposes 19 phone and app-data tools with no static key stored in Manus.
+    - **Bearer token / API key (27 tools):** Enter your workspace key from **API keys** in [app.lusor.ai](https://app.lusor.ai) as a Bearer token (`Authorization: Bearer <your-lusor-api-key>`). An API key exposes 27 tools: those 20 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API calls.
+    - **OAuth sign-in (20 tools):** Where Manus prompts for OAuth sign-in on `https://mcp.lusor.ai/mcp`, authorize in your browser and select your Lusor workspace. OAuth sign-in exposes 20 phone and app-data tools with no static key stored in Manus.
 
     ```text Header format (store the key in Manus connector credentials, never in prompts or URLs)
     Authorization: Bearer <your-lusor-api-key>
@@ -82,7 +82,7 @@ For multi-step tasks, use `lusor_agent` with an explicit `phone_id` and `max_dur
 ## Tool access and safety
 
 - **Manual Custom MCP vs built-in connectors.** Adding `https://mcp.lusor.ai/mcp` as a Custom MCP server gives Manus full access to Lusor's remote MCP tools without waiting for a built-in Manus connector listing.
-- **Exact tool split.** OAuth sign-in exposes 19 tools. A workspace API key exposes 26 tools, adding `lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, `lusor_install_app`, `lusor_list_app_installs`, `lusor_api_ref`, and `lusor_api_call`.
+- **Exact tool split.** OAuth sign-in exposes 20 tools. A workspace API key exposes 27 tools, adding `lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, `lusor_install_app`, `lusor_list_app_installs`, `lusor_api_ref`, and `lusor_api_call`.
 - **Runtime caps and confirmations.** Remote MCP `lusor_agent` accepts `max_duration_seconds` to bound runtime, not `maxCredits`. Buying or removing a Cloud Phone returns a price preview first and changes nothing until confirmed with `confirm_preview_id`. Wiping a phone requires its exact name.
 - **Credential and secret hygiene.** Keep your Lusor API key only in Manus connector credentials, never in URLs or task prompts. Lusor never enters phone passcodes or Face ID prompts, and passwords or one-time codes requested during a task belong only in the Lusor app.
 
@@ -103,7 +103,7 @@ Not yet. Manus does not currently list Lusor in its native connector catalog. Co
 
 ### How many tools does Lusor expose to Manus?
 
-OAuth sign-in exposes 19 tools covering phone control, screenshots, screen state, `scrape`, `search`, `map`, `crawl`, `interact`, `agent`, and phone status checks. Authenticating with a workspace API key (`Authorization: Bearer <key>`) exposes 26 tools, adding 7 tools for Cloud Phone management, catalog app installs, and `/v1` API access.
+OAuth sign-in exposes 20 tools covering phone control, screenshots, screen state, `scrape`, `search`, `map`, `crawl`, `interact`, `agent`, and phone status checks. Authenticating with a workspace API key (`Authorization: Bearer <key>`) exposes 27 tools, adding 7 tools for Cloud Phone management, catalog app installs, and `/v1` API access.
 
 ### Does remote MCP `lusor_agent` accept `maxCredits`?
 
@@ -117,7 +117,7 @@ Any phone connected to your Lusor workspace: your own Android 12 or later phone 
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools, all 26 API-key tools, and workspace boundaries.
+    Review all 20 OAuth tools, all 27 API-key tools, and workspace boundaries.
   </Card>
   <Card title="Agent" icon="robot" href="/core/agent">
     Pass prompts, JSON schemas, and run options to Lusor Agent.

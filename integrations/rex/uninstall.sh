@@ -24,6 +24,8 @@ config_dir="$(dirname "$config_file")"
 home_dir="${REXPHONE_HOME:-$HOME/.rexphone}"
 clear_manifest=0
 remove_skill=""
+has_native_share=0
+has_app_bundle=0
 
 if command -v node >/dev/null 2>&1; then
   resolve_tmp="$(mktemp)"
@@ -64,6 +66,18 @@ if command -v node >/dev/null 2>&1; then
       const res = path.join(contents, "Resources");
       return isDir(res) && (isFile(path.join(res, "rexphone")) || isFile(path.join(res, "skills", "rexphone", "SKILL.md")));
     };
+    const NATIVE_INSTALL_MARKER = "rexphone-native-install-v1\n";
+    const isNativeShare = (prefixDir) => {
+      const share = path.join(prefixDir, "share", "rexphone");
+      if (!isDir(share)) return false;
+      const marker = path.join(share, ".rexphone-install");
+      if (!isFile(marker)) return false;
+      try {
+        return fs.readFileSync(marker, "utf8") === NATIVE_INSTALL_MARKER;
+      } catch {
+        return false;
+      }
+    };
     const isVerifiedLink = (linkPath, expected) => {
       const linkLstat = lstat(linkPath);
       if (!linkLstat || !linkLstat.isSymbolicLink()) return false;
@@ -82,14 +96,45 @@ if command -v node >/dev/null 2>&1; then
       return absTarget === expected
         || (path.basename(absTarget) === path.basename(expected) && samePath(path.dirname(absTarget), path.dirname(expected)));
     };
-    const isVerifiedCli = (dir, appdir) => isVerifiedLink(
-      path.join(dir, "bin", "rexphone"),
-      path.join(appdir, "RexPhone.app", "Contents", "Resources", "rexphone"),
-    );
-    const isVerifiedSkill = (dir, appdir) => isVerifiedLink(
-      path.join(dir, "rexphone"),
-      path.join(appdir, "RexPhone.app", "Contents", "Resources", "skills", "rexphone"),
-    );
+    const isVerifiedCli = (dir, appdir) => {
+      const link = path.join(dir, "bin", "rexphone");
+      const pluginLink = path.join(dir, "bin", "rexphone-plugin");
+      const share = path.join(dir, "share", "rexphone");
+      if (lstat(share) !== null && !isNativeShare(dir)) return false;
+      if (lstat(link) !== null) {
+        const okApp = isVerifiedLink(link, path.join(appdir, "RexPhone.app", "Contents", "Resources", "rexphone"));
+        const okNative = isVerifiedLink(link, path.join(share, "bin", "rexphone"));
+        if (!okApp && !okNative) return false;
+      }
+      if (lstat(pluginLink) !== null) {
+        const okAppP = isVerifiedLink(pluginLink, path.join(appdir, "RexPhone.app", "Contents", "Resources", "rexphone-plugin"));
+        const okNativeP = isVerifiedLink(pluginLink, path.join(share, "bin", "rexphone-plugin"));
+        if (!okAppP && !okNativeP) return false;
+      }
+      return true;
+    };
+    const prefixHasEntry = (dir) =>
+      lstat(path.join(dir, "bin", "rexphone")) !== null
+      || lstat(path.join(dir, "bin", "rexphone-plugin")) !== null
+      || lstat(path.join(dir, "share", "rexphone")) !== null;
+    const SKILL_INSTALL_MARKER = "rexphone-skill-install-v1\n";
+    const isManagedSkillDir = (dir) => {
+      const dst = path.join(dir, "rexphone");
+      if (!isDir(dst)) return false;
+      const marker = path.join(dst, ".rexphone-skill-install");
+      if (!isFile(marker)) return false;
+      try {
+        return fs.readFileSync(marker, "utf8") === SKILL_INSTALL_MARKER;
+      } catch {
+        return false;
+      }
+    };
+    const isVerifiedSkill = (dir, appdir, prefixDir) => {
+      const link = path.join(dir, "rexphone");
+      return isVerifiedLink(link, path.join(appdir, "RexPhone.app", "Contents", "Resources", "skills", "rexphone"))
+        || isVerifiedLink(link, path.join(prefixDir, "share", "rexphone", "skills", "rexphone"))
+        || isManagedSkillDir(dir);
+    };
 
     const manifestPath = path.join(homeDir, "install.json");
     let manifest = null;
@@ -163,7 +208,7 @@ if command -v node >/dev/null 2>&1; then
       raw: rawPrefix,
       defAbs: path.resolve(userHome, ".local"),
       recAbs: manifest?.prefix ?? null,
-      exists: (d) => lstat(path.join(d, "bin", "rexphone")) !== null,
+      exists: prefixHasEntry,
       owned: (d) => isVerifiedCli(d, appdir),
     });
     const skilldir = resolveTarget({
@@ -171,16 +216,23 @@ if command -v node >/dev/null 2>&1; then
       raw: rawSkilldir,
       defAbs: path.resolve(userHome, ".agents", "skills"),
       recAbs: manifest?.skilldir ?? null,
-      exists: (d) => isVerifiedSkill(d, appdir),
-      owned: (d) => isVerifiedSkill(d, appdir),
-      allowAbsent: !isRexPhoneApp(appdir),
+      exists: (d) => isVerifiedSkill(d, appdir, prefix),
+      owned: (d) => isVerifiedSkill(d, appdir, prefix),
+      allowAbsent: !isRexPhoneApp(appdir) && !isNativeShare(prefix),
     });
 
-    const removeSkill = isVerifiedSkill(skilldir, appdir);
-    const clearManifest = Boolean(manifest && samePath(appdir, manifest.appdir));
+    const removeSkill = isVerifiedSkill(skilldir, appdir, prefix);
+    const nativeShare = isNativeShare(prefix);
+    const appBundle = isRexPhoneApp(appdir);
+    const clearManifest = Boolean(
+      manifest && (
+        (manifest.mode === "native" && samePath(prefix, manifest.prefix))
+        || samePath(appdir, manifest.appdir)
+      ),
+    );
     fs.writeFileSync(
       outFile,
-      [appdir, prefix, skilldir, removeSkill ? "1" : "0", clearManifest ? "1" : "0"].join("\0") + "\0",
+      [appdir, prefix, skilldir, removeSkill ? "1" : "0", clearManifest ? "1" : "0", nativeShare ? "1" : "0", appBundle ? "1" : "0"].join("\0") + "\0",
       { mode: 0o600 },
     );
   ' -- "$resolve_tmp" "$(pwd -P)" "$HOME" "$home_dir" "${APPDIR:-}" "${PREFIX:-}" "${SKILLDIR:-}"; then
@@ -193,6 +245,8 @@ if command -v node >/dev/null 2>&1; then
     IFS= read -r -d '' skilldir
     IFS= read -r -d '' remove_skill
     IFS= read -r -d '' clear_manifest
+    IFS= read -r -d '' has_native_share
+    IFS= read -r -d '' has_app_bundle
   } < "$resolve_tmp"
   rm -f "$resolve_tmp"
 else
@@ -242,6 +296,15 @@ else
     { [ -f "$res/rexphone" ] && [ ! -L "$res/rexphone" ]; } || \
       { [ -f "$res/skills/rexphone/SKILL.md" ] && [ ! -L "$res/skills/rexphone/SKILL.md" ]; }
   }
+  is_native_share() {
+    local share="$1/share/rexphone"
+    local marker="$share/.rexphone-install"
+    local expected
+    [ -d "$share" ] && [ ! -L "$share" ] || return 1
+    [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
+    expected="$(printf 'rexphone-native-install-v1\nx')"
+    [ "$(cat -- "$marker" 2>/dev/null; printf x)" = "$expected" ]
+  }
   is_verified_link() {
     local link_path="$1"
     local expected_path="$2"
@@ -287,14 +350,41 @@ else
       echo "rexphone: refusing to remove unverified APPDIR entry under \"$appdir\"." >&2
       exit 1
     fi
+    has_app_bundle=1
+  fi
+  if [ -e "$prefix/share/rexphone" ] || [ -L "$prefix/share/rexphone" ]; then
+    if ! is_native_share "$prefix"; then
+      echo "rexphone: refusing to remove unverified PREFIX entry under \"$prefix\"." >&2
+      exit 1
+    fi
+    has_native_share=1
   fi
   if [ -e "$prefix/bin/rexphone" ] || [ -L "$prefix/bin/rexphone" ]; then
-    if ! is_verified_link "$prefix/bin/rexphone" "$appdir/RexPhone.app/Contents/Resources/rexphone"; then
+    if ! is_verified_link "$prefix/bin/rexphone" "$appdir/RexPhone.app/Contents/Resources/rexphone" && \
+       ! is_verified_link "$prefix/bin/rexphone" "$prefix/share/rexphone/bin/rexphone"; then
       echo "rexphone: refusing to remove unverified PREFIX entry under \"$prefix\"." >&2
       exit 1
     fi
   fi
-  if is_verified_link "$skilldir/rexphone" "$appdir/RexPhone.app/Contents/Resources/skills/rexphone"; then
+  if [ -e "$prefix/bin/rexphone-plugin" ] || [ -L "$prefix/bin/rexphone-plugin" ]; then
+    if ! is_verified_link "$prefix/bin/rexphone-plugin" "$appdir/RexPhone.app/Contents/Resources/rexphone-plugin" && \
+       ! is_verified_link "$prefix/bin/rexphone-plugin" "$prefix/share/rexphone/bin/rexphone-plugin"; then
+      echo "rexphone: refusing to remove unverified PREFIX entry under \"$prefix\"." >&2
+      exit 1
+    fi
+  fi
+  is_managed_skill_dir() {
+    local dst="$1/rexphone"
+    local marker="$dst/.rexphone-skill-install"
+    local expected
+    [ -d "$dst" ] && [ ! -L "$dst" ] || return 1
+    [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
+    expected="$(printf 'rexphone-skill-install-v1\nx')"
+    [ "$(cat -- "$marker" 2>/dev/null; printf x)" = "$expected" ]
+  }
+  if is_verified_link "$skilldir/rexphone" "$appdir/RexPhone.app/Contents/Resources/skills/rexphone" || \
+     is_verified_link "$skilldir/rexphone" "$prefix/share/rexphone/skills/rexphone" || \
+     is_managed_skill_dir "$skilldir"; then
     remove_skill=1
   else
     remove_skill=0
@@ -329,12 +419,23 @@ if [ -x "$cli" ] && [ -n "$rex_bin" ] && command -v jq >/dev/null 2>&1; then
   fi
 fi
 
-APPDIR="$appdir" PREFIX="$prefix" make -C "$here" uninstall >/dev/null
+if [ "$has_native_share" = 1 ]; then
+  PREFIX="$prefix" make -C "$here" uninstall-native >/dev/null
+fi
+if [ "$has_app_bundle" = 1 ] || [ "$has_native_share" = 0 ]; then
+  APPDIR="$appdir" PREFIX="$prefix" make -C "$here" uninstall >/dev/null
+fi
 rm -rf "$config_dir/rexphone"
 
 skill_dst="$skilldir/rexphone"
-if [ "$remove_skill" = 1 ] && [ -L "$skill_dst" ]; then
-  rm -f -- "$skill_dst"
+if [ "$remove_skill" = 1 ]; then
+  if [ -L "$skill_dst" ]; then
+    rm -f -- "$skill_dst"
+  elif [ -d "$skill_dst" ] && [ ! -L "$skill_dst" ] && \
+       [ -f "$skill_dst/.rexphone-skill-install" ] && [ ! -L "$skill_dst/.rexphone-skill-install" ]; then
+    rm -f -- "$skill_dst/SKILL.md" "$skill_dst/.rexphone-skill-install"
+    rmdir -- "$skill_dst" 2>/dev/null || true
+  fi
 fi
 
 if [ -f "$config_file" ]; then
@@ -357,18 +458,24 @@ if [ -n "$rex_bin" ]; then
 fi
 
 if [ "${1:-}" = "--purge" ]; then
-  rm -rf \
-    "$home_dir" \
-    "$HOME/Library/WebKit/ai.lusor.rexphone" \
-    "$HOME/Library/Caches/ai.lusor.rexphone" \
-    "$HOME/Library/HTTPStorages/ai.lusor.rexphone" \
-    "$HOME/Library/Saved Application State/ai.lusor.rexphone.savedState"
+  rm -rf "$home_dir"
+  if [ "$(uname -s)" = "Darwin" ]; then
+    rm -rf \
+      "$HOME/Library/WebKit/ai.lusor.rexphone" \
+      "$HOME/Library/Caches/ai.lusor.rexphone" \
+      "$HOME/Library/HTTPStorages/ai.lusor.rexphone" \
+      "$HOME/Library/Saved Application State/ai.lusor.rexphone.savedState"
+  fi
   rm -f "$config_file.before-rexphone"
-  echo "Removed RexPhone, its config, token, and WebKit data."
+  echo "Removed RexPhone, its config, and saved data."
 else
   if [ "$clear_manifest" = 1 ] && [ ! -L "$home_dir/install.json" ]; then
     rm -f -- "$home_dir/install.json"
   fi
-  echo "Removed RexPhone. Config and WebKit data remain in $home_dir and ~/Library."
+  if [ "$(uname -s)" = "Darwin" ]; then
+    echo "Removed RexPhone. Config and WebKit data remain in $home_dir and ~/Library."
+  else
+    echo "Removed RexPhone. Config remains in $home_dir."
+  fi
   echo "Run ./uninstall.sh --purge to delete them too."
 fi

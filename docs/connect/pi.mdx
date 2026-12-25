@@ -3,12 +3,12 @@ title: "Pi"
 description: "Connect the Pi coding agent to your real iPhone, Android phone, or Cloud Android Lusor Phone with @lusor/pi-phone-use or Lusor's remote MCP server."
 ---
 
-To let [Pi](https://pi.dev) control your real iPhone, Android phone, or a Cloud Android Lusor Phone, install `@lusor/pi-phone-use` (`pi install npm:@lusor/pi-phone-use`) for 8 native `lusor_*` tools plus local mode, or add Lusor's remote MCP server at `https://mcp.lusor.ai/mcp`. Remote MCP grants 19 tools with Lusor OAuth sign-in (no API key on disk) or 26 tools with `LUSOR_API_KEY`, while `@lusor/pi-phone-use` calls the Lusor Cloud API or drives local devices via `mode: "local"`.
+To let [Pi](https://pi.dev) control your real iPhone, Android phone, or a Cloud Android Lusor Phone, install `@lusor/pi-phone-use` (`pi install npm:@lusor/pi-phone-use`) for 8 native `lusor_*` tools plus local mode, or add Lusor's remote MCP server at `https://mcp.lusor.ai/mcp`. Remote MCP grants 20 tools with Lusor OAuth sign-in (no API key on disk) or 27 tools with `LUSOR_API_KEY`, while `@lusor/pi-phone-use` calls the Lusor Cloud API or drives local devices via `mode: "local"`.
 
 Pi can use Lusor in two ways:
 
 - **The `@lusor/pi-phone-use` package.** It adds eight native `lusor_*` tools and the `lusor-phone` skill. The tools call the Lusor API with a workspace API key, or drive local Android and iPhone devices with `mode: "local"`.
-- **The remote MCP server.** Pi signs in to Lusor in the browser, so you need no API key, and gets 19 tools. With an API key as a bearer token, Pi gets 26 tools.
+- **The remote MCP server.** Pi signs in to Lusor in the browser, so you need no API key, and gets 20 tools. With an API key as a bearer token, Pi gets 27 tools.
 
 ## Install the Pi package
 
@@ -53,8 +53,26 @@ The package includes the `lusor-phone` skill. It tells Pi which tool fits a job,
 The tools call the Lusor API at `https://api.lusor.ai`. Set `LUSOR_API_URL` to use another address. With `mode: "local"`, the tools also drive an Android phone over `adb` or an iPhone through the WebDriverAgent runner via the `lusor` CLI, using the same `seq` and `e0`, `e1`, ... snapshot refs and `stale_ref` recovery.
 
 <Note>
-`lusor-ai` on npm and Lusor Cloud `/v1/interact` already support generational snapshot refs and `stale_ref` recovery. Generational snapshot-ref and `stale_ref` updates in `@lusor/pi-phone-use` ship in the next npm release of `@lusor/pi-phone-use`.
+`@lusor/pi-phone-use@0.5.0` is live on npm with generational snapshot refs, `stale_ref` recovery, and the native Pi Roam Live View side pane.
 </Note>
+
+## Install in Pi Roam Desktop
+
+Pi Roam Desktop bundles Node without `npm`. Install the native Pi Roam plugin (`lusor.phone-use`) directly from the UI using the zero-dependency `pi-roam` branch on `lusor-ai/lusor`:
+
+<Steps>
+  <Step title="Add the plugin">
+    Open **Plugins** in Pi Roam Desktop and click **Add plugin**. Paste `https://github.com/lusor-ai/lusor@pi-roam` into the **Source** box, click **Look up**, then click **Install** and apply plugin changes.
+  </Step>
+  <Step title="Configure Lusor Cloud (optional for local phones)">
+    Open **Settings**, choose **Lusor**, and save your API key under **Lusor Cloud**. Pi Roam stores the key encrypted in its vault. To control local Android or iPhone devices without a Lusor account, install `lusor-ai` (`npm install -g lusor-ai`) and skip the API key.
+  </Step>
+  <Step title="Open Live View">
+    Open **Live View** from the session side-pane menu to watch Lusor Cloud runs or local Android phones, Android Emulators, iOS Simulators, and WebDriverAgent iPhones beside your conversation.
+  </Step>
+</Steps>
+
+Pi CLI uses `pi install npm:@lusor/pi-phone-use`, and Node or server Pi Roam setups that include `npm` can also install `npm:@lusor/pi-phone-use`.
 
 ## Connect over remote MCP
 
@@ -99,7 +117,7 @@ See [Connect an AI app](/connect) for what Lusor allows over MCP.
 
 ### Should I use `@lusor/pi-phone-use` or remote MCP in Pi?
 
-Install `@lusor/pi-phone-use` when you want the bundled `lusor-phone` skill, 8 high-level `lusor_*` tools, or `mode: "local"` control of a local device through the `lusor` CLI. Use remote MCP (`https://mcp.lusor.ai/mcp`) when you want OAuth sign-in with no API key on disk (19 tools) or all 26 MCP tools with `LUSOR_API_KEY`.
+Install `@lusor/pi-phone-use` when you want the bundled `lusor-phone` skill, 8 high-level `lusor_*` tools, or `mode: "local"` control of a local device through the `lusor` CLI. Use remote MCP (`https://mcp.lusor.ai/mcp`) when you want OAuth sign-in with no API key on disk (20 tools) or all 27 MCP tools with `LUSOR_API_KEY`.
 
 ### What hardware does `mode: "local"` need in Pi?
 
@@ -109,4 +127,4 @@ Local Android control needs no Mac and no Lusor account, and connects over Wi-Fi
 
 Hosted agent sessions on a phone record by default, while sessions without an agent record when enabled (see [Recordings and replay](/agents/recordings-and-replay)). Local CLI runs record only when `--record` is passed.
 
-Last updated: 2026-12-18
+Last updated: 2026-12-23

@@ -37,15 +37,21 @@ export interface PaygDeviceCreateRequest {
     "Idempotency-Key"?: string;
     /** Optional display name for the phone. */
     name?: string;
-    /** Optional US GPS coordinates. Defaults to New York when omitted. */
+    /** Optional US GPS coordinates (supported when `country` is `us`; omit for non-US regions to use regional defaults). */
     gps?: PaygDeviceCreateRequest.Gps;
-    /** Optional US IANA timezone (for example, `America/New_York`). */
+    /** Optional US IANA timezone (for example, `America/New_York`; supported when `country` is `us`; omit for non-US regions to use regional defaults). */
     timezone?: string;
+    /**
+     * Optional ISO 3166-1 alpha-2 Cloud Android region (case-insensitive,
+     * default `us`). Must be one of `cloudAndroidRegions` from
+     * `GET /v1/workspaces/{workspaceId}/internet/locations`.
+     */
+    country?: string;
 }
 
 export namespace PaygDeviceCreateRequest {
     /**
-     * Optional US GPS coordinates. Defaults to New York when omitted.
+     * Optional US GPS coordinates (supported when `country` is `us`; omit for non-US regions to use regional defaults).
      */
     export interface Gps {
         latitude: number;

@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
 from ..models.busy_error import BusyError
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.busy_details import BusyDetails
+
 
 T = TypeVar("T", bound="Busy")
 
@@ -20,17 +24,21 @@ class Busy:
     `refund_pending`, and a new IP `rotate_cooldown` (60 seconds
     between changes). Any authenticated request
     can also get `rate_limit_exceeded` when the API's request rate limit
-    is exceeded; it comes with a `Retry-After` header in seconds.
+    is exceeded; it comes with a `Retry-After` header in seconds. A
+    `/v1/data/*` lookup can also answer `rate_limited` when the target
+    data source temporarily rate-limits the request (no credits charged).
 
         Attributes:
             error (BusyError):
             current_session_id (None | str | Unset):
             message (str | Unset):
+            details (BusyDetails | Unset):
     """
 
     error: BusyError
     current_session_id: None | str | Unset = UNSET
     message: str | Unset = UNSET
+    details: BusyDetails | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -44,6 +52,10 @@ class Busy:
 
         message = self.message
 
+        details: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.details, Unset):
+            details = self.details.to_dict()
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -55,11 +67,15 @@ class Busy:
             field_dict["currentSessionId"] = current_session_id
         if message is not UNSET:
             field_dict["message"] = message
+        if details is not UNSET:
+            field_dict["details"] = details
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.busy_details import BusyDetails  # noqa: PLC0415
+
         d = dict(src_dict)
         error = BusyError(d.pop("error"))
 
@@ -74,10 +90,18 @@ class Busy:
 
         message = d.pop("message", UNSET)
 
+        _details = d.pop("details", UNSET)
+        details: BusyDetails | Unset
+        if isinstance(_details, Unset):
+            details = UNSET
+        else:
+            details = BusyDetails.from_dict(_details)
+
         busy = cls(
             error=error,
             current_session_id=current_session_id,
             message=message,
+            details=details,
         )
 
         busy.additional_properties = d

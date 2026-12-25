@@ -23,7 +23,7 @@ Load `LUSOR_API_KEY` (and `OPENAI_API_KEY` when running the `generateText` step)
 
 ## Option 1: Load Lusor's MCP tools (`@ai-sdk/mcp`)
 
-`createMCPClient` connects over Streamable HTTP and converts Lusor's 26 MCP tools and schemas into AI SDK tools. Start with a deterministic read-only check (`lusor.tools()` and `lusor.callTool({ name: "lusor_list_phones", arguments: {} })`) that verifies authentication and lists phones with no model charge or Lusor credit spend. When `OPENAI_API_KEY` is set, the optional `generateText` step receives only `lusor_list_phones` so the model has list-only permissions and cannot invoke mutating or paid phone tools. Without `OPENAI_API_KEY`, the script makes no model call and requires no model provider key:
+`createMCPClient` connects over Streamable HTTP and converts Lusor's 27 MCP tools and schemas into AI SDK tools. Start with a deterministic read-only check (`lusor.tools()` and `lusor.callTool({ name: "lusor_list_phones", arguments: {} })`) that verifies authentication and lists phones with no model charge or Lusor credit spend. When `OPENAI_API_KEY` is set, the optional `generateText` step receives only `lusor_list_phones` so the model has list-only permissions and cannot invoke mutating or paid phone tools. Without `OPENAI_API_KEY`, the script makes no model call and requires no model provider key:
 
 ```ts agent.ts
 import { createMCPClient, MCPClientError } from "@ai-sdk/mcp";
@@ -74,7 +74,7 @@ try {
 }
 ```
 
-Expected result: `Object.keys(tools).length` prints `26`, `lusor.callTool` returns your workspace's phones without opening an app or spending credits, and when `OPENAI_API_KEY` is set, `generateText` can call only `lusor_list_phones` to summarize that phone list. Pass additional tools from `tools` only when you intentionally allow the model to open apps or run paid tasks. Always call `await lusor.close()` in a `finally` block.
+Expected result: `Object.keys(tools).length` prints `27`, `lusor.callTool` returns your workspace's phones without opening an app or spending credits, and when `OPENAI_API_KEY` is set, `generateText` can call only `lusor_list_phones` to summarize that phone list. Pass additional tools from `tools` only when you intentionally allow the model to open apps or run paid tasks. Always call `await lusor.close()` in a `finally` block.
 
 ## Option 2: Wrap `@lusor/sdk` as typed tools
 

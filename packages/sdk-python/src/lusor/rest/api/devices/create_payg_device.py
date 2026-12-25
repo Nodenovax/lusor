@@ -123,8 +123,9 @@ def sync_detailed(
     Powered-on pay-as-you-go phones are metered at 20 credits/min and
     require at least 20 credits to start or resume. Paused phones are free
     for 7 days, receive a warning before day 7, and are automatically
-    deleted after 7 days paused. Pay-as-you-go phones use managed US
-    Internet routing and US location defaults.
+    deleted after 7 days paused. Pay-as-you-go phones use managed rotating
+    Internet routing in the selected `country` (default `us`, from
+    `cloudAndroidRegions` on `GET /v1/workspaces/{workspaceId}/internet/locations`).
 
     Send an `Idempotency-Key` header so network retries return the same
     `deviceId` without creating a second phone.
@@ -174,8 +175,9 @@ def sync(
     Powered-on pay-as-you-go phones are metered at 20 credits/min and
     require at least 20 credits to start or resume. Paused phones are free
     for 7 days, receive a warning before day 7, and are automatically
-    deleted after 7 days paused. Pay-as-you-go phones use managed US
-    Internet routing and US location defaults.
+    deleted after 7 days paused. Pay-as-you-go phones use managed rotating
+    Internet routing in the selected `country` (default `us`, from
+    `cloudAndroidRegions` on `GET /v1/workspaces/{workspaceId}/internet/locations`).
 
     Send an `Idempotency-Key` header so network retries return the same
     `deviceId` without creating a second phone.
@@ -220,8 +222,9 @@ async def asyncio_detailed(
     Powered-on pay-as-you-go phones are metered at 20 credits/min and
     require at least 20 credits to start or resume. Paused phones are free
     for 7 days, receive a warning before day 7, and are automatically
-    deleted after 7 days paused. Pay-as-you-go phones use managed US
-    Internet routing and US location defaults.
+    deleted after 7 days paused. Pay-as-you-go phones use managed rotating
+    Internet routing in the selected `country` (default `us`, from
+    `cloudAndroidRegions` on `GET /v1/workspaces/{workspaceId}/internet/locations`).
 
     Send an `Idempotency-Key` header so network retries return the same
     `deviceId` without creating a second phone.
@@ -269,8 +272,9 @@ async def asyncio(
     Powered-on pay-as-you-go phones are metered at 20 credits/min and
     require at least 20 credits to start or resume. Paused phones are free
     for 7 days, receive a warning before day 7, and are automatically
-    deleted after 7 days paused. Pay-as-you-go phones use managed US
-    Internet routing and US location defaults.
+    deleted after 7 days paused. Pay-as-you-go phones use managed rotating
+    Internet routing in the selected `country` (default `us`, from
+    `cloudAndroidRegions` on `GET /v1/workspaces/{workspaceId}/internet/locations`).
 
     Send an `Idempotency-Key` header so network retries return the same
     `deviceId` without creating a second phone.

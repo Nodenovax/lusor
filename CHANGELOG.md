@@ -4,6 +4,13 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.8 (2026-12-25)
+
+- **Korean skills catalog, CLI language flags, and Korean README (`skills/`, `kits/`, `plugins/lusor/`, `packages/cli`, `apps/agent-service`, `README.ko.md`, `lusor-ai@0.2.8`).** Added Korean translations (`SKILL.ko.md`, 12 translated reference guides, and `README.ko.md`) across all 38 verified app skills, public Kits, and core plugin skills, completed the 1:1 Korean `README.ko.md` with the top `English | 한국어 (Korean)` selector, and added `lusor skills list|install --lang en|ko` plus `--lang en|ko` runtime selection in `lusor-ai@0.2.8` and `apps/agent-service`.
+- **Read-to-Mobile Data API, SDK 2.3.0, and Cloud API docs (`packages/sdk`, `packages/sdk-python`, `docs/`).** Shipped `@lusor/sdk@2.3.0`, added the Read-to-Mobile `/v1/data/*` and dual-platform Tier 2 entry to `docs/changelog.mdx`, added the standalone read-only Claude Search MCP guide (`docs/connect/claude-search.mdx`), and synced OpenAPI and SDK types for multi-region Cloud Android locations and prepaid device routes.
+- **Local safety and test stability (`packages/local`, `lusor-ai@0.2.8`).** Updated local destination checks (`send-guard`) to inspect enclosing clickable controls for suggested-reply chips and multi-word labelled icon buttons, and serialized `adb.test.ts` stub argv logging with a POSIX-atomic `mkdir` lock.
+- **Community app skills (`skills-unverified/`).** Added community-contributed skills for Fossify Notes, Duolingo, and Obsidian.
+
 ## 0.7.7 (2026-12-24)
 
 - **Local Android Hangul/Unicode typing and foldable display sizing (`packages/local`, `packages/cli`, `lusor-ai@0.2.7`).** Local Android `adb` runs now type Korean Hangul and full Unicode via an embedded MIT clipboard helper and `KEYCODE_PASTE` (with `EXTRA_IS_SENSITIVE` marking and clipboard cleanup for Unicode secrets, while pure ASCII stays on `input text`), and refresh `wm size` on every capture so foldables update bounds mid-run without clipping.

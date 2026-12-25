@@ -1,0 +1,447 @@
+---
+title: "Webhooks"
+description: "Receive signed HTTPS callbacks when agent, crawl, scrape, and search runs finish using per-run callbackUrl or /v1/webhooks subscriptions."
+---
+
+Lusor can push an HTTPS `POST` request to your server when an asynchronous run completes or fails. Both delivery modes use the same signed JSON envelope and headers:
+
+1. **Per-run `callbackUrl`**: pass an HTTPS URL on `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (on enabled workspaces). Lusor signs these deliveries with your workspace's outbound webhook signing secret (`whsec_...`).
+2. **Workspace subscriptions (`/v1/webhooks`)**: register persistent HTTPS endpoints that receive `run.completed` and `run.failed` events across matching run kinds (`agent`, `crawl`, `scrape`, `search`). Each subscription has its own signing secret (`whsec_...`).
+
+<Note>
+`/v1/interact` does not support `callbackUrl` or outbound run webhooks. Use synchronous turns or poll `GET /v1/interact/{id}` for Interact runs.
+</Note>
+
+## Per-run `callbackUrl`
+
+Include `callbackUrl` when starting an asynchronous run on `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (on enabled workspaces).
+
+Before verifying per-run callbacks, initialize (or rotate) your workspace signing secret once with `POST /v1/webhooks/signing-secret/rotate`. Lusor returns the `whsec_...` secret one time:
+
+```bash
+curl -X POST https://api.lusor.ai/v1/webhooks/signing-secret/rotate \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+Response (`200`):
+
+```json
+{
+  "data": {
+    "workspaceId": "<workspace-id>",
+    "previousSecretExpiresAt": null
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+When a workspace signing secret already existed, `previousSecretExpiresAt` gives the end of the 24-hour overlap window during which Lusor signs deliveries with both the new and previous secrets.
+
+Then pass `callbackUrl` when starting a run:
+
+```bash
+curl -X POST https://api.lusor.ai/v1/agent \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "In Settings, open General, then About, and read the iOS version.",
+    "callbackUrl": "https://example.com/webhooks/lusor"
+  }'
+```
+
+The start request returns HTTP `202` with the run `id` right away. When the run finishes (`run.completed`) or fails (`run.failed`), Lusor posts the signed event to your `callbackUrl`.
+
+## Workspace subscriptions (`/v1/webhooks`)
+
+Use `/v1/webhooks` when you want every matching run in a workspace delivered to one or more persistent endpoints without repeating `callbackUrl` on each request.
+
+Workspace API keys (`X-Api-Key` or `Authorization: Bearer`) and admin or member dashboard sessions can create, rotate, test, and delete subscriptions. Listing subscriptions with `GET /v1/webhooks` requires workspace access.
+
+| Endpoint | Purpose | Success status |
+| --- | --- | --- |
+| `POST /v1/webhooks` | Create a subscription and return its `signingSecret` once | `201` |
+| `GET /v1/webhooks` | List subscriptions newest first with exact normalized `url` (never returns secrets) | `200` |
+| `DELETE /v1/webhooks/{id}` | Delete a subscription and remove its signing secret | `204` |
+| `POST /v1/webhooks/{id}/rotate-secret` | Generate a new `whsec_...` secret (returned once) with a 24-hour overlap window | `200` |
+| `POST /v1/webhooks/{id}/test` | Send one synthetic signed `webhook.test` delivery (0 credits, 5 req/min per workspace/caller pair; check `data.delivered`) | `200` |
+| `POST /v1/webhooks/signing-secret/rotate` | Initialize or rotate the workspace `callbackUrl` signing secret (24-hour overlap) | `200` |
+
+### Create a subscription
+
+Send `url`, a non-empty `events` list (`"run.completed"`, `"run.failed"`), and an optional `kinds` filter (`"agent"`, `"crawl"`, `"scrape"`, `"search"`). When `kinds` is omitted, Lusor subscribes to all four run kinds.
+
+```bash
+curl -X POST https://api.lusor.ai/v1/webhooks \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/webhooks/lusor",
+    "events": ["run.completed", "run.failed"],
+    "kinds": ["agent", "scrape"]
+  }'
+```
+
+Response (`201`):
+
+```json
+{
+  "data": {
+    "id": "<webhook-id>",
+    "url": "https://example.com/webhooks/lusor",
+    "events": ["run.completed", "run.failed"],
+    "kinds": ["agent", "scrape"],
+    "active": true,
+    "consecutiveFailures": 0,
+    "disabledAt": null,
+    "lastError": null,
+    "createdAt": "2026-12-23T15:30:00.000Z",
+    "updatedAt": "2026-12-23T15:30:00.000Z"
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+Store `signingSecret` right away. `GET /v1/webhooks` returns the subscription metadata and the exact normalized `url` stored at creation, and never exposes signing secrets again.
+
+### Send a synthetic test event
+
+Test your endpoint and signature verification without starting a phone run:
+
+```bash
+curl -X POST "https://api.lusor.ai/v1/webhooks/$WEBHOOK_ID/test" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+Response (`200`):
+
+```json
+{
+  "data": {
+    "delivered": true,
+    "eventId": "evt_test_...",
+    "httpStatus": 200,
+    "error": null
+  }
+}
+```
+
+HTTP `200` from `POST /v1/webhooks/{id}/test` only means Lusor ran the test attempt. Check `data.delivered === true` to confirm your endpoint returned a `2xx` response, and inspect `data.httpStatus` and `data.error` when `data.delivered` is `false`.
+
+`POST /v1/webhooks/{id}/test` is rate-limited to 5 requests per minute per workspace/caller pair (returning HTTP `429` when exceeded), charges 0 credits, runs no phone, and does not change `consecutiveFailures`, `disabledAt`, or `lastError`. The test delivery uses `type: "webhook.test"` with `run.status: "completed"` and `run.deviceId: null` in the same signed run envelope. Receivers must check `event.type` after signature verification and treat `event.type === "webhook.test"` as receipt-only. Return HTTP `2xx` and stop without running downstream workflow actions or fetching a run result.
+
+### Rotate a signing secret
+
+Rotate a subscription secret without downtime:
+
+```bash
+curl -X POST "https://api.lusor.ai/v1/webhooks/$WEBHOOK_ID/rotate-secret" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+Response (`200`):
+
+```json
+{
+  "data": {
+    "id": "<webhook-id>",
+    "previousSecretExpiresAt": "2026-12-24T15:30:00.000Z"
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+For 24 hours (`previousSecretExpiresAt`), Lusor includes two comma-separated `v1=` signatures in `lusor-signature`, one for the new secret and one for the previous secret. Update your receiver to the new secret before that window closes.
+
+## URL validation and egress safety
+
+Lusor validates every destination URL on submission and checks the resolved destination again before every delivery:
+
+- **Format rules**: the URL must use `https://`, be at most 2,048 characters, carry no credentials or userinfo, contain no whitespace or control characters, and target a public host. Invalid URLs return HTTP `400` with `invalid_callback_url` (for `callbackUrl`) or `invalid_webhook_url` (for `/v1/webhooks`).
+- **Delivery egress guard**: every delivery attempt re-resolves DNS, blocks private, loopback, link-local, CGNAT, multicast, and reserved IP addresses, follows no HTTP redirects, and enforces a 10-second total deadline across DNS resolution, TLS connection, and response.
+
+## Signed headers and verification
+
+Every webhook request is an HTTP `POST` with `Content-Type: application/json`, `User-Agent: Lusor-Webhooks/1.0`, and three headers:
+
+| Header | Meaning |
+| --- | --- |
+| `lusor-event-id` | Delivery correlation header matching the JSON payload's top-level `id` (`evt_...`, or `evt_test_...` for tests). `lusor-event-id` is outside the HMAC input (which signs only `lusor-timestamp` and the raw body), so never deduplicate on `lusor-event-id` alone. Deduplicate retries on the parsed top-level `id` (`event.id`) from the verified JSON body instead. |
+| `lusor-timestamp` | Unix epoch seconds as a string, generated fresh on each delivery attempt. |
+| `lusor-signature` | `v1=<hex>` HMAC-SHA256 of `${timestamp}.${rawBody}` keyed by your `whsec_...` secret. Contains comma-separated `v1=` entries during a 24-hour secret rotation overlap window. |
+
+Always verify `lusor-timestamp` (skew check) and `lusor-signature` against the **exact raw UTF-8 request body** before doing anything with the request. Treat signature verification as mandatory before parsing the payload, checking `event.type`, recording the verified JSON body's top-level `id` (`event.id`) for deduplication, fetching truncated results, or forwarding data downstream. Compare hex digests in constant time.
+
+<CodeGroup>
+
+```ts Node.js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verifyLusorWebhook(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>,
+  secret: string,
+  toleranceSeconds = 300,
+): boolean {
+  const getHeader = (name: string): string | undefined => {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === name) return Array.isArray(v) ? v[0] : v;
+    }
+    return undefined;
+  };
+
+  const timestamp = getHeader("lusor-timestamp");
+  const sigHeader = getHeader("lusor-signature");
+  if (!timestamp || !sigHeader || !/^[0-9]{1,15}$/.test(timestamp)) return false;
+
+  const ts = Number(timestamp);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(ts) || Math.abs(now - ts) > toleranceSeconds) {
+    return false;
+  }
+
+  const expected = createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest();
+
+  for (const part of sigHeader.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith("v1=")) continue;
+    const hex = trimmed.slice(3);
+    if (!/^[0-9a-f]{64}$/i.test(hex)) continue;
+    const candidate = Buffer.from(hex, "hex");
+    if (candidate.length === expected.length && timingSafeEqual(candidate, expected)) {
+      return true;
+    }
+  }
+  return false;
+}
+```
+
+```python Python
+import hashlib
+import hmac
+import re
+import time
+
+
+def verify_lusor_webhook(
+    raw_body: bytes,
+    headers: dict[str, str],
+    secret: str,
+    tolerance_seconds: int = 300,
+) -> bool:
+    normalized = {k.lower(): v for k, v in headers.items()}
+    timestamp = normalized.get("lusor-timestamp", "")
+    sig_header = normalized.get("lusor-signature", "")
+    if (
+        not isinstance(timestamp, str)
+        or not isinstance(sig_header, str)
+        or not re.fullmatch(r"[0-9]{1,15}", timestamp)
+        or not sig_header
+    ):
+        return False
+
+    if abs(int(time.time()) - int(timestamp)) > tolerance_seconds:
+        return False
+
+    signed_payload = f"{timestamp}.".encode("utf-8") + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+
+    for part in sig_header.split(","):
+        token = part.strip()
+        if not token.startswith("v1="):
+            continue
+        candidate = token[3:]
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", candidate):
+            continue
+        if hmac.compare_digest(candidate.lower(), expected):
+            return True
+    return False
+```
+
+</CodeGroup>
+
+Return any HTTP `2xx` status quickly (within 10 seconds) and run heavy downstream processing asynchronously. Follow this sequence after HMAC-SHA256 signature verification succeeds:
+
+1. Parse the verified raw JSON body and check `event.type`. Treat `event.type === "webhook.test"` as receipt-only (return HTTP `2xx` and stop without running downstream workflow actions or fetching a run result), because synthetic test events carry `run.status: "completed"`.
+2. Deduplicate retries strictly on the **verified JSON body's top-level `id`** (`event.id`, for example `evt_...`), never on the unsigned `lusor-event-id` header alone. `lusor-event-id` is outside the HMAC input (which signs only `lusor-timestamp` and the raw body).
+3. Keep the two IDs distinct. Use the verified JSON body's top-level `id` (`event.id`) for **deduplication only**, and use verified `run.kind` (allowlisted `agent`, `crawl`, `scrape`, or `search`) plus `run.id` for **truncated-result `GET` fetches**.
+
+## Payload shape and 256 KB truncation
+
+Every event (`run.completed`, `run.failed`, and `webhook.test`) uses this JSON envelope:
+
+```json
+{
+  "id": "evt_7f4c9c2a1b3d...",
+  "type": "run.completed",
+  "createdAt": "2026-12-23T15:30:00.000Z",
+  "workspaceId": "<workspace-id>",
+  "run": {
+    "id": "8b2d4f71-...",
+    "kind": "agent",
+    "status": "completed",
+    "deviceId": "dev_01...",
+    "creditsUsed": 12,
+    "data": {
+      "version": "26.1",
+      "model": "iPhone 13 Pro Max"
+    },
+    "error": null,
+    "resultUrl": "https://api.lusor.ai/v1/agent/8b2d4f71-...",
+    "truncated": false
+  }
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Signed top-level event ID matching the `lusor-event-id` correlation header. Use this parsed `event.id` after signature verification for deduplication only. |
+| `type` | `string` | `"run.completed"`, `"run.failed"`, or `"webhook.test"`. Handle `"webhook.test"` as receipt-only even though `run.status` is `"completed"`. |
+| `createdAt` | `string` | ISO-8601 timestamp for when the run ended or the test was generated. |
+| `workspaceId` | `string` | Workspace UUID. |
+| `run.id` | `string` | Run and session ID. Use with an allowlisted `run.kind` for truncated-result `GET` fetches. |
+| `run.kind` | `string` | `"agent"`, `"crawl"`, `"scrape"`, or `"search"`. |
+| `run.status` | `string` | `"completed"` or `"failed"`. |
+| `run.deviceId` | `string \| null` | Target phone ID, or `null` on synthetic test events. |
+| `run.creditsUsed` | `number \| null` | Total credits charged for the run, or `null` if not yet settled. |
+| `run.data` | `unknown` | Run result payload on completed runs. Omitted when `run.truncated` is `true`. |
+| `run.error` | `object \| null` | `{ "code": "...", "message": "..." }` on failed runs, or `null` on completed runs. |
+| `run.resultUrl` | `string` | Authenticated status URL (`https://api.lusor.ai/v1/{kind}/{id}`) for fetching the full result. |
+| `run.truncated` | `boolean` | `true` when the serialized JSON body exceeded 256 KB and `run.data` was omitted. |
+
+### Retrieving truncated payloads (> 256 KB)
+
+If the full serialized JSON body exceeds **256 KB (262,144 bytes)**, Lusor omits `run.data` and sets `run.truncated` to `true`.
+
+Inline webhook payloads and `GET /v1/{kind}/{id}` status responses have different shapes:
+
+- **Inline `event.run.data` (`run.truncated === false`)**: `agent` holds the agent output payload, `crawl` holds an array of crawl page documents, and `scrape` and `search` hold a sanitized document object (`markdown`, `json`, `videos`, `warning`, `metadata`).
+- **Full `GET /v1/{kind}/{id}` status response (`run.truncated === true`)**: `GET /v1/agent/{id}` and `GET /v1/crawl/{id}` return a status envelope whose output lives at `response.data`. `GET /v1/scrape/{id}` and `GET /v1/search/{id}` return a status envelope with top-level `markdown`, `json`, `videos`, `warning`, `metadata`, and `error` (no `.data` wrapper).
+
+After verifying `lusor-signature` and `lusor-timestamp` and confirming `event.type !== "webhook.test"`, always construct the authenticated fetch URL pinned to `https://api.lusor.ai/v1/${kind}/${encodeURIComponent(id)}` using an allowlisted `run.kind` (`"agent"`, `"crawl"`, `"scrape"`, or `"search"`) and `run.id` from the verified payload (never `event.id`), with redirects disabled (`redirect: "manual"` in JavaScript, `follow_redirects=False` in Python, `--max-redirs 0` without `-L` in cURL). Never blindly send `$LUSOR_API_KEY` to an unverified `event.run.resultUrl` string.
+
+<CodeGroup>
+
+```ts Node.js
+type RunKind = "agent" | "crawl" | "scrape" | "search";
+
+type ResolvedRunResult =
+  | { source: "inline"; kind: RunKind; data: unknown }
+  | { source: "status"; kind: RunKind; response: Record<string, unknown> };
+
+function parseRunKind(value: unknown): RunKind | null {
+  if (value === "agent" || value === "crawl" || value === "scrape" || value === "search") {
+    return value;
+  }
+  return null;
+}
+
+async function resolveRunResult(verifiedEvent: {
+  type: string;
+  run: { id: string; kind: string; truncated: boolean; data?: unknown };
+}): Promise<ResolvedRunResult | null> {
+  if (verifiedEvent.type === "webhook.test") {
+    return null;
+  }
+  const kind = parseRunKind(verifiedEvent.run.kind);
+  const { id, truncated, data } = verifiedEvent.run;
+  if (!kind || typeof id !== "string" || id.length === 0) {
+    throw new Error("Invalid run kind or id");
+  }
+  if (!truncated) {
+    return { source: "inline", kind, data };
+  }
+
+  const url = `https://api.lusor.ai/v1/${kind}/${encodeURIComponent(id)}`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${process.env.LUSOR_API_KEY}`,
+    },
+    redirect: "manual",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch full run status: HTTP ${res.status}`);
+  }
+  const response = (await res.json()) as Record<string, unknown>;
+  // For "agent" and "crawl", read response.data.
+  // For "scrape" and "search", read top-level markdown, json, videos, warning, metadata, and error.
+  return { source: "status", kind, response };
+}
+```
+
+```python Python
+import os
+from urllib.parse import quote
+import httpx
+
+ALLOWED_KINDS = {"agent", "crawl", "scrape", "search"}
+
+
+def resolve_run_result(verified_event: dict) -> dict | None:
+    if verified_event.get("type") == "webhook.test":
+        return None
+
+    run = verified_event["run"]
+    kind = run.get("kind")
+    run_id = run.get("id")
+    if kind not in ALLOWED_KINDS or not isinstance(run_id, str) or not run_id:
+        raise ValueError("Invalid run kind or id")
+
+    if not run.get("truncated"):
+        return {"source": "inline", "kind": kind, "data": run.get("data")}
+
+    url = f"https://api.lusor.ai/v1/{kind}/{quote(run_id, safe='')}"
+    res = httpx.get(
+        url,
+        headers={"Authorization": f"Bearer {os.environ['LUSOR_API_KEY']}"},
+        follow_redirects=False,
+        timeout=20.0,
+    )
+    res.raise_for_status()
+    # For "agent" and "crawl", read response["data"].
+    # For "scrape" and "search", read top-level markdown, json, videos, warning, metadata, and error.
+    return {"source": "status", "kind": kind, "response": res.json()}
+```
+
+```bash cURL
+# Set RUN_KIND and RUN_ID from the verified payload's run.kind and run.id (never event.id).
+case "$RUN_KIND" in
+  agent|crawl|scrape|search) ;;
+  *) echo "Invalid run kind" >&2; exit 1 ;;
+esac
+if [ -z "$RUN_ID" ]; then
+  echo "Missing run id" >&2
+  exit 1
+fi
+ENCODED_RUN_ID=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$RUN_ID")
+
+# Pin https://api.lusor.ai and keep redirects disabled (never pass -L).
+curl --fail-with-body --max-redirs 0 \
+  -H "Authorization: Bearer $LUSOR_API_KEY" \
+  "https://api.lusor.ai/v1/$RUN_KIND/$ENCODED_RUN_ID"
+```
+
+</CodeGroup>
+
+## Limits, retries, and auto-disable
+
+- **Subscription limits**: each workspace can have up to **10 active subscriptions** (`409 webhook_limit_reached`). Normalized destination URLs must be unique per workspace (`409 webhook_url_exists`).
+- **Bounded retries**: Lusor makes **1 initial attempt plus 4 retries (5 attempts total)** with delays of **5 seconds, 30 seconds, 2 minutes, and 10 minutes**.
+- **Retryable vs permanent failures**: Lusor retries transport errors, timeouts, HTTP `408`, HTTP `429`, and HTTP `5xx`. Other HTTP `4xx` responses and egress refusals fail immediately without retry.
+- **Auto-disable**: if a subscription records **25 consecutive failed deliveries** spanning at least **24 hours**, Lusor automatically disables it (`active: false`) and records `disabledAt` and `lastError` on the subscription returned by `GET /v1/webhooks`.
+
+## Related
+
+<CardGroup cols={3}>
+  <Card title="Agent" icon="robot" href="/core/agent">
+    Start an autonomous phone task with optional callbackUrl and JSON Schema output.
+  </Card>
+  <Card title="Zapier" icon="plug" href="/connect/zapier">
+    Verify Lusor run callbacks before forwarding to Zapier Catch Hooks, or poll with Delay.
+  </Card>
+  <Card title="Make" icon="plug" href="/connect/make">
+    Trigger Make scenarios from Lusor run callbacks or use Make MCP Client.
+  </Card>
+</CardGroup>

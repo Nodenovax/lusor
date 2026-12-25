@@ -31,7 +31,7 @@ Zed connects natively to remote Streamable HTTP MCP servers under `context_serve
     Zed reads MCP servers from top-level `context_servers`, not `mcpServers`.
   </Step>
   <Step title="Sign in with Lusor">
-    Because no `Authorization` header is configured, Zed prompts you to authenticate with Lusor over OAuth on first connect. Sign in to Lusor in your browser and choose your workspace. OAuth sign-in exposes 19 tools.
+    Because no `Authorization` header is configured, Zed prompts you to authenticate with Lusor over OAuth on first connect. Sign in to Lusor in your browser and choose your workspace. OAuth sign-in exposes 20 tools.
   </Step>
   <Step title="Try a zero-credit read-only check">
     In the Zed Agent Panel, ask: *"List my Lusor phones and check whether each is ready."*
@@ -45,7 +45,7 @@ Zed connects natively to remote Streamable HTTP MCP servers under `context_serve
 
 ## Use an API key instead
 
-Prefer OAuth sign-in above so no static API key is stored in `settings.json`. If you need all 26 API-key tools (the 19 sign-in tools plus 7 Lusor Phone management and `/v1` API tools), add a `headers` block in your personal user `settings.json` outside version control (never commit an API key to a project `.zed/settings.json`):
+Prefer OAuth sign-in above so no static API key is stored in `settings.json`. If you need all 27 API-key tools (the 20 sign-in tools plus 7 Lusor Phone management and `/v1` API tools), add a `headers` block in your personal user `settings.json` outside version control (never commit an API key to a project `.zed/settings.json`):
 
 ```json settings.json
 {

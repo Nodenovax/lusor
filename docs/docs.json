@@ -96,7 +96,8 @@
                   "core/agent",
                   "core/agent/results"
                 ]
-              }
+              },
+              "core/webhooks"
             ]
           },
           {

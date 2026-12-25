@@ -52,3 +52,12 @@ Lusor App Skills describe an app's screens for any AI agent or MCP client, so th
 
 - **MCP server.** The app or agent gets Lusor's phone and task tools and signs in with your Lusor account. See [Connect an AI app](/connect).
 - **API.** Your own code calls `https://api.lusor.ai/v1` with an API key. Use this to build Lusor into a product or a script.
+
+## Credits, bonuses, and partner programs
+
+Lusor separates paid credit packs, optional onboarding bonuses, approved creator credits, and cash referral commissions:
+
+- **Paid credit packs.** Buy one-time, non-expiring packs of 2,500 to 500,000 credits, starting at $5 on Free. See [Credit packs](/help/plans-and-credits#credit-packs).
+- **Optional Social Credit Pack bonus credits.** Claim up to 650 total optional bonus credits across 5 opt-in social tasks under **Getting Started** in the Lusor app, including up to 325 instant credits (not 650 plus 325; prior claims reduce what remains): GitHub star (250 total, 125 instant), X follow (100 total, 50 instant), LinkedIn follow (100 total, 50 instant), LinkedIn like on Lusor's pinned post (100 total, 50 instant, separate from following the LinkedIn page), and YouTube subscribe (100 total, 50 instant). At zero balance, claim eligible instant tasks first because phone verification requires a positive credit balance. Every social task is strictly opt-in and never runs automatically during setup. On 0-credit workspaces, `GET /v1/billing/plan` returns this offer as `socialCreditPack` while eligible tasks remain, and omits it when none remain. This bonus is separate from paid credit packs.
+- **Ambassadors.** Approved monthly creator credits, not cash. Founding 50 Lusor Builders publish one qualifying public contribution every 30 days. Tiers are Ambassador at 25,000 monthly credits, Lead at 50,000 monthly credits (eligible after 3 active months, not automatic), and Fellow at 100,000 monthly credits by invitation only. See [Ambassadors and Affiliates](/ambassadors-and-affiliates).
+- **Affiliates.** Cash referral commission, not a credit bonus. Earn 15% of each referred customer's payments for 12 months. See [Ambassadors and Affiliates](/ambassadors-and-affiliates).

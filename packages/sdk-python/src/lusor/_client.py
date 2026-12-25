@@ -162,6 +162,7 @@ class Lusor(_Resources):
         read: Literal["screen", "tree", "hybrid"] | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
     ) -> AgentTaskStarted:
         """Start a task on a phone and return its id at once. Read it with `get_agent_status`."""
@@ -173,6 +174,7 @@ class Lusor(_Resources):
             read=UNSET if read is None else ReadMode(read),
             workspace_id=_uuid(workspace_id),
             expires_in=_unset(expires_in),
+            callback_url=_unset(callback_url),
         )
         return self._send(
             lambda: start_agent_task.sync_detailed(
@@ -200,6 +202,7 @@ class Lusor(_Resources):
         read: Literal["screen", "tree", "hybrid"] | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
         poll_interval: float = 2,
         timeout: float = 900,
@@ -217,6 +220,7 @@ class Lusor(_Resources):
             read=read,
             workspace_id=workspace_id,
             expires_in=expires_in,
+            callback_url=callback_url,
             idempotency_key=idempotency_key,
         )
         return self._wait(
@@ -242,6 +246,7 @@ class Lusor(_Resources):
         device: str | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
     ) -> ScrapeTaskStarted:
         """Start reading the page at an `app://` address and return the task's id at once."""
@@ -257,6 +262,7 @@ class Lusor(_Resources):
             device=_unset(device),
             workspace_id=_uuid(workspace_id),
             expires_in=_unset(expires_in),
+            callback_url=_unset(callback_url),
         )
         return self._send(
             lambda: start_scrape.sync_detailed(
@@ -286,6 +292,7 @@ class Lusor(_Resources):
         device: str | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
         poll_interval: float = 2,
         timeout: float = 900,
@@ -305,6 +312,7 @@ class Lusor(_Resources):
             device=device,
             workspace_id=workspace_id,
             expires_in=expires_in,
+            callback_url=callback_url,
             idempotency_key=idempotency_key,
         )
         return self._scrape_document(started.id, workspace_id, poll_interval, timeout)
@@ -373,6 +381,7 @@ class Lusor(_Resources):
         device: str | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
     ) -> CrawlTaskStarted:
         """Start a crawl at an `app://` address and return its id at once. Read it with `get_crawl_status`."""
@@ -393,6 +402,7 @@ class Lusor(_Resources):
             device=_unset(device),
             workspace_id=_uuid(workspace_id),
             expires_in=_unset(expires_in),
+            callback_url=_unset(callback_url),
         )
         return self._send(
             lambda: start_crawl.sync_detailed(
@@ -444,6 +454,7 @@ class Lusor(_Resources):
         device: str | None = None,
         workspace_id: str | UUID | None = None,
         expires_in: int | None = None,
+        callback_url: str | None = None,
         idempotency_key: str | None = None,
         poll_interval: float = 5,
         timeout: float = 3600,
@@ -467,6 +478,7 @@ class Lusor(_Resources):
             device=device,
             workspace_id=workspace_id,
             expires_in=expires_in,
+            callback_url=callback_url,
             idempotency_key=idempotency_key,
         )
         return self._wait(

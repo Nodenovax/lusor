@@ -34,6 +34,31 @@ export interface ScreenBox {
 const RIGHT_ACTION_LABEL = /^(?:search|cancel|clear|done|go|send|submit|close|dismiss)$/i;
 const TRAILING_BAR_CARET = /\s*[|lI¦│]$/u;
 const TRAILING_CHAR_CARET = /\s*[^\s]$/u;
+const LEADING_NUMERIC_SIGN = /^-(?=\s*(?:\p{Sc}\s*)?\d)/u;
+const TYPOGRAPHIC_PUNCTUATION = /[\u2018\u2019\u201B\u2032\u201C\u201D\u201F\u2033\u2010\u2011\u2013\u2014\u2212\u00A0\u202F\u2009]/g;
+
+const TYPOGRAPHIC_PUNCTUATION_MAP: Record<string, string> = {
+  "\u2018": "'",
+  "\u2019": "'",
+  "\u201B": "'",
+  "\u2032": "'",
+  "\u201C": '"',
+  "\u201D": '"',
+  "\u201F": '"',
+  "\u2033": '"',
+  "\u2010": "-",
+  "\u2011": "-",
+  "\u2013": "-",
+  "\u2014": "-",
+  "\u2212": "-",
+  "\u00A0": " ",
+  "\u202F": " ",
+  "\u2009": " ",
+};
+
+export function foldTypographicPunctuation(text: string): string {
+  return text.replace(TYPOGRAPHIC_PUNCTUATION, (ch) => TYPOGRAPHIC_PUNCTUATION_MAP[ch] ?? ch);
+}
 
 type CaretStripMode = "bar" | "char";
 
@@ -93,7 +118,12 @@ function matchIosTyped(
   const first = reads[0];
   const last = reads[reads.length - 1];
   if (!first || !last) return { matched: false };
-  const bare = (t: string) => t.toLowerCase().replace(/[\s\-().,:/_]/g, "");
+  const bare = (t: string): string => {
+    const folded = foldTypographicPunctuation(t).trim().toLowerCase();
+    return LEADING_NUMERIC_SIGN.test(folded)
+      ? `-${folded.slice(1).replace(/[\s\-().,:/_]/g, "")}`
+      : folded.replace(/[\s\-().,:/_]/g, "");
+  };
   const want = bare(typed);
   const left = first.frame[0], right = last.frame[0] + last.frame[2];
   const matchesClipped = (candidate: string): boolean => {
@@ -549,17 +579,22 @@ export function typedDisplayMatches(
   appended: boolean,
   hint?: string,
 ): boolean {
-  const t = typed.trim();
+  const foldedDisplay = foldTypographicPunctuation(display);
+  const foldedHint = hint === undefined ? undefined : foldTypographicPunctuation(hint);
+  const t = foldTypographicPunctuation(typed).trim();
   const isPlainNumeric = PLAIN_NUMERIC_INPUT.test(t);
   const shows = (raw: string): boolean => {
     const trimmed = raw.trim();
     const candidate = isPlainNumeric ? stripNumericAffix(trimmed) : trimmed;
     const separators = candidate !== trimmed ? /[\s,]/g : /[\s\-().,:/_]/g;
-    const d = candidate.replace(separators, (c) => (t.includes(c) ? c : ""));
+    const stripSeps = (s: string) => s.replace(separators, (c) => (t.includes(c) ? c : ""));
+    const d = LEADING_NUMERIC_SIGN.test(candidate)
+      ? `-${stripSeps(candidate.slice(1))}`
+      : stripSeps(candidate);
     return appended ? d.endsWith(t) || candidate.endsWith(t) : d === t;
   };
-  const own = withoutHint(display, hint);
-  return shows(display) || (own !== undefined && own !== "" && shows(own));
+  const own = withoutHint(foldedDisplay, foldedHint);
+  return shows(foldedDisplay) || (own !== undefined && own !== "" && shows(own));
 }
 
 export function createTyping(mobile: MobileSession) {
@@ -924,7 +959,8 @@ export function createTyping(mobile: MobileSession) {
       actual = mismatch?.actual ?? field?.text ?? "";
     } else {
       actual = field?.text ?? "";
-      landed = field !== undefined && beforeText !== undefined && !typedValueUnjudged(field, text) && actual.trim() === (beforeText + text).trim();
+      landed = field !== undefined && beforeText !== undefined && !typedValueUnjudged(field, text)
+        && foldTypographicPunctuation(actual).trim() === foldTypographicPunctuation(beforeText + text).trim();
     }
     if (landed) return { landed: true };
     if (field !== undefined && !typedValueUnjudged(field, text) && (appended ? beforeText !== undefined : mismatch !== null)) {

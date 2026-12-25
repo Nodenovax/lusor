@@ -14,7 +14,7 @@ Lindy connects to hosted MCP servers that expose a public HTTPS Streamable HTTP 
 ## Prerequisites
 
 - **Lindy workspace.** Access to **Integrations** to connect an MCP server.
-- **Lusor account.** Sign up free at [app.lusor.ai](https://app.lusor.ai) (Free includes monthly credits with your own phone, and overages default off). Choose OAuth sign-in (19 tools on Lusor's server) or create a workspace API key under **API keys** (26 tools on Lusor's server).
+- **Lusor account.** Sign up free at [app.lusor.ai](https://app.lusor.ai) (Free includes monthly credits with your own phone, and overages default off). Choose OAuth sign-in (20 tools on Lusor's server) or create a workspace API key under **API keys** (27 tools on Lusor's server).
 - **A connected phone (optional for your first check).** You can verify connection and call `lusor_list_phones` and `lusor_check_connection` with zero phones paired and zero Lusor credits charged (Lindy credits are billed separately by Lindy). When ready to run app workflows, pair your own Android 12 or later phone with [Lusor Launcher](/help/connect-your-android), pair an iOS 27 iPhone over Wi-Fi with the [Lusor iPhone app](/help/install-the-iphone-app), pair an iOS 17 to 26 iPhone through [Lusor for Mac](/help/connect-your-iphone), or add a hosted [Lusor Cloud Phone](/phones/personal-vs-cloud).
 
 ## Connect Lusor MCP in Lindy
@@ -35,8 +35,8 @@ Follow Lindy's [Connect an MCP server to Lindy](https://docs.lindy.ai/integratio
   <Step title="Choose OAuth or a Bearer API key">
     Pick one authentication method:
 
-    - **OAuth sign-in (19 tools on Lusor MCP):** Leave **Advanced** empty, select **Connect**, and follow the Lusor browser sign-in prompt to choose your workspace.
-    - **API key (26 tools on Lusor MCP):** Open **Advanced**, use **Send as** to choose **Authorization bearer token**, and paste your Lusor workspace API key from **API keys** in [app.lusor.ai](https://app.lusor.ai). Do not pass a Lusor API key as a query parameter. Select **Connect**.
+    - **OAuth sign-in (20 tools on Lusor MCP):** Leave **Advanced** empty, select **Connect**, and follow the Lusor browser sign-in prompt to choose your workspace.
+    - **API key (27 tools on Lusor MCP):** Open **Advanced**, use **Send as** to choose **Authorization bearer token**, and paste your Lusor workspace API key from **API keys** in [app.lusor.ai](https://app.lusor.ai). Do not pass a Lusor API key as a query parameter. Select **Connect**.
 
     ```text Header format sent by Lindy's Authorization bearer token option
     Authorization: Bearer <your-lusor-api-key>
@@ -79,7 +79,7 @@ For multi-step routines, bound runtime with `max_duration_seconds` and poll the 
 
 ## Tool access and safety
 
-- **Lusor MCP contract vs Lindy available actions.** Lusor's MCP server publishes 19 tools on OAuth sign-in and 26 tools on API-key authentication (those 19 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API calls). Lindy shows both the count Lusor reports and the count of tools whose schemas Lindy supports; all supported tools start enabled under **Actions** until you toggle them off.
+- **Lusor MCP contract vs Lindy available actions.** Lusor's MCP server publishes 20 tools on OAuth sign-in and 27 tools on API-key authentication (those 20 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API calls). Lindy shows both the count Lusor reports and the count of tools whose schemas Lindy supports; all supported tools start enabled under **Actions** until you toggle them off.
 - **Per-user guardrails and workspace sharing.** Only the connection owner can change **Availability** to **Your workspace** or reconnect credentials. Each user sets their own **Guardrails** (**Ask for approval** vs **Always allow**).
 - **Runtime caps and Lusor confirmations.** Remote MCP `lusor_agent` accepts `max_duration_seconds` (not `maxCredits`). `lusor_add_phone` and `lusor_remove_phone` require confirming a price quote first, `lusor_wipe_phone` requires the phone's exact name, and Lusor never enters phone passcodes or Face ID prompts.
 
@@ -96,11 +96,11 @@ For multi-step routines, bound runtime with `max_duration_seconds` and poll the 
 
 ### Does Lindy support both OAuth and API keys for Lusor MCP?
 
-Yes. Leave **Advanced** empty in **Connect MCP server** to sign in with Lusor OAuth (19 tools on Lusor's server), or open **Advanced** and choose **Authorization bearer token** with your Lusor workspace API key (26 tools on Lusor's server).
+Yes. Leave **Advanced** empty in **Connect MCP server** to sign in with Lusor OAuth (20 tools on Lusor's server), or open **Advanced** and choose **Authorization bearer token** with your Lusor workspace API key (27 tools on Lusor's server).
 
 ### Why does Lindy show two tool counts after connecting?
 
-Lindy displays both the number of tools reported by `https://mcp.lusor.ai/mcp` (19 over OAuth or 26 over an API key) and the number of tools whose schemas Lindy can turn into actions. Supported tools start enabled under **Actions**, where you can turn off any tools your Lindy does not need.
+Lindy displays both the number of tools reported by `https://mcp.lusor.ai/mcp` (20 over OAuth or 27 over an API key) and the number of tools whose schemas Lindy can turn into actions. Supported tools start enabled under **Actions**, where you can turn off any tools your Lindy does not need.
 
 ### Can Lindy connect to Lusor Local on my machine?
 
@@ -114,7 +114,7 @@ No. Remote MCP `lusor_agent` accepts `max_duration_seconds` to cap runtime only.
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools, all 26 API-key tools, and workspace boundaries.
+    Review all 20 OAuth tools, all 27 API-key tools, and workspace boundaries.
   </Card>
   <Card title="Agent" icon="robot" href="/core/agent">
     Pass prompts, JSON schemas, and run options to Lusor Agent.

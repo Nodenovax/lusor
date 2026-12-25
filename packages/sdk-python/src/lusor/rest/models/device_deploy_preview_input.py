@@ -52,6 +52,11 @@ class DeviceDeployPreviewInput:
             slots answers 402 `tier_phone_limit`; more than 100 phones on the
             plan answers 409.
              Default: 1.
+        device_region (str | Unset): Optional ISO 3166-1 alpha-2 Cloud Android device region
+            (case-insensitive). Must be one of `cloudAndroidRegions` from
+            `GET /v1/workspaces/{workspaceId}/internet/locations`. Defaults to
+            `internetExitCountry` when it is a supported Cloud Android region,
+            otherwise `us`. Not supported for `platform: ios`.
     """
 
     internet_exit_country: str | Unset = UNSET
@@ -62,6 +67,7 @@ class DeviceDeployPreviewInput:
     internet_exit_city: str | Unset = UNSET
     internet_exit_asn: int | Unset = UNSET
     quantity: int | Unset = 1
+    device_region: str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         internet_exit_country = self.internet_exit_country
@@ -84,6 +90,8 @@ class DeviceDeployPreviewInput:
 
         quantity = self.quantity
 
+        device_region = self.device_region
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update({})
@@ -103,6 +111,8 @@ class DeviceDeployPreviewInput:
             field_dict["internetExitAsn"] = internet_exit_asn
         if quantity is not UNSET:
             field_dict["quantity"] = quantity
+        if device_region is not UNSET:
+            field_dict["deviceRegion"] = device_region
 
         return field_dict
 
@@ -135,6 +145,8 @@ class DeviceDeployPreviewInput:
 
         quantity = d.pop("quantity", UNSET)
 
+        device_region = d.pop("deviceRegion", UNSET)
+
         device_deploy_preview_input = cls(
             internet_exit_country=internet_exit_country,
             internet_connection=internet_connection,
@@ -144,6 +156,7 @@ class DeviceDeployPreviewInput:
             internet_exit_city=internet_exit_city,
             internet_exit_asn=internet_exit_asn,
             quantity=quantity,
+            device_region=device_region,
         )
 
         return device_deploy_preview_input

@@ -84,7 +84,7 @@ import {
 } from "./registry.js";
 import {
   DEVICE_SNAPSHOT_TOOL, CODEMODE_SCRIPT_TOOLS, DEVICE_MUTATING_TOOLS, DEVICE_TOOL_SET, namingReadTool,
-  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS, setWatchVideoAvailable,
+  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS, setWatchVideoAvailable, setPicturesBlocked,
 } from "./prompt.js";
 import { normalizeMobileUseArgs, normalizeCapture, ProgressField, type ProgressFieldInput } from "./arguments.js";
 import type {
@@ -432,7 +432,7 @@ async function createSession(
 
   type StreamStop = { readonly code: "stream_unavailable"; readonly message: string };
   const STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because the phone's screen stream isn't reaching us right now (a problem on our side). Nothing on your phone needs to change. Please try again later." };
-  const IOS_NO_STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because your iPhone's screen stream isn't reaching Lusor right now. Restart the Lusor app on your Mac and try again." };
+  const IOS_NO_STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because your iPhone's screen stream isn't reaching Lusor right now. Reconnect your iPhone or restart the Lusor app and try again." };
   let streamStop: StreamStop | undefined;
   const streamDown = { misses: 0, sinceMs: 0 };
   const STREAM_MISS_BACKOFF_MS = [250, 500];
@@ -465,6 +465,8 @@ async function createSession(
     : driver.guardedScreenRead({ kind: "capture", request: { captureType: "sidecar_get_ui_state", sessionId: config.session_id }, signal })
       .then((r) => r.answered && !r.reply.error && Boolean(r.reply.nodes?.length || r.reply.elements), () => false);
   let picturesGone = false;
+  const picturesDisabled = (): boolean => readMode === "tree" || picturesGone;
+  if (readMode === "tree") setPicturesBlocked(config, true);
   let pendingTreeDowngradeNotice: string | null = null;
   function streamPicturesGone(reason: string): void {
     if (mechanicalRun || !readPolicy.pictureGone()) return;
@@ -472,6 +474,7 @@ async function createSession(
     pictureMissed = false;
     pendingTreeDowngradeNotice = TREE_DOWNGRADE_NOTICE;
     setWatchVideoAvailable(config, false);
+    setPicturesBlocked(config, true);
     noteStreamFrame();
     const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
     if (active.length > 0 && typeof pi.setActiveTools === "function") {
@@ -779,6 +782,7 @@ async function createSession(
       prepareArguments?: (args: unknown) => unknown;
     },
   ): void {
+    if (picturesDisabled() && PICTURE_ONLY_TOOLS.has(def.name)) return;
     const userPrepare = def.prepareArguments;
     const officialMode = config.output_schema !== null;
     const prepareArguments = ((args: unknown) => {
@@ -868,6 +872,9 @@ async function createSession(
     }) as typeof def.execute;
     pi.registerTool<TParams, TDetails, unknown>({
       ...def,
+      ...(picturesDisabled() && def.namespace?.name === "device"
+        ? { namespace: deviceNamespace(false, a11yEngine, true) }
+        : {}),
       ...(DEVICE_MUTATING_TOOLS.has(def.name) && !codemodeScheduled(def.name)
         ? { executionMode: "sequential" as const }
         : {}),
@@ -2048,7 +2055,7 @@ async function createSession(
       "for it to come back, then returns the screen so you carry on with the task; apps that were open are closed. " +
       "An iPhone or an Android phone in limited access is not restarted: the result says so, and you ask the owner to " +
       "restart the phone (and unlock an iPhone), then stop. Never call it twice in a task.",
-    namespace: deviceNamespace(screenSession, a11yEngine),
+    namespace: deviceNamespace(screenSession, a11yEngine, picturesDisabled()),
     outputSchema: Type.Object({ ok: Type.Literal(true) }),
     parameters: Type.Object({ progress: Type.Optional(ProgressField) }),
     async execute(_toolCallId, params, signal) {
@@ -2244,9 +2251,10 @@ async function createSession(
 
   registerIos(mobile);
 
-  registerImageCheck(mobile);
+  if (!picturesDisabled()) registerImageCheck(mobile);
 
-  registerVideoWatch(mobile);
+  if (!picturesDisabled()) registerVideoWatch(mobile);
+  else setWatchVideoAvailable(config, false);
 
   pi.on("tool_result", (event) => {
     if (event.parentToolCallId || event.toolName === "done" || pendingTreeDowngradeNotice === null) return undefined;
@@ -2293,6 +2301,7 @@ async function createSession(
       get pictureMissed() { return pictureMissed; },
       set pictureMissed(value: typeof pictureMissed) { pictureMissed = value; },
       get picturesGone() { return picturesGone; },
+      picturesDisabled,
       get abortRun() { return abortRun; },
       set abortRun(value: typeof abortRun) { abortRun = value; },
       get recordingStartedAt() { return recordingStartedAt; },
