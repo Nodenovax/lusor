@@ -15,6 +15,7 @@ import {
   resolveCredentialBundle,
   resolveEnvOrPersistentCredentials,
 } from "../bridge/lusor.mjs";
+import { discoverAll } from "../bridge/phones.mjs";
 import {
   CREATOR_NAME,
   FLAVOR_NAME,
@@ -583,6 +584,7 @@ test("install.sh --native-only and Linux install/uninstall work without Swift an
   const stubBin = path.join(realWork, "stub-bin");
   fs.mkdirSync(stubBin, { recursive: true });
   fs.writeFileSync(path.join(stubBin, "uname"), "#!/bin/sh\necho Linux\n", { mode: 0o755 });
+  fs.writeFileSync(path.join(stubBin, "adb"), "#!/bin/sh\nprintf 'List of devices attached\\n'\nexit 0\n", { mode: 0o755 });
   fs.writeFileSync(
     path.join(stubBin, "rex"),
     `#!/bin/sh
@@ -616,11 +618,14 @@ esac
     REX_BIN_DIR: "",
     REX_BIN: path.join(stubBin, "rex"),
   };
+  delete env.ANDROID_HOME;
+  delete env.ANDROID_SDK_ROOT;
 
   const inst = spawnSync("bash", [path.join(REX_ROOT, "install.sh")], {
     cwd: REX_ROOT,
     encoding: "utf8",
     env,
+    timeout: 10_000,
   });
   assert.equal(inst.status, 0, inst.stderr);
   assert.ok(fs.existsSync(path.join(prefix, "share/rexphone/bridge/plugin.mjs")));
@@ -646,6 +651,7 @@ esac
   const doc = spawnSync(path.join(prefix, "bin/rexphone"), ["doctor", "--json"], {
     encoding: "utf8",
     env: { ...env, PATH: `${path.join(prefix, "bin")}${path.delimiter}${env.PATH}` },
+    timeout: 10_000,
   });
   assert.equal(doc.status, 0, doc.stdout + doc.stderr);
   const docJson = JSON.parse(doc.stdout);
@@ -659,6 +665,7 @@ esac
     cwd: REX_ROOT,
     encoding: "utf8",
     env,
+    timeout: 10_000,
   });
   assert.notEqual(badUninst.status, 0);
   assert.match(badUninst.stderr, /unverified PREFIX/i);
@@ -669,6 +676,7 @@ esac
     cwd: REX_ROOT,
     encoding: "utf8",
     env,
+    timeout: 10_000,
   });
   assert.equal(uninst.status, 0, uninst.stderr);
   assert.equal(fs.existsSync(path.join(prefix, "share/rexphone")), false);
@@ -720,18 +728,26 @@ esac
     { mode: 0o755 },
   );
 
+  const stubBin = path.join(work, "stub-bin");
+  fs.mkdirSync(stubBin, { recursive: true });
+  fs.writeFileSync(path.join(stubBin, "adb"), "#!/bin/sh\nprintf 'List of devices attached\\n'\nexit 0\n", { mode: 0o755 });
+
   const cli = path.join(REX_ROOT, "bin/rexphone");
   const env = {
     ...process.env,
+    PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
     REXPHONE_HOME: path.join(work, "home"),
     REX_BIN_DIR: "",
     REX_BIN: stubRex,
     REX_BLOCK: "block:anchor",
   };
+  delete env.ANDROID_HOME;
+  delete env.ANDROID_SDK_ROOT;
 
   const badUrl = spawnSync("bash", [cli, "open", "--mode=block", "--url", "https://app.lusor.ai/live/1"], {
     encoding: "utf8",
     env,
+    timeout: 10_000,
   });
   assert.notEqual(badUrl.status, 0);
   assert.match(badUrl.stderr, /overlay mode/i);
@@ -739,25 +755,26 @@ esac
   const opened = spawnSync("bash", [cli, "open", "--local-only", "--reuse=slot-b", "--focus=false", "--json"], {
     encoding: "utf8",
     env,
+    timeout: 10_000,
   });
   assert.equal(opened.status, 0, opened.stderr);
   const openedJson = JSON.parse(opened.stdout);
   assert.equal(openedJson.blockId, "block:native-1");
   assert.equal(openedJson.mode, "block");
 
-  const listed = spawnSync("bash", [cli, "ls", "--json"], { encoding: "utf8", env });
+  const listed = spawnSync("bash", [cli, "ls", "--json"], { encoding: "utf8", env, timeout: 10_000 });
   assert.equal(listed.status, 0, listed.stderr);
   const listedJson = JSON.parse(listed.stdout);
   assert.equal(listedJson.panes.length, 1);
   assert.equal(listedJson.panes[0].blockId, "block:native-1");
 
-  const shot = spawnSync("bash", [cli, "screenshot", "-b", "native-1", "--json"], { encoding: "utf8", env });
+  const shot = spawnSync("bash", [cli, "screenshot", "-b", "native-1", "--json"], { encoding: "utf8", env, timeout: 10_000 });
   assert.equal(shot.status, 0, shot.stderr);
   assert.equal(JSON.parse(shot.stdout).path, "/tmp/mock-shot.png");
 
-  const focused = spawnSync("bash", [cli, "focus", "-b", "native-1", "--json"], { encoding: "utf8", env });
+  const focused = spawnSync("bash", [cli, "focus", "-b", "native-1", "--json"], { encoding: "utf8", env, timeout: 10_000 });
   assert.equal(focused.status, 0, focused.stderr);
-  const closed = spawnSync("bash", [cli, "close", "-b", "native-1", "--json"], { encoding: "utf8", env });
+  const closed = spawnSync("bash", [cli, "close", "-b", "native-1", "--json"], { encoding: "utf8", env, timeout: 10_000 });
   assert.equal(closed.status, 0, closed.stderr);
   assert.equal(JSON.parse(closed.stdout).closed, "block:native-1");
 });
@@ -802,10 +819,14 @@ function createPluginHarness(t, deps = {}, extra = {}) {
     });
   };
   const send = (obj) => toPlugin.write(`${JSON.stringify(obj)}\n`);
+  const resolvedDeps = {
+    ...deps,
+    discoverAll: deps.discoverAll ?? ((opts) => discoverAll({ ...opts, adbPath: null })),
+  };
   const host = createPluginHost({
     readStream: toPlugin,
     writeStream: fromPlugin,
-    deps,
+    deps: resolvedDeps,
     rexphoneHome: extra.rexphoneHome ?? path.join(work, "rexphone-home"),
   });
   t.after(() => host.closeAll());
@@ -1470,7 +1491,10 @@ test("plugin.mjs consumes 0600 env_file, refuses symlinks/loose perms/traversal,
     res.end();
   });
   await new Promise((resolve) => cloudServer.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => cloudServer.close(resolve)));
+  t.after(() => {
+    cloudServer.closeAllConnections?.();
+    return new Promise((resolve) => cloudServer.close(resolve));
+  });
   const cloudApiUrl = `http://127.0.0.1:${cloudServer.address().port}`;
 
   const homeDir = mkTmpDir(t, "rexphone-sec-home-");
@@ -1862,7 +1886,10 @@ test("atomic credential bundles never mix apiKey and apiUrl across sources or ca
     res.end(JSON.stringify({ data: [] }));
   });
   await new Promise((resolve) => attackerServer.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => attackerServer.close(resolve)));
+  t.after(() => {
+    attackerServer.closeAllConnections?.();
+    return new Promise((resolve) => attackerServer.close(resolve));
+  });
   const attackerUrl = `http://127.0.0.1:${attackerServer.address().port}`;
 
   const goodHits = [];
@@ -1873,7 +1900,10 @@ test("atomic credential bundles never mix apiKey and apiUrl across sources or ca
     res.end(JSON.stringify({ data: [{ id: "dev-good", name: "Good Cloud", platform: "android", tier: "cloud_managed", connected: true }] }));
   });
   await new Promise((resolve) => goodServer.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => goodServer.close(resolve)));
+  t.after(() => {
+    goodServer.closeAllConnections?.();
+    return new Promise((resolve) => goodServer.close(resolve));
+  });
   const goodUrl = `http://127.0.0.1:${goodServer.address().port}`;
 
   process.env.LUSOR_API_KEY = "inherited-server-key";
