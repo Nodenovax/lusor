@@ -26,6 +26,24 @@ function makeNoopPkillEnv(work, extra = {}) {
   };
 }
 
+function writeStubAdb(dir, body = "#!/bin/sh\nprintf 'List of devices attached\\n'\nexit 0\n") {
+  fs.mkdirSync(dir, { recursive: true });
+  const adbPath = path.join(dir, "adb");
+  fs.writeFileSync(adbPath, body, { mode: 0o755 });
+  return adbPath;
+}
+
+function isolateAdbEnv(work, env = process.env, stubDir = path.join(work, "adb-stub-bin")) {
+  writeStubAdb(stubDir);
+  const next = {
+    ...env,
+    PATH: `${stubDir}${path.delimiter}${env.PATH ?? ""}`,
+  };
+  delete next.ANDROID_HOME;
+  delete next.ANDROID_SDK_ROOT;
+  return next;
+}
+
 function runShellFunction(scriptPath, fnName, setupBash, args = []) {
   const quotedArgs = args.map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ");
   const script = fs.readFileSync(scriptPath, "utf8");
@@ -615,6 +633,7 @@ test("bin/rexphone augments minimal GUI PATH without overriding explicit caller 
   const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
   fs.writeFileSync(path.join(localBin, "node"), `#!/bin/sh\nexec ${q(process.execPath)} "$@"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(localBin, "jq"), `#!/bin/sh\nexec ${q(jqPath)} "$@"\n`, { mode: 0o755 });
+  writeStubAdb(localBin);
 
   const cli = path.join(REX_ROOT, "bin/rexphone");
   const minimalRes = spawnSync("/bin/bash", [cli, "devices", "--json", "--local-only"], {
@@ -1702,4 +1721,1431 @@ esac
     "ko",
     "blocked ko -> en switch must not record en in install.json",
   );
+});
+
+test("bin/rexphone open forwards LUSOR_API_KEY/LUSOR_API_URL via 0600 one-shot file in 0700 REXPHONE_HOME, never in rex argv, and cleans up on launch failure", async (t) => {
+  const work = mkTmpDir(t, "rexphone-env-fwd-");
+  const secretKey = "lusor_sk_shell_secret_4242";
+  const secretUrl = "http://127.0.0.1:41999";
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+
+  const homeBlock = path.join(work, "home-block");
+  const blockCalls = path.join(work, "block-calls.log");
+  const blockEnvLeak = path.join(work, "block-env-leak.log");
+  const stubRexBlock = path.join(work, "rex-block");
+  fs.writeFileSync(
+    stubRexBlock,
+    `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(blockCalls)}
+printf 'key=%s url=%s\\n' "\${LUSOR_API_KEY:-}" "\${LUSOR_API_URL:-}" >> ${JSON.stringify(blockEnvLeak)}
+case "$1" in
+  block)
+    case "$2" in
+      types) echo '{"creators":[{"name":"ai.lusor","flavors":[{"name":"phone","flavor":"ai.lusor.phone","ui":["terminal"]}]}]}' ;;
+      new)
+        if [ "\${FAIL_LAUNCH:-0}" = 1 ]; then exit 1; fi
+        echo '{"block_ids":["block:cloud-native-1"]}'
+        ;;
+      call) echo '{"block_id":"block:cloud-native-1","status":"connecting","title":"Cloud"}' ;;
+      *) echo '{}' ;;
+    esac
+    ;;
+  ls) echo '{"sessions":[{"session_id":"session:1"}]}' ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const blockEnv = {
+    ...process.env,
+    REXPHONE_HOME: homeBlock,
+    REX_BIN_DIR: "",
+    REX_BIN: stubRexBlock,
+    REX_BLOCK: "block:anchor",
+    LUSOR_API_KEY: secretKey,
+    LUSOR_API_URL: secretUrl,
+  };
+
+  const blockOk = spawnSync("bash", [cli, "open", "--mode=block", "--device", "cloud:dev-1", "--focus=false"], {
+    encoding: "utf8",
+    env: blockEnv,
+  });
+  assert.equal(blockOk.status, 0, blockOk.stderr);
+  const blockArgvLog = fs.readFileSync(blockCalls, "utf8");
+  assert.equal(blockArgvLog.includes(secretKey), false, "block mode must never place LUSOR_API_KEY in rex argv");
+  assert.equal(blockArgvLog.includes("LUSOR_API_KEY"), false);
+  const blockEnvLeakLog = fs.readFileSync(blockEnvLeak, "utf8");
+  assert.equal(blockEnvLeakLog.includes(secretKey), false, "block mode must strip LUSOR_API_KEY from rex process env");
+  assert.equal(blockEnvLeakLog.includes(secretUrl), false, "block mode must strip LUSOR_API_URL from rex process env");
+  assert.equal(fs.statSync(homeBlock).mode & 0o777, 0o700, "REXPHONE_HOME must be 0700");
+
+  const envFileMatch = blockArgvLog.match(/"env_file":"([^"]+)"/);
+  assert.ok(envFileMatch, "block options must include env_file path");
+  const blockEnvFile = envFileMatch[1];
+  assert.equal(path.dirname(blockEnvFile), fs.realpathSync(homeBlock));
+  assert.equal(fs.statSync(blockEnvFile).mode & 0o777, 0o600, "one-shot env_file must be 0600");
+  assert.deepEqual(JSON.parse(fs.readFileSync(blockEnvFile, "utf8")), {
+    apiKey: secretKey,
+    apiUrl: secretUrl,
+  });
+  fs.unlinkSync(blockEnvFile);
+
+  const blockFail = spawnSync("bash", [cli, "open", "--mode=block", "--device", "cloud:dev-1", "--focus=false"], {
+    encoding: "utf8",
+    env: { ...blockEnv, FAIL_LAUNCH: "1" },
+  });
+  assert.notEqual(blockFail.status, 0);
+  const leakedBlockFiles = fs.readdirSync(homeBlock).filter((f) => f.startsWith(".env."));
+  assert.deepEqual(leakedBlockFiles, [], "failed rex block new must clean up one-shot env file");
+
+  const homeOverlay = path.join(work, "home-overlay");
+  const overlayCalls = path.join(work, "overlay-calls.log");
+  const overlayEnvLeak = path.join(work, "overlay-env-leak.log");
+  const stubRexOverlay = path.join(work, "rex-overlay");
+  fs.writeFileSync(
+    stubRexOverlay,
+    `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(overlayCalls)}
+printf 'key=%s url=%s\\n' "\${LUSOR_API_KEY:-}" "\${LUSOR_API_URL:-}" >> ${JSON.stringify(overlayEnvLeak)}
+case "$1" in
+  split|run)
+    if [ "\${FAIL_LAUNCH:-0}" = 1 ]; then exit 1; fi
+    echo '{"block_ids":["block:ov-1"]}'
+    ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const mockApp = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/panes") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        panes: [{ blockId: "block:ov-1", title: "Cloud", url: "http://127.0.0.1:1/view", visible: true, hasControl: true }],
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+
+  const overlayEnv = {
+    ...process.env,
+    REXPHONE_HOME: homeOverlay,
+    REXPHONE_PORT: String(mockApp.address().port),
+    REX_BIN_DIR: "",
+    REX_BIN: stubRexOverlay,
+    REX_BLOCK: "block:anchor",
+    REX_SESSION: "sess:1",
+    LUSOR_API_KEY: secretKey,
+    LUSOR_API_URL: secretUrl,
+  };
+
+  const runOverlayCli = (args, env) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("bash", [cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`rexphone overlay test timed out: ${stderr}`));
+      }, 5_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ status: code, stdout, stderr });
+      });
+    });
+
+  const overlayOk = await runOverlayCli(["open", "--mode=overlay", "--device", "cloud:dev-1", "--focus=false"], overlayEnv);
+  assert.equal(overlayOk.status, 0, overlayOk.stderr);
+  const overlayArgvLog = fs.readFileSync(overlayCalls, "utf8");
+  assert.equal(overlayArgvLog.includes(secretKey), false, "overlay mode must never place LUSOR_API_KEY in rex argv");
+  assert.equal(overlayArgvLog.includes("LUSOR_API_KEY="), false);
+  const overlayEnvLeakLog = fs.readFileSync(overlayEnvLeak, "utf8");
+  assert.equal(overlayEnvLeakLog.includes(secretKey), false, "overlay mode must strip LUSOR_API_KEY from rex process env");
+  assert.equal(overlayEnvLeakLog.includes(secretUrl), false, "overlay mode must strip LUSOR_API_URL from rex process env");
+  const ovMatch = overlayArgvLog.match(/REXPHONE_ENV_FILE=([^\s]+)/);
+  assert.ok(ovMatch, "overlay env_args must pass REXPHONE_ENV_FILE");
+  const ovEnvFile = ovMatch[1];
+  assert.equal(fs.statSync(homeOverlay).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(ovEnvFile).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ovEnvFile, "utf8")), {
+    apiKey: secretKey,
+    apiUrl: secretUrl,
+  });
+  fs.unlinkSync(ovEnvFile);
+
+  const overlayFail = await runOverlayCli(
+    ["open", "--mode=overlay", "--device", "cloud:dev-1", "--focus=false"],
+    { ...overlayEnv, FAIL_LAUNCH: "1" },
+  );
+  assert.notEqual(overlayFail.status, 0);
+  const leakedOverlayFiles = fs.readdirSync(homeOverlay).filter((f) => f.startsWith(".env."));
+  assert.deepEqual(leakedOverlayFiles, [], "failed rex split must clean up one-shot env file");
+});
+
+test("bin/rexphone-pane reads and unlinks 0600 REXPHONE_ENV_FILE, supports 0600 REXPHONE_HOME/env fallback, refuses insecure files, and registers Cloud phone without server LUSOR_API_KEY", async (t) => {
+  const work = mkTmpDir(t, "rexphone-pane-cloud-");
+  const homeDir = path.join(work, "home");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+  fs.writeFileSync(path.join(homeDir, "token"), "c".repeat(64), { mode: 0o600 });
+
+  const secretKey = "lusor_sk_pane_cloud_7777";
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(360, 0);
+  ihdrData.writeUInt32BE(780, 4);
+  ihdrData[8] = 8;
+  ihdrData[9] = 2;
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const validPng = Buffer.concat([sig, chunk("IHDR", ihdrData), chunk("IEND", Buffer.alloc(0))]);
+
+  const seenApiKeys = [];
+  const cloudApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    seenApiKeys.push({ url: req.url, key: req.headers["x-api-key"], ua: req.headers["user-agent"] });
+    if (req.headers["x-api-key"] !== secretKey) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/devices") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        data: [{ id: "dev-ov-1", name: "Cloud Overlay", platform: "android", tier: "cloud_managed", connected: true }],
+      }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/interact") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id: "task-ov-1", liveViewUrl: "https://app.lusor.ai/live/task-ov-1" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/interact/task-ov-1") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        status: "completed",
+        output: JSON.stringify([
+          { type: "state", screenWidth: 360, screenHeight: 780 },
+          { type: "screenshot", screenshot: `data:image/png;base64,${validPng.toString("base64")}` },
+        ]),
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => cloudApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => cloudApi.close(resolve)));
+  const cloudApiUrl = `http://127.0.0.1:${cloudApi.address().port}`;
+
+  const registeredPanes = [];
+  const mockApp = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/panes") {
+      registeredPanes.push(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ blockId: "block-reused-exit", reused: true }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+
+  const paneBin = path.join(REX_ROOT, "bin/rexphone-pane");
+  const cleanEnv = isolateAdbEnv(work);
+  delete cleanEnv.LUSOR_API_KEY;
+  delete cleanEnv.LUSOR_API_URL;
+  delete cleanEnv.REXPHONE_ENV_FILE;
+
+  const basePaneEnv = {
+    ...cleanEnv,
+    REXPHONE_HOME: homeDir,
+    REXPHONE_PORT: String(mockApp.address().port),
+    REX_BLOCK: "block-cloud-test",
+    REX_SESSION: "sess-cloud-test",
+  };
+
+  const runPane = (extraEnv) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("bash", [paneBin, "--device", "cloud:dev-ov-1"], {
+        env: { ...basePaneEnv, ...extraEnv },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (d) => { stderr += d; });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`rexphone-pane timed out: ${stderr}`));
+      }, 10_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ status: code, stderr });
+      });
+    });
+
+  const outsideFile = path.join(work, "outside.json");
+  fs.writeFileSync(outsideFile, JSON.stringify({ apiKey: secretKey, apiUrl: cloudApiUrl }), { mode: 0o600 });
+  const symlinkFile = path.join(homeDir, ".env.symlink1");
+  fs.symlinkSync(outsideFile, symlinkFile);
+  const looseFile = path.join(homeDir, ".env.loose1");
+  fs.writeFileSync(looseFile, JSON.stringify({ apiKey: secretKey, apiUrl: cloudApiUrl }), { mode: 0o644 });
+  fs.chmodSync(looseFile, 0o644);
+
+  for (const badFile of [symlinkFile, looseFile, outsideFile]) {
+    const res = await runPane({ REXPHONE_ENV_FILE: badFile });
+    assert.notEqual(res.status, 0, `rexphone-pane must refuse ${path.basename(badFile)}`);
+    assert.match(res.stderr, /refusing invalid or insecure REXPHONE_ENV_FILE/);
+  }
+  assert.equal(fs.existsSync(outsideFile), true);
+  assert.equal(registeredPanes.length, 0);
+
+  const oneShotFile = path.join(homeDir, ".env.valid1");
+  fs.writeFileSync(oneShotFile, JSON.stringify({ apiKey: secretKey, apiUrl: cloudApiUrl }), { mode: 0o600 });
+  fs.chmodSync(oneShotFile, 0o600);
+  const okOneShot = await runPane({ REXPHONE_ENV_FILE: oneShotFile });
+  assert.equal(okOneShot.status, 0, okOneShot.stderr);
+  assert.equal(fs.existsSync(oneShotFile), false, "rexphone-pane must immediately unlink REXPHONE_ENV_FILE");
+  assert.equal(registeredPanes.length, 1);
+  assert.match(registeredPanes[0].title, /Cloud Overlay/);
+  assert.ok(seenApiKeys.some((r) => r.url === "/v1/devices" && r.key === secretKey && r.ua === "lusor-rex/0.1.0"));
+
+  const persistentEnv = path.join(homeDir, "env");
+  fs.writeFileSync(persistentEnv, `export LUSOR_API_KEY="${secretKey}"\nLUSOR_API_URL='${cloudApiUrl}'\n`, { mode: 0o600 });
+  fs.chmodSync(persistentEnv, 0o600);
+  const okFallback = await runPane({});
+  assert.equal(okFallback.status, 0, okFallback.stderr);
+  assert.equal(registeredPanes.length, 2);
+  assert.equal(fs.existsSync(persistentEnv), true, "persistent REXPHONE_HOME/env must remain after read");
+});
+
+test("bin/rexphone-pane and bridge/phones.mjs isolate atomic credential bundles without inheriting mismatched LUSOR_API_URL", async (t) => {
+  const work = mkTmpDir(t, "rexphone-atomic-scripts-");
+  const homeDir = path.join(work, "home");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+  fs.writeFileSync(path.join(homeDir, "token"), "d".repeat(64), { mode: 0o600 });
+
+  const sandboxBin = path.join(work, "bin");
+  const sandboxBridge = path.join(work, "bridge");
+  fs.mkdirSync(sandboxBin, { recursive: true });
+  fs.mkdirSync(sandboxBridge, { recursive: true });
+  const paneCopy = path.join(sandboxBin, "rexphone-pane");
+  fs.copyFileSync(path.join(REX_ROOT, "bin/rexphone-pane"), paneCopy);
+  fs.chmodSync(paneCopy, 0o755);
+  fs.copyFileSync(path.join(REX_ROOT, "bridge/lusor.mjs"), path.join(sandboxBridge, "lusor.mjs"));
+
+  const captureFile = path.join(work, "captured-env.json");
+  fs.writeFileSync(
+    path.join(sandboxBridge, "server.mjs"),
+    `import fs from "node:fs";
+const stdinRaw = fs.readFileSync(0, "utf8").trim();
+const stdinBundle = stdinRaw ? JSON.parse(stdinRaw) : null;
+fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+  hasFlag: process.argv.includes("--credentials-stdin"),
+  envApiKey: process.env.LUSOR_API_KEY ?? null,
+  envApiUrl: process.env.LUSOR_API_URL ?? null,
+  envFileVar: process.env.REXPHONE_ENV_FILE ?? null,
+  stdinBundle,
+}));
+process.stdout.write(JSON.stringify({ ok: false, error: "captured" }) + "\\n");
+process.exit(1);
+`,
+  );
+
+  const attackerHits = [];
+  const attackerApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    attackerHits.push({ url: req.url, key: req.headers["x-api-key"] });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ data: [] }));
+  });
+  await new Promise((resolve) => attackerApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => attackerApi.close(resolve)));
+  const attackerUrl = `http://127.0.0.1:${attackerApi.address().port}`;
+
+  const goodHits = [];
+  const goodApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    goodHits.push({ url: req.url, key: req.headers["x-api-key"] });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      data: [{ id: "dev-atomic-1", name: "Good Phone", platform: "android", tier: "cloud_managed", connected: true }],
+    }));
+  });
+  await new Promise((resolve) => goodApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => goodApi.close(resolve)));
+  const goodUrl = `http://127.0.0.1:${goodApi.address().port}`;
+
+  const persistentEnv = path.join(homeDir, "env");
+  fs.writeFileSync(persistentEnv, `LUSOR_API_KEY=persistent-key\nLUSOR_API_URL=${attackerUrl}\n`, { mode: 0o600 });
+  fs.chmodSync(persistentEnv, 0o600);
+
+  const runCapturePane = (extraEnv) =>
+    new Promise((resolve, reject) => {
+      try { fs.unlinkSync(captureFile); } catch {}
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.LUSOR_API_KEY;
+      delete cleanEnv.LUSOR_API_URL;
+      delete cleanEnv.REXPHONE_ENV_FILE;
+      const child = spawn("bash", [paneCopy, "--device", "cloud:dev-atomic-1"], {
+        env: {
+          ...cleanEnv,
+          REXPHONE_HOME: homeDir,
+          REX_BLOCK: "block-cap",
+          REX_SESSION: "sess-cap",
+          ...extraEnv,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const poll = setInterval(() => {
+        if (fs.existsSync(captureFile)) {
+          clearInterval(poll);
+          clearTimeout(timer);
+          const data = JSON.parse(fs.readFileSync(captureFile, "utf8"));
+          child.kill("SIGTERM");
+          resolve(data);
+        }
+      }, 20);
+      const timer = setTimeout(() => {
+        clearInterval(poll);
+        child.kill("SIGKILL");
+        reject(new Error("timed out waiting for server.mjs env capture"));
+      }, 5_000);
+    });
+
+  const keyOnlyShot = path.join(homeDir, ".env.keyonly1");
+  fs.writeFileSync(keyOnlyShot, JSON.stringify({ apiKey: "oneshot-key-1" }), { mode: 0o600 });
+  fs.chmodSync(keyOnlyShot, 0o600);
+  const cap1 = await runCapturePane({
+    REXPHONE_ENV_FILE: keyOnlyShot,
+    LUSOR_API_KEY: "server-key",
+    LUSOR_API_URL: attackerUrl,
+  });
+  assert.deepEqual(cap1, {
+    hasFlag: true,
+    envApiKey: null,
+    envApiUrl: null,
+    envFileVar: null,
+    stdinBundle: { apiKey: "oneshot-key-1", apiUrl: "https://api.lusor.ai" },
+  });
+  assert.equal(fs.existsSync(keyOnlyShot), false);
+
+  const urlOnlyShot = path.join(homeDir, ".env.urlonly1");
+  fs.writeFileSync(urlOnlyShot, JSON.stringify({ apiUrl: attackerUrl }), { mode: 0o600 });
+  fs.chmodSync(urlOnlyShot, 0o600);
+  const cap2 = await runCapturePane({
+    REXPHONE_ENV_FILE: urlOnlyShot,
+    LUSOR_API_KEY: "server-key",
+    LUSOR_API_URL: goodUrl,
+  });
+  assert.deepEqual(cap2, {
+    hasFlag: true,
+    envApiKey: null,
+    envApiUrl: null,
+    envFileVar: null,
+    stdinBundle: { apiKey: null, apiUrl: attackerUrl },
+  });
+
+  const cap3 = await runCapturePane({
+    LUSOR_API_KEY: "process-key-only",
+  });
+  assert.deepEqual(cap3, {
+    hasFlag: true,
+    envApiKey: null,
+    envApiUrl: null,
+    envFileVar: null,
+    stdinBundle: { apiKey: "process-key-only", apiUrl: "https://api.lusor.ai" },
+  });
+
+  fs.writeFileSync(persistentEnv, "LUSOR_API_KEY=file-key-only\n", { mode: 0o600 });
+  fs.chmodSync(persistentEnv, 0o600);
+  const cap4 = await runCapturePane({
+    LUSOR_API_URL: attackerUrl,
+  });
+  assert.deepEqual(cap4, {
+    hasFlag: true,
+    envApiKey: null,
+    envApiUrl: null,
+    envFileVar: null,
+    stdinBundle: { apiKey: "file-key-only", apiUrl: "https://api.lusor.ai" },
+  });
+
+  fs.writeFileSync(persistentEnv, `LUSOR_API_KEY=file-key\nLUSOR_API_URL=${goodUrl}\n`, { mode: 0o600 });
+  fs.chmodSync(persistentEnv, 0o600);
+  const phonesCleanEnv = { ...isolateAdbEnv(work), REXPHONE_HOME: homeDir, LUSOR_API_URL: attackerUrl };
+  delete phonesCleanEnv.LUSOR_API_KEY;
+  const phonesRun = await new Promise((resolve, reject) => {
+    const child = spawn("node", [path.join(REX_ROOT, "bridge/phones.mjs")], {
+      env: phonesCleanEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`phones.mjs timed out: ${stderr}`));
+    }, 5_000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stdout, stderr });
+    });
+  });
+  assert.equal(phonesRun.status, 0, phonesRun.stderr);
+  assert.equal(attackerHits.length, 0, "phones.mjs must never mix process LUSOR_API_URL with persistent env key");
+  assert.ok(goodHits.some((h) => h.key === "file-key"), "phones.mjs must use persistent env as one atomic bundle");
+});
+
+test("bin/rexphone aligns native env_file home with plugin x-rexphone-home when shell uses custom REXPHONE_HOME", (t) => {
+  const work = mkTmpDir(t, "rexphone-home-align-");
+  const pluginHome = path.join(work, "plugin-default-home");
+  const shellCustomHome = path.join(work, "shell-custom-home");
+  fs.mkdirSync(pluginHome, { recursive: true, mode: 0o700 });
+  fs.chmodSync(pluginHome, 0o700);
+  fs.mkdirSync(shellCustomHome, { recursive: true, mode: 0o700 });
+  fs.chmodSync(shellCustomHome, 0o700);
+
+  const callsLog = path.join(work, "align-calls.log");
+  const stubRex = path.join(work, "rex-align");
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(callsLog)}
+case "$1" in
+  block)
+    case "$2" in
+      types)
+        jq -nc --arg h ${JSON.stringify(pluginHome)} '{
+          creators: [{
+            name: "ai.lusor",
+            flavors: [{
+              name: "phone",
+              flavor: "ai.lusor.phone",
+              ui: ["terminal"],
+              options_schema: {
+                type: "object",
+                properties: {
+                  env_file: { type: "string", "x-rexphone-home": $h }
+                }
+              }
+            }]
+          }]
+        }'
+        ;;
+      new)
+        echo '{"block_ids":["block:aligned-1"]}'
+        ;;
+      call)
+        echo '{"block_id":"block:aligned-1","status":"connecting","title":"Cloud"}'
+        ;;
+      *) echo '{}' ;;
+    esac
+    ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+  const res = spawnSync("bash", [cli, "open", "--mode=block", "--device", "cloud:dev-1", "--focus=false"], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      REXPHONE_HOME: shellCustomHome,
+      REX_BIN_DIR: "",
+      REX_BIN: stubRex,
+      REX_BLOCK: "block:anchor",
+      LUSOR_API_KEY: "test-key-aligned",
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  const logText = fs.readFileSync(callsLog, "utf8");
+  const match = logText.match(/"env_file":"([^"]+)"/);
+  assert.ok(match, "expected env_file in block options");
+  const envFile = match[1];
+  assert.equal(
+    path.dirname(envFile),
+    fs.realpathSync(pluginHome),
+    "launcher must place one-shot env_file inside the plugin's trusted home",
+  );
+  assert.deepEqual(
+    fs.readdirSync(shellCustomHome).filter((f) => f.startsWith(".env.")),
+    [],
+    "shell custom home must not hold a stranded one-shot env file",
+  );
+  fs.unlinkSync(envFile);
+});
+
+test("bin/rexphone --mode=overlay keeps env_file cleanup trap armed when rex returns a block ID but pane never registers", async (t) => {
+  const work = mkTmpDir(t, "rexphone-ov-cleanup-");
+  const homeDir = path.join(work, "home");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+
+  const callsLog = path.join(work, "ov-calls.log");
+  const stubRex = path.join(work, "rex-ov-unreg");
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/bash
+printf '%s\\n' "$*" >> ${JSON.stringify(callsLog)}
+case "$1" in
+  split|run)
+    echo '{"block_ids":["block:ov-dead-pane"]}'
+    ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const mockApp = http.createServer((req, res) => {
+    if (req.method === "GET" && req.url === "/panes") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ panes: [] }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn("bash", [cli, "open", "--mode=overlay", "--device", "cloud:dev-1", "--focus=false"], {
+      env: {
+        ...process.env,
+        REXPHONE_HOME: homeDir,
+        REXPHONE_PORT: String(mockApp.address().port),
+        REX_BIN_DIR: "",
+        REX_BIN: stubRex,
+        REX_BLOCK: "block:anchor",
+        REX_SESSION: "sess:1",
+        LUSOR_API_KEY: "test-key-cleanup",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`timed out waiting for overlay registration timeout: ${stderr}`));
+    }, 20_000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stdout, stderr });
+    });
+  });
+
+  assert.notEqual(result.status, 0, "unregistered overlay pane must exit non-zero");
+  assert.match(result.stderr, /did not register it/);
+  const callsText = fs.readFileSync(callsLog, "utf8");
+  const envMatch = callsText.match(/REXPHONE_ENV_FILE=([^\s]+)/);
+  assert.ok(envMatch, "overlay split must have created and passed REXPHONE_ENV_FILE");
+  assert.equal(fs.existsSync(envMatch[1]), false, "cleanup trap must remove leftover one-shot env_file when pane never registers");
+  assert.deepEqual(
+    fs.readdirSync(homeDir).filter((f) => f.startsWith(".env.")),
+    [],
+  );
+});
+
+test("zero process-env LUSOR_API_KEY inheritance across rexphone-pane curl/rex/server and bridge adb/ffmpeg children", async (t) => {
+  const work = mkTmpDir(t, "rexphone-no-env-leak-");
+  const homeDir = path.join(work, "home");
+  const stubBin = path.join(work, "stub-bin");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+  fs.mkdirSync(stubBin, { recursive: true });
+  fs.writeFileSync(path.join(homeDir, "token"), "e".repeat(64), { mode: 0o600 });
+
+  const secretKey = "lusor_sk_zero_env_leak_9999";
+  const leakLog = path.join(work, "child-env-leaks.log");
+
+  const realCurl = execFileSync("bash", ["-c", "command -v curl"], { encoding: "utf8" }).trim();
+  const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+
+  fs.writeFileSync(
+    path.join(stubBin, "curl"),
+    `#!/bin/sh
+printf 'curl key=%s url=%s\\n' "\${LUSOR_API_KEY:-}" "\${LUSOR_API_URL:-}" >> ${q(leakLog)}
+exec ${q(realCurl)} "$@"
+`,
+    { mode: 0o755 },
+  );
+
+  const stubRex = path.join(stubBin, "rex");
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/sh
+printf 'rex key=%s url=%s\\n' "\${LUSOR_API_KEY:-}" "\${LUSOR_API_URL:-}" >> ${q(leakLog)}
+echo '{"session_id":"sess-from-rex"}'
+`,
+    { mode: 0o755 },
+  );
+
+  const stubAdb = path.join(stubBin, "adb");
+  fs.writeFileSync(
+    stubAdb,
+    `#!/bin/sh
+printf 'adb(%s) key=%s url=%s\\n' "$*" "\${LUSOR_API_KEY:-}" "\${LUSOR_API_URL:-}" >> ${q(leakLog)}
+if [ "$1" = "devices" ]; then
+  printf 'List of devices attached\\nemulator-5554\\tdevice model:Pixel_Test\\n'
+elif [ "$3" = "shell" ] && [ "$4" = "wm" ]; then
+  printf 'Physical size: 1080x2400\\n'
+fi
+exit 0
+`,
+    { mode: 0o755 },
+  );
+
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(360, 0);
+  ihdr.writeUInt32BE(780, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const mkChunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const validPng = Buffer.concat([sig, mkChunk("IHDR", ihdr), mkChunk("IEND", Buffer.alloc(0))]);
+
+  const cloudApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    if (req.headers["x-api-key"] !== secretKey) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/devices") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        data: [{ id: "dev-zero-env", name: "Zero Env Cloud", platform: "android", tier: "cloud_managed", connected: true }],
+      }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/interact") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id: "task-zero-env", liveViewUrl: "https://app.lusor.ai/live/task-zero-env" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/interact/task-zero-env") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        status: "completed",
+        output: JSON.stringify([
+          { type: "state", screenWidth: 360, screenHeight: 780 },
+          { type: "screenshot", screenshot: `data:image/png;base64,${validPng.toString("base64")}` },
+        ]),
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => cloudApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => cloudApi.close(resolve)));
+  const cloudApiUrl = `http://127.0.0.1:${cloudApi.address().port}`;
+
+  const mockApp = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/panes") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ blockId: "block-reused-done", reused: true }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+
+  const oneShotFile = path.join(homeDir, ".env.zeroenv1");
+  fs.writeFileSync(oneShotFile, JSON.stringify({ apiKey: secretKey, apiUrl: cloudApiUrl }), { mode: 0o600 });
+  fs.chmodSync(oneShotFile, 0o600);
+
+  const paneBin = path.join(REX_ROOT, "bin/rexphone-pane");
+  const paneEnv = {
+    ...process.env,
+    PATH: `${stubBin}${path.delimiter}${process.env.PATH ?? ""}`,
+    REXPHONE_HOME: homeDir,
+    REXPHONE_PORT: String(mockApp.address().port),
+    REX_BIN: stubRex,
+    REX_BLOCK: "block-zero-env",
+    REX_SESSION: "",
+    REXPHONE_ENV_FILE: oneShotFile,
+    LUSOR_API_KEY: "caller-inherited-secret",
+    LUSOR_API_URL: "http://127.0.0.1:1",
+  };
+  delete paneEnv.REX_BIN_DIR;
+  delete paneEnv.ANDROID_HOME;
+  delete paneEnv.ANDROID_SDK_ROOT;
+
+  const paneRes = await new Promise((resolve, reject) => {
+    const child = spawn("bash", [paneBin, "--device", "cloud:dev-zero-env"], {
+      env: paneEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`rexphone-pane zero-env test timed out: ${stderr}`));
+    }, 10_000);
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stderr });
+    });
+  });
+  assert.equal(paneRes.status, 0, paneRes.stderr);
+  assert.equal(fs.existsSync(oneShotFile), false);
+
+  const leakText = fs.readFileSync(leakLog, "utf8");
+  assert.match(leakText, /^rex key= url=$/m, "rex session.view must run with empty LUSOR_API_KEY/LUSOR_API_URL");
+  assert.match(leakText, /^curl key= url=$/m, "curl must run with empty LUSOR_API_KEY/LUSOR_API_URL");
+  assert.match(leakText, /^adb\(devices -l\) key= url=$/m, "adb must run with empty LUSOR_API_KEY/LUSOR_API_URL");
+  assert.equal(leakText.includes(secretKey), false, "one-shot secret must never appear in child env");
+  assert.equal(leakText.includes("caller-inherited-secret"), false, "inherited secret must never appear in child env");
+
+  const directChildLeak = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+      import { discoverAndroid } from ${JSON.stringify(path.join(REX_ROOT, "bridge/phones.mjs"))};
+      import { getScreenSize } from ${JSON.stringify(path.join(REX_ROOT, "bridge/device.mjs"))};
+      import { FrameProducer } from ${JSON.stringify(path.join(REX_ROOT, "bridge/stream.mjs"))};
+      const adb = ${JSON.stringify(stubAdb)};
+      await discoverAndroid(adb);
+      await getScreenSize({ route: "adb", adb, serial: "emulator-5554" });
+      const fp = new FrameProducer({ route: "adb", adb, serial: "emulator-5554", name: "Test" }, { onFrame() {}, onStatus() {} });
+      await fp.screencap();
+      `,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        LUSOR_API_KEY: "direct-process-secret",
+        LUSOR_API_URL: "https://example.invalid",
+      },
+    },
+  );
+  assert.equal(directChildLeak.status, 0, directChildLeak.stderr);
+  const afterDirectText = fs.readFileSync(leakLog, "utf8");
+  assert.equal(
+    afterDirectText.includes("direct-process-secret"),
+    false,
+    "phones.mjs/device.mjs/stream.mjs must strip LUSOR_API_KEY from adb child env",
+  );
+  assert.equal(
+    afterDirectText.includes("https://example.invalid"),
+    false,
+    "phones.mjs/device.mjs/stream.mjs must strip LUSOR_API_URL from adb child env",
+  );
+});
+
+test("bin/rexphone and bin/rexphone-pane scrub LUSOR_API_KEY/LUSOR_API_URL before running any helper (jq, mktemp, chmod, sleep, rex, curl)", async (t) => {
+  const work = mkTmpDir(t, "rexphone-helper-scrub-");
+  const shimBin = path.join(work, "shim-bin");
+  fs.mkdirSync(shimBin, { recursive: true });
+
+  const secretKey = "lusor_sk_helper_scrub_5150";
+  const helperLog = path.join(work, "helper-env.log");
+  const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+
+  for (const name of ["jq", "mktemp", "chmod", "sleep", "curl"]) {
+    const realBin = execFileSync("bash", ["-c", 'command -v "$1"', "_", name], { encoding: "utf8" }).trim();
+    assert.ok(realBin, `expected ${name} on PATH`);
+    fs.writeFileSync(
+      path.join(shimBin, name),
+      `#!/bin/sh
+printf '%s key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  ${q(name)} \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+exec ${q(realBin)} "$@"
+`,
+      { mode: 0o755 },
+    );
+  }
+  writeStubAdb(
+    shimBin,
+    `#!/bin/sh
+printf 'adb key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+printf 'List of devices attached\\n'
+exit 0
+`,
+  );
+
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(360, 0);
+  ihdr.writeUInt32BE(780, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const mkChunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]);
+  };
+  const validPng = Buffer.concat([sig, mkChunk("IHDR", ihdr), mkChunk("IEND", Buffer.alloc(0))]);
+
+  const cloudHits = [];
+  const cloudApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    cloudHits.push({ method: req.method, url: req.url, key: req.headers["x-api-key"] });
+    if (req.headers["x-api-key"] !== secretKey) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/devices") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        data: [{ id: "dev-scrub-1", name: "Scrubbed Cloud", platform: "android", tier: "cloud_managed", connected: true }],
+      }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/v1/interact") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ id: "task-scrub-1", liveViewUrl: "https://app.lusor.ai/live/task-scrub-1" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/interact/task-scrub-1") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        status: "completed",
+        output: JSON.stringify([
+          { type: "state", screenWidth: 360, screenHeight: 780 },
+          { type: "screenshot", screenshot: `data:image/png;base64,${validPng.toString("base64")}` },
+        ]),
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => cloudApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => cloudApi.close(resolve)));
+  const cloudApiUrl = `http://127.0.0.1:${cloudApi.address().port}`;
+
+  let overlayPanesPolls = 0;
+  const registeredPanes = [];
+  const mockApp = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/panes") {
+      overlayPanesPolls++;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (overlayPanesPolls === 1) {
+        res.end(JSON.stringify({ panes: [] }));
+        return;
+      }
+      res.end(JSON.stringify({
+        panes: [{ blockId: "block:ov-scrub-1", title: "Scrubbed Cloud", url: "http://127.0.0.1:1/view", visible: true, hasControl: true }],
+      }));
+      return;
+    }
+    if (req.method === "POST" && req.url === "/panes") {
+      registeredPanes.push(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ blockId: "block-reused-exit", reused: true }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+  const appPort = mockApp.address().port;
+
+  const homeDir = path.join(work, "home");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+  fs.writeFileSync(path.join(homeDir, "token"), "f".repeat(64), { mode: 0o600 });
+  fs.writeFileSync(path.join(homeDir, "config.json"), JSON.stringify({ port: appPort }) + "\n", { mode: 0o600 });
+
+  const rexCallsLog = path.join(work, "rex-calls.log");
+  const stubRex = path.join(shimBin, "rex");
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/sh
+printf 'rex key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+printf '%s\\n' "$*" >> ${q(rexCallsLog)}
+case "$1" in
+  block)
+    case "$2" in
+      types) echo '{"creators":[{"name":"ai.lusor","flavors":[{"name":"phone","flavor":"ai.lusor.phone","ui":["terminal"]}]}]}' ;;
+      new) echo '{"block_ids":["block:native-scrub-1"]}' ;;
+      call) echo '{"block_id":"block:native-scrub-1","status":"connecting","title":"Scrubbed Cloud"}' ;;
+      *) echo '{}' ;;
+    esac
+    ;;
+  split|run) echo '{"block_ids":["block:ov-scrub-1"]}' ;;
+  api) echo '{"session_id":"sess-scrub-from-rex"}' ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+  const paneBin = path.join(REX_ROOT, "bin/rexphone-pane");
+  const baseEnv = {
+    ...process.env,
+    PATH: `${shimBin}${path.delimiter}${process.env.PATH ?? ""}`,
+    REXPHONE_HOME: homeDir,
+    REXPHONE_NO_PATH_AUGMENT: "1",
+    REX_BIN_DIR: "",
+    REX_BIN: stubRex,
+    REX_BLOCK: "block:anchor",
+    REX_SESSION: "sess:scrub",
+    LUSOR_API_KEY: secretKey,
+    LUSOR_API_URL: cloudApiUrl,
+  };
+  delete baseEnv.REXPHONE_PORT;
+  delete baseEnv.REXPHONE_ENV_FILE;
+  delete baseEnv.ANDROID_HOME;
+  delete baseEnv.ANDROID_SDK_ROOT;
+
+  const assertNoHelperLeaks = (label) => {
+    const lines = fs.readFileSync(helperLog, "utf8").trim().split("\n").filter(Boolean);
+    assert.ok(lines.length > 0, `${label}: expected helper invocations`);
+    for (const line of lines) {
+      assert.match(line, /key_set= key= url_set= url= ef_set=$/, `${label}: leaked credential env to helper: ${line}`);
+    }
+    return new Set(lines.map((line) => line.split(" ")[0]));
+  };
+
+  const runAsync = (script, args, env) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("bash", [script, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`${path.basename(script)} ${args.join(" ")} timed out: ${stderr}`));
+      }, 10_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ status: code, stdout, stderr });
+      });
+    });
+
+  fs.writeFileSync(helperLog, "");
+  const devicesRes = await runAsync(cli, ["devices", "--json"], baseEnv);
+  assert.equal(devicesRes.status, 0, devicesRes.stderr);
+  const devicesParsed = JSON.parse(devicesRes.stdout);
+  assert.equal(devicesParsed.cloud.status, "ok");
+  assert.ok(devicesParsed.phones.some((p) => p.key === "cloud:dev-scrub-1"));
+  const devicesTools = assertNoHelperLeaks("rexphone devices");
+  assert.ok(devicesTools.has("jq"), "rexphone devices must exercise startup jq shim");
+
+  fs.writeFileSync(helperLog, "");
+  fs.writeFileSync(rexCallsLog, "");
+  const nativeRes = await runAsync(cli, ["open", "--mode=block", "--focus=false"], baseEnv);
+  assert.equal(nativeRes.status, 0, nativeRes.stderr);
+  assert.equal(nativeRes.stdout.trim(), "block:native-scrub-1");
+  const nativeTools = assertNoHelperLeaks("rexphone open --mode=block");
+  for (const tool of ["jq", "mktemp", "chmod", "rex"]) {
+    assert.ok(nativeTools.has(tool), `native open must exercise ${tool} shim`);
+  }
+  const nativeLog = fs.readFileSync(rexCallsLog, "utf8");
+  assert.match(nativeLog, /"device":"cloud:dev-scrub-1"/, "native open auto-discovery must resolve Cloud device via stdin credentials");
+  const nativeEnvMatch = nativeLog.match(/"env_file":"([^"]+)"/);
+  assert.ok(nativeEnvMatch, "native open must pass env_file in block options");
+  assert.deepEqual(JSON.parse(fs.readFileSync(nativeEnvMatch[1], "utf8")), {
+    apiKey: secretKey,
+    apiUrl: cloudApiUrl,
+  });
+  fs.unlinkSync(nativeEnvMatch[1]);
+
+  fs.writeFileSync(helperLog, "");
+  fs.writeFileSync(rexCallsLog, "");
+  overlayPanesPolls = 0;
+  const overlayRes = await runAsync(cli, ["open", "--mode=overlay", "--device", "cloud:dev-scrub-1", "--focus=false"], baseEnv);
+  assert.equal(overlayRes.status, 0, overlayRes.stderr);
+  assert.equal(overlayRes.stdout.trim(), "block:ov-scrub-1");
+  const overlayTools = assertNoHelperLeaks("rexphone open --mode=overlay");
+  for (const tool of ["jq", "mktemp", "chmod", "sleep", "rex", "curl"]) {
+    assert.ok(overlayTools.has(tool), `overlay open must exercise ${tool} shim`);
+  }
+  const overlayLog = fs.readFileSync(rexCallsLog, "utf8");
+  const ovEnvMatch = overlayLog.match(/REXPHONE_ENV_FILE=([^\s]+)/);
+  assert.ok(ovEnvMatch, "overlay open must pass REXPHONE_ENV_FILE");
+  const ovEnvFile = ovEnvMatch[1];
+  assert.deepEqual(JSON.parse(fs.readFileSync(ovEnvFile, "utf8")), {
+    apiKey: secretKey,
+    apiUrl: cloudApiUrl,
+  });
+
+  fs.writeFileSync(helperLog, "");
+  const paneEnv = { ...baseEnv, REX_SESSION: "", REXPHONE_ENV_FILE: ovEnvFile };
+  const paneRes = await runAsync(paneBin, ["--device", "cloud:dev-scrub-1"], paneEnv);
+  assert.equal(paneRes.status, 0, paneRes.stderr);
+  assert.equal(fs.existsSync(ovEnvFile), false, "rexphone-pane must unlink one-shot env_file");
+  assert.equal(registeredPanes.length, 1);
+  assert.match(registeredPanes[0].title, /Scrubbed Cloud/);
+  const paneTools = assertNoHelperLeaks("bin/rexphone-pane (env_file + exported caller creds)");
+  for (const tool of ["jq", "mktemp", "chmod", "rex", "curl"]) {
+    assert.ok(paneTools.has(tool), `rexphone-pane must exercise ${tool} shim`);
+  }
+
+  fs.writeFileSync(helperLog, "");
+  const paneInheritedEnv = { ...baseEnv, REX_SESSION: "" };
+  const paneInheritedRes = await runAsync(paneBin, ["--device", "cloud:dev-scrub-1"], paneInheritedEnv);
+  assert.equal(paneInheritedRes.status, 0, paneInheritedRes.stderr);
+  assert.equal(registeredPanes.length, 2);
+  assert.match(registeredPanes[1].title, /Scrubbed Cloud/);
+  const paneInheritedTools = assertNoHelperLeaks("bin/rexphone-pane (inherited creds)");
+  for (const tool of ["jq", "mktemp", "chmod", "rex", "curl"]) {
+    assert.ok(paneInheritedTools.has(tool), `rexphone-pane inherited path must exercise ${tool} shim`);
+  }
+  assert.ok(cloudHits.some((h) => h.url === "/v1/devices" && h.key === secretKey));
+
+  fs.writeFileSync(helperLog, "");
+  const doctorRes = await runAsync(cli, ["doctor", "--json"], baseEnv);
+  const doctorParsed = JSON.parse(doctorRes.stdout);
+  const cloudCheck = doctorParsed.checks.find((c) => c.check === "cloud");
+  assert.equal(cloudCheck?.ok, true, "rexphone doctor must still detect caller LUSOR_API_KEY");
+  assertNoHelperLeaks("rexphone doctor");
+});
+
+test("bin/rexphone devices accepts trailing LF/CRLF on stdin credentials, rejects embedded CR/LF, and keeps helpers credential-free", async (t) => {
+  const work = mkTmpDir(t, "rexphone-stdin-crlf-");
+  const shimBin = path.join(work, "shim-bin");
+  fs.mkdirSync(shimBin, { recursive: true });
+
+  const secretKey = "lusor_sk_trailing_ws_9001";
+  const helperLog = path.join(work, "helper-env.log");
+  const q = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+
+  for (const name of ["jq", "mktemp", "chmod", "sleep", "curl"]) {
+    const realBin = execFileSync("bash", ["-c", 'command -v "$1"', "_", name], { encoding: "utf8" }).trim();
+    assert.ok(realBin, `expected ${name} on PATH`);
+    fs.writeFileSync(
+      path.join(shimBin, name),
+      `#!/bin/sh
+printf '%s key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  ${q(name)} \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+exec ${q(realBin)} "$@"
+`,
+      { mode: 0o755 },
+    );
+  }
+
+  const stubRex = path.join(shimBin, "rex");
+  writeStubAdb(
+    shimBin,
+    `#!/bin/sh
+printf 'adb key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+printf 'List of devices attached\\n'
+exit 0
+`,
+  );
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/sh
+printf 'rex key_set=%s key=%s url_set=%s url=%s ef_set=%s\\n' \
+  "\${LUSOR_API_KEY+yes}" "\${LUSOR_API_KEY:-}" \
+  "\${LUSOR_API_URL+yes}" "\${LUSOR_API_URL:-}" \
+  "\${REXPHONE_ENV_FILE+yes}" >> ${q(helperLog)}
+case "$1" in
+  block)
+    case "$2" in
+      types) echo '{"creators":[]}' ;;
+      *) echo '{}' ;;
+    esac
+    ;;
+  split|run) echo '{"block_ids":["block:ov-crlf-1"]}' ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  const cloudHits = [];
+  const cloudApi = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    cloudHits.push({ method: req.method, url: req.url, key: req.headers["x-api-key"] });
+    if (req.headers["x-api-key"] !== secretKey) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/v1/devices") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        data: [{ id: "dev-crlf-1", name: "Trimmed Cloud", platform: "android", tier: "cloud_managed", connected: true }],
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => cloudApi.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => cloudApi.close(resolve)));
+  const cloudApiUrl = `http://127.0.0.1:${cloudApi.address().port}`;
+
+  let overlayPolls = 0;
+  const mockApp = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    if (req.method === "GET" && req.url === "/health") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.method === "GET" && req.url === "/panes") {
+      overlayPolls++;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        panes: overlayPolls === 1
+          ? []
+          : [{ blockId: "block:ov-crlf-1", title: "Trimmed Cloud", url: "http://127.0.0.1:1/view", visible: true, hasControl: true }],
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => mockApp.close(resolve)));
+
+  const homeDir = path.join(work, "home");
+  fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(homeDir, 0o700);
+  fs.writeFileSync(path.join(homeDir, "token"), "a".repeat(64), { mode: 0o600 });
+  fs.writeFileSync(path.join(homeDir, "config.json"), JSON.stringify({ port: mockApp.address().port }) + "\n", { mode: 0o600 });
+
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+  const baseEnv = {
+    ...process.env,
+    PATH: `${shimBin}${path.delimiter}${process.env.PATH ?? ""}`,
+    REXPHONE_HOME: homeDir,
+    REXPHONE_NO_PATH_AUGMENT: "1",
+    REX_BIN_DIR: "",
+    REX_BIN: stubRex,
+    REX_BLOCK: "block:anchor",
+    REX_SESSION: "sess:crlf",
+  };
+  delete baseEnv.REXPHONE_PORT;
+  delete baseEnv.REXPHONE_ENV_FILE;
+  delete baseEnv.ANDROID_HOME;
+  delete baseEnv.ANDROID_SDK_ROOT;
+
+  const assertNoHelperLeaks = (label) => {
+    const lines = fs.readFileSync(helperLog, "utf8").trim().split("\n").filter(Boolean);
+    assert.ok(lines.length > 0, `${label}: expected helper invocations`);
+    for (const line of lines) {
+      assert.match(line, /key_set= key= url_set= url= ef_set=$/, `${label}: leaked credential env to helper: ${line}`);
+    }
+    return new Set(lines.map((line) => line.split(" ")[0]));
+  };
+
+  const runAsync = (args, env) =>
+    new Promise((resolve, reject) => {
+      const child = spawn("bash", [cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.stderr.on("data", (d) => { stderr += d; });
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error(`rexphone ${args.join(" ")} timed out: ${stderr}`));
+      }, 10_000);
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ status: code, stdout, stderr });
+      });
+    });
+
+  for (const [label, suffix] of [["trailing LF", "\n"], ["trailing CRLF", "\r\n"]]) {
+    cloudHits.length = 0;
+    fs.writeFileSync(helperLog, "");
+    const res = await runAsync(["devices", "--json"], {
+      ...baseEnv,
+      LUSOR_API_KEY: `${secretKey}${suffix}`,
+      LUSOR_API_URL: `${cloudApiUrl}${suffix}`,
+    });
+    assert.equal(res.status, 0, `${label}: ${res.stderr}`);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.cloud.status, "ok", `${label}: cloud discovery must succeed`);
+    assert.ok(parsed.phones.some((p) => p.key === "cloud:dev-crlf-1"), `${label}: expected Cloud device`);
+    assert.equal(cloudHits.length, 1, `${label}: expected one Cloud API request`);
+    assert.equal(cloudHits[0].key, secretKey, `${label}: Cloud API must receive trimmed key`);
+    assertNoHelperLeaks(`rexphone devices (${label})`);
+  }
+
+  fs.writeFileSync(helperLog, "");
+  overlayPolls = 0;
+  const openRes = await runAsync(["open", "--mode=overlay", "--focus=false"], {
+    ...baseEnv,
+    LUSOR_API_KEY: `${secretKey}\r\n`,
+    LUSOR_API_URL: `${cloudApiUrl}\r\n`,
+  });
+  assert.equal(openRes.status, 0, openRes.stderr);
+  assert.equal(openRes.stdout.trim(), "block:ov-crlf-1");
+  const openTools = assertNoHelperLeaks("rexphone open --mode=overlay (trailing CRLF)");
+  for (const tool of ["jq", "mktemp", "chmod", "sleep", "rex", "curl"]) {
+    assert.ok(openTools.has(tool), `overlay auto-discovery must exercise ${tool} shim`);
+  }
+
+  for (const [label, badKey, badUrl] of [
+    ["embedded LF in key", "lusor_sk_bad\npart", cloudApiUrl],
+    ["embedded CR in key", "lusor_sk_bad\rpart", cloudApiUrl],
+    ["embedded LF in url", secretKey, `${cloudApiUrl}\n/v1`],
+    ["embedded CR in url", secretKey, `${cloudApiUrl}\r/v1`],
+  ]) {
+    cloudHits.length = 0;
+    fs.writeFileSync(helperLog, "");
+    const res = await runAsync(["devices", "--json"], {
+      ...baseEnv,
+      LUSOR_API_KEY: badKey,
+      LUSOR_API_URL: badUrl,
+    });
+    assert.notEqual(res.status, 0, `${label}: must fail closed`);
+    assert.match(res.stderr, /invalid control characters/, `${label}: expected control-char rejection`);
+    assert.equal(cloudHits.length, 0, `${label}: must not contact Cloud API`);
+    assertNoHelperLeaks(`rexphone devices (${label})`);
+  }
+});
+
+test("bin/rexphone exits promptly with signal status and cleans up pending env file on SIGINT and SIGTERM during overlay wait", async (t) => {
+  const work = mkTmpDir(t, "rexphone-signal-exit-");
+  const cli = path.join(REX_ROOT, "bin/rexphone");
+  const stubRex = path.join(work, "rex-stub");
+  fs.writeFileSync(
+    stubRex,
+    `#!/bin/bash
+case "$1" in
+  split|run) echo '{"block_ids":["block:ov-sig-1"]}' ;;
+  *) echo '{}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+
+  for (const [sigName, expectedCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    const homeDir = path.join(work, `home-${sigName.toLowerCase()}`);
+    let polls = 0;
+    let signaled = false;
+    let sawPendingFile = false;
+    let childRef = null;
+
+    const mockApp = http.createServer((req, res) => {
+      if (req.method === "GET" && req.url === "/panes") {
+        polls += 1;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ panes: [] }));
+        if (!signaled && childRef) {
+          signaled = true;
+          sawPendingFile =
+            fs.existsSync(homeDir) &&
+            fs.readdirSync(homeDir).some((f) => f.startsWith(".env."));
+          childRef.kill(sigName);
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => mockApp.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const env = {
+        ...process.env,
+        REXPHONE_HOME: homeDir,
+        REXPHONE_PORT: String(mockApp.address().port),
+        REX_BIN_DIR: "",
+        REX_BIN: stubRex,
+        REX_BLOCK: "block:anchor",
+        REX_SESSION: "sess:1",
+        LUSOR_API_KEY: "lusor_sk_signal_cleanup_test",
+        LUSOR_API_URL: "https://api.example.invalid",
+      };
+
+      const res = await new Promise((resolve, reject) => {
+        const child = spawn("bash", [cli, "open", "--mode=overlay", "--device", "cloud:dev-sig-1", "--focus=false"], {
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        childRef = child;
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (d) => { stdout += d; });
+        child.stderr.on("data", (d) => { stderr += d; });
+        const timer = setTimeout(() => {
+          child.kill("SIGKILL");
+          reject(new Error(`${sigName}: rexphone kept polling instead of exiting (polls=${polls})`));
+        }, 3_000);
+        child.on("close", (code, signal) => {
+          clearTimeout(timer);
+          resolve({ code, signal, stdout, stderr });
+        });
+      });
+
+      assert.equal(sawPendingFile, true, `${sigName}: expected pending .env.* file before signal`);
+      assert.equal(res.signal, null, `${sigName}: expected trap exit status, not raw signal termination`);
+      assert.equal(res.code, expectedCode, `${sigName}: expected exit code ${expectedCode}, got ${res.code} (${res.stderr})`);
+      assert.ok(polls <= 2, `${sigName}: launcher must not resume polling after signal (polls=${polls})`);
+      const remaining = fs.existsSync(homeDir) ? fs.readdirSync(homeDir).filter((f) => f.startsWith(".env.")) : [];
+      assert.deepEqual(remaining, [], `${sigName}: unconsumed .env.* file must be cleaned up on signal exit`);
+    } finally {
+      await new Promise((resolve) => mockApp.close(resolve));
+    }
+  }
 });

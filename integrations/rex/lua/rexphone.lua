@@ -12,6 +12,13 @@ local PLUGIN_BIN = "@PLUGIN_BIN@"
 if PLUGIN_BIN == "@PLUGIN_BIN@" then
   PLUGIN_BIN = PREFIX .. "/bin/rexphone-plugin"
 end
+local REXPHONE_HOME = "@REXPHONE_HOME@"
+if REXPHONE_HOME == "@REXPHONE_HOME@" then
+  REXPHONE_HOME = os.getenv("REXPHONE_HOME") or ""
+  if REXPHONE_HOME == "" then
+    REXPHONE_HOME = (os.getenv("HOME") or "") .. "/.rexphone"
+  end
+end
 local APP = APPDIR .. "/RexPhone.app"
 local CLI = APP .. "/Contents/Resources/rexphone"
 local PREFIX_CLI = PREFIX .. "/bin/rexphone"
@@ -24,6 +31,7 @@ local defaults = {
   mode = "auto",
   plugin = true,
   plugin_bin = nil,
+  home = nil,
 }
 
 local plugin_registered = false
@@ -45,16 +53,22 @@ local function is_callable(v)
   return false
 end
 
-local function register_plugin(plugin_bin)
+local function register_plugin(plugin_bin, plugin_home)
   if plugin_registered or type(rex) ~= "table" or not is_callable(rex.plugin) then
     return
   end
   local bin = plugin_bin or PLUGIN_BIN
   if type(bin) == "string" and bin ~= "" and bin:sub(1, 1) == "/" then
     plugin_registered = true
+    local cmd = { bin }
+    local home = plugin_home or REXPHONE_HOME
+    if type(home) == "string" and home ~= "" and home:sub(1, 1) == "/" then
+      table.insert(cmd, "--home")
+      table.insert(cmd, home)
+    end
     rex.plugin{
       name = "rexphone",
-      command = { bin },
+      command = cmd,
     }
   end
 end
@@ -178,7 +192,7 @@ function M.setup(opts)
   end
 
   if opts.plugin ~= false then
-    register_plugin(opts.plugin_bin)
+    register_plugin(opts.plugin_bin, opts.home)
   end
 
   rex.action{

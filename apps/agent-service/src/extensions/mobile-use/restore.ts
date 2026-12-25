@@ -1,5 +1,6 @@
 import { getWorkspaceToolsPlugin } from "../../workspace-tools.js";
-import { newScreenTrail, restoreScreenTrail, SCREEN_TRAIL_ENTRY } from "@lusor/local/judge-steering";
+import { newScreenTrail, restoreScreenTrail, SCREEN_TRAIL_ENTRY, sendCheckTaskFits } from "@lusor/local/judge-steering";
+import { combineSendCheckTask } from "@lusor/local/send-guard";
 import { ElementIds, highestElementId } from "@lusor/local/element-ids";
 import { FieldCheck, seedSource } from "../../field-check.js";
 import { virtualizeSkillsBlock } from "../../skill-paths.js";
@@ -10,7 +11,14 @@ import { QuestionGuard } from "@lusor/local/question-guard";
 import { promptTask as typedTaskOf, TypedTaskCheck } from "@lusor/local/typed-task";
 import { turnPrompt, turnTask } from "@lusor/local/task-framing";
 import { seedProvenance, userWords } from "@lusor/local/typed-provenance";
-import { parkedTypedTask, typedTaskHash, TYPED_TASK_ONCE_ENTRY, restoreTypedTaskOnce } from "./journal.js";
+import {
+  firstUserTaskFromJournal,
+  parkedTypedTask,
+  resumedFromParkedHuman,
+  restoreTypedTaskOnce,
+  TYPED_TASK_ONCE_ENTRY,
+  typedTaskHash,
+} from "./journal.js";
 import {
   DOUBLE_CHECK_INSTRUCTION, DEVICELESS_TURN_INSTRUCTION, ROUTED_TURN_INSTRUCTION, assembleSystemPrompt,
   DEVICE_SNAPSHOT_TOOL,
@@ -48,8 +56,22 @@ export function registerRestore(mobile: MobileSession): void {
     restoreSmsSessionStart(ctx);
     billCarriedJudgeUsage(ctx.sessionManager.getEntries());
     journalTokenRate();
-    const promptTask = event.messageType === "user" ? cleanTask(event.prompt) : "";
-    if (promptTask && promptTask !== mobile.judgeTask) {
+    const entries = ctx.sessionManager.getEntries();
+    const rawUserPrompt = event.messageType === "user" && typeof event.prompt === "string" ? event.prompt : "";
+    const isInternalContinuation =
+      event.messageType === "user" &&
+      (mobile.consumeInternalContinuation() || rawUserPrompt.startsWith("[Lusor] "));
+    const authenticUserPrompt = event.messageType === "user" && !isInternalContinuation;
+    const steeringBody = rawUserPrompt.replace(/^\[STEERING FROM USER\][^\n]*\n+/, "");
+    const effectiveUserPrompt = steeringBody !== rawUserPrompt ? steeringBody : rawUserPrompt;
+    const promptTask = authenticUserPrompt ? cleanTask(effectiveUserPrompt) : "";
+    const hadSendRefusal = mobile.sendRefusals > 0 || mobile.hasPendingSendRefusal(entries);
+    const resumingAfterPark =
+      (config.recording_resume_after_park && !config.interact_turn) || resumedFromParkedHuman(entries);
+    if (authenticUserPrompt) {
+      mobile.noteUserSendReply(promptTask || effectiveUserPrompt, entries);
+    }
+    if (promptTask && promptTask !== mobile.judgeTask && !resumingAfterPark && !hadSendRefusal) {
       mobile.screenTrail = newScreenTrail();
       journal(SCREEN_TRAIL_ENTRY, { reset: true });
     }
@@ -60,10 +82,10 @@ export function registerRestore(mobile: MobileSession): void {
     mobile.noAttemptRefusals = 0;
     if (!mobile.evidenceSeeded) {
       mobile.evidenceSeeded = true;
-      try { seedEvidence(readEvidence, ctx.sessionManager.getEntries()); } catch {}
-      try { seedProvenance(provenance, ctx.sessionManager.getEntries()); } catch {}
-      try { seedSource(sourceCorpus, ctx.sessionManager.getEntries()); } catch {}
-      seedTaskApps(ctx.sessionManager.getEntries());
+      try { seedEvidence(readEvidence, entries); } catch {}
+      try { seedProvenance(provenance, entries); } catch {}
+      try { seedSource(sourceCorpus, entries); } catch {}
+      seedTaskApps(entries);
     }
     if (event.messageType === "user") {
       readEvidence.note(event.prompt);
@@ -72,12 +94,21 @@ export function registerRestore(mobile: MobileSession): void {
       sourceCorpus.note(userWords(event.prompt));
       if (event.images?.length) sourceCorpus.image();
     }
-    mobile.judgeTask = promptTask || mobile.judgeTask;
-    if (event.messageType === "user" && typeof event.prompt === "string") mobile.taskReminder = withoutBindingNote(turnTask(event.prompt)) || mobile.taskReminder;
-    if (event.messageType === "user" && typeof event.prompt === "string") startTask(withoutBindingNote(turnTask(event.prompt)));
+    if (authenticUserPrompt && promptTask) {
+      if (resumingAfterPark || hadSendRefusal) {
+        const priorTask =
+          mobile.judgeTask && mobile.judgeTask !== promptTask
+            ? mobile.judgeTask
+            : firstUserTaskFromJournal(entries);
+        mobile.judgeTask = priorTask ? combineSendCheckTask(priorTask, promptTask, sendCheckTaskFits) : promptTask;
+      } else {
+        mobile.judgeTask = promptTask;
+      }
+    }
+    if (authenticUserPrompt && typeof event.prompt === "string") mobile.taskReminder = withoutBindingNote(turnTask(effectiveUserPrompt)) || mobile.taskReminder;
+    if (authenticUserPrompt && typeof event.prompt === "string") startTask(withoutBindingNote(turnTask(effectiveUserPrompt)));
     if (event.messageType === "user") mobile.noTaskAskRefused = false;
     if (event.messageType === "user" && typeof event.prompt === "string") {
-      const entries = ctx.sessionManager.getEntries();
       const t = typedTaskOf(event.prompt);
       const parked = mobile.typedTaskPrompted ? null : parkedTypedTask(entries);
       const resumesParked = parked !== null

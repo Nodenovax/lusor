@@ -1,20 +1,65 @@
 import { describeElements } from "./tap-elements.js";
+import { fastScreen } from "./tap-pick.js";
 
-const SEND_WORD = /\b(?:send|post|share|publish|pay|payment|pay now|submit|reply|tweet|donate|purchase|buy)\b/i;
+const CJK_OR_HANGUL = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const CJK_SENTENCE_MAX_CHARS = 24;
+const CJK_SHORT_MAX_CHARS = 16;
+const nonSpaceLen = (s: string) => Array.from(s.replace(/\s+/gu, "")).length;
+
+const SEND_LATIN = /(?<![\p{L}\p{N}_])(?:send|post|share|publish|pay|payment|pay now|submit|reply|tweet|donate|purchase|buy|enviar|responder|publicar|compartir|compartilhar|pagar|comprar|pedir(?!\s+(?:ayuda|soporte|asistencia|informaci[oó]n))|envoyer|répondre|publier|partager|payer|acheter|commander|senden|abschicken|antworten|veröffentlichen|teilen|bezahlen|jetzt zahlen|kaufen|bestellen)(?![\p{L}\p{N}_])/iu;
+const SEND_CONTROL_LATIN = /(?<![\p{L}\p{N}_])(?:send|post|publish|pay|payment|pay now|submit|reply|tweet|donate|purchase|buy|enviar|responder|publicar|pagar|comprar|pedir(?!\s+(?:ayuda|soporte|asistencia|informaci[oó]n))|envoyer|répondre|publier|payer|acheter|commander|senden|abschicken|antworten|veröffentlichen|bezahlen|jetzt zahlen|kaufen|bestellen)(?![\p{L}\p{N}_])/iu;
+
+const SEND_CJK_CORE = [
+  "보내기",
+  "전송(?!\\s*(?:내역|기록|실패|완료|취소|중|설정|함))",
+  "답장(?!\\s*(?:내역|기록|설정|알림))",
+  "게시(?!판|물|글|자|일|됨|\\s*(?:물|글|판|내역|목록|시간|날짜))",
+  "결제(?!\\s*(?:수단|방법|내역|기록|정보|카드|계좌|설정|완료|취소|실패|오류|예정|금액|대기))",
+  "구매(?!\\s*(?:내역|기록|목록|후기|리뷰|취소|환불|완료|정보|혜택|조건|가이드|복원))",
+  "주문(?!\\s*(?:내역|기록|목록|조회|확인|상세|정보|번호|취소|상태|완료|배송))",
+  "(?:이체|송금)(?!\\s*(?:내역|기록|한도|수수료|정보|설정|완료|취소|실패))",
+  "^\\s*(?:(?:댓글|리뷰|후기|글)\\s*)?등록(?:하기)?\\s*$",
+  "送信(?!済み|履歴|エラー|失敗|設定|ボックス|トレイ|元|者)",
+  "返信(?!済み|履歴|通知|設定|元)",
+  "投稿(?!一覧|履歴|日時|者|済み|数|管理)",
+  "支払(?!(?:い|う)?(?:方法|履歴|情報|設定|済み|完了|期限|日))(?:い|う)?",
+  "購入(?!履歴|済み|者|特典|条件|ガイド|キャンセル)",
+  "注文(?!履歴|一覧|詳細|番号|確認|状況|キャンセル|済み)",
+  "(?<!已)(?:发送|發送)(?!失败|失敗|成功|记录|記錄|历史|歷史|设置|設置|中)",
+  "(?<!已)(?:回复|回覆)(?!记录|記錄|历史|歷史|设置|設置|提醒)",
+  "(?<!已)(?:发布|發布)(?!时间|時間|者|人|记录|記錄|历史|歷史)",
+  "(?<!已)支付(?!方式|方法|记录|記錄|密码|密碼|设置|設置|宝|寶|成功|失败|失敗|状态|狀態)",
+  "(?<!已)(?:购买|購買)(?!记录|記錄|历史|歷史|须知|須知|指南|数量|數量)",
+  "(?<!已)(?:下单|下單)(?!时间|時間|记录|記錄|历史|歷史)",
+  "(?<!已)提交(?!时间|時間|记录|記錄|历史|歷史|失败|失敗|成功)",
+  "(?<!已)(?:结算|結算)(?!记录|記錄|明细|明細|方式)",
+  "(?<!已)(?:转账|轉帳|汇款|匯款)(?!记录|記錄|限额|限額|手续费|手續費|说明|說明)",
+];
+const SEND_CJK_SHARE = [
+  "공유(?!\\s*(?:앨범|폴더|문서|파일|캘린더|일정|메모|목록|대상|설정|됨|중|받은))",
+  "共有(?!アルバム|フォルダ|ファイル|設定|済み|中|メンバー)",
+  "(?<!已)分享(?!记录|記錄|历史|歷史|设置|設置)",
+];
+const SEND_CJK = new RegExp([...SEND_CJK_CORE, ...SEND_CJK_SHARE].join("|"), "u");
+const SEND_CONTROL_CJK = new RegExp(SEND_CJK_CORE.join("|"), "u");
+
 const SMS_SEND_LABEL = /^\s*(?:(?:sim|slot)\s*\d+\s*[-:·/]?\s*)?(?:sms|mms)(?:\s*(?:\(\s*(?:sim|slot)\s*\d+\s*\)|[-:·/]?\s*(?:sim|slot)?\s*\d+))?\s*$/i;
-const isSendText = (t: string) => SEND_WORD.test(t) || SMS_SEND_LABEL.test(t);
+const isCjkSendText = (t: string, re: RegExp) => CJK_OR_HANGUL.test(t) && nonSpaceLen(t) <= CJK_SENTENCE_MAX_CHARS && re.test(t);
+const isSendWord = (t: string) => SEND_LATIN.test(t) || isCjkSendText(t, SEND_CJK);
+const isSendControlWord = (t: string) => SEND_CONTROL_LATIN.test(t) || isCjkSendText(t, SEND_CONTROL_CJK);
+const isSendText = (t: string) => isSendWord(t) || SMS_SEND_LABEL.test(t);
 const SEND_ID = /send/i;
-const DONE_LABEL = /^\s*done\s*$/i;
+const DONE_LABEL = /^\s*(?:done|완료|完了|完成|listo|terminé|fertig|concluído|pronto)\s*$/iu;
 const EDITABLE = /edittext|textfield|textview\b.*editable|searchfield|securetextfield|textarea/i;
 const ENTER_KEYCODES = new Set([66, 160]);
 const ENTER_KEYS = new Set(["enter", "return"]);
 const ICON = /^\s*(?:\[\d+\]\s*)?(?:<[\w.$]*(?:Image|Button|Icon)[\w.$]*[\s/>]|(?:Button|Image|Icon)\b)/;
 const SYMBOL_NAME = /^[a-z0-9]+(?:\.[a-z0-9]+)+$/;
-const MESSAGE_FIELD = /\b(?:message|messages|reply|comment|chat|tweet|post|caption|compose|sms|mms|write)\b|what'?s on your mind|say something/i;
-const PAY_SCREEN = /\b(?:pay now|checkout|check out|place (?:your )?order|buy now|complete (?:purchase|payment)|confirm (?:payment|purchase|order)|card number|cvv|cvc)\b|\bpay\s+[$€£¥₹]?\s?\d/i;
+const MESSAGE_FIELD = /(?<![\p{L}\p{N}_])(?:message|messages|reply|comment|chat|tweet|post|caption|compose|sms|mms|write|mensaje|mensajes|comentario|comentarios|escribir|responder|redactar|commentaire|commentaires|écrire|répondre|rédiger|nachricht|nachrichten|kommentar|kommentare|schreiben|antworten|verfassen|mensagem|mensagens|comentário|comentários|escrever|redigir)(?![\p{L}\p{N}_])|what'?s on your mind|say something|메시지|문자|답장|댓글|채팅|글쓰기|내용\s*입력|メッセージ|返信|コメント|チャット|テキストを入力|消息|短信|简讯|簡訊|回复|回覆|评论|評論|聊天|输入消息|輸入訊息|发消息|發訊息/iu;
+const PAY_SCREEN = /(?<![\p{L}\p{N}_])(?:pay now|checkout|check out|place (?:your )?order|buy now|complete (?:purchase|payment)|confirm (?:payment|purchase|order)|card number|cvv|cvc|pagar ahora|finalizar compra|confirmar pedido|realizar pedido|comprar ahora|número de tarjeta|payer maintenant|passer commande|confirmer la commande|finaliser l'achat|numéro de carte|jetzt bezahlen|zur kasse|bestellung aufgeben|jetzt kaufen|zahlung bestätigen|kartennummer|pagar agora|finalizar pedido|confirmar pagamento|comprar agora|número do cartão)(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])(?:pay|pagar|payer|bezahlen|zahlen)\s+[$€£¥₹₩]?\s?\d|결제하기|주문\s*결제|결제\s*진행|주문서|카드\s*번호|바로\s*구매|총\s*결제\s*금액|今すぐ支払|お支払い|注文を確定|レジに進む|カード番号|今すぐ購入|立即支付|确认支付|確認支付|提交订单|提交訂單|去结算|去結算|确认下单|確認下單|立即购买|立即購買|银行卡号|銀行卡號|卡号|卡號/iu;
 
-const PAY_CONFIRM = /\b(?:confirm|complete|place (?:your )?order|order now|proceed|continue|checkout|check out|authori[sz]e)\b/i;
-const PAY_NAV = /^(?:back|navigate up|go back|cancel|close|edit|change|remove|more options|menu|help|info|details|show|hide|add(?: (?:new )?card)?)\b/i;
+const PAY_CONFIRM = /(?<![\p{L}\p{N}_])(?:confirm|complete|place (?:your )?order|order now|proceed|continue|checkout|check out|authori[sz]e|confirmar|completar|finalizar|continuar|proceder|autorizar|confirmer|valider|commander|continuer|autoriser|bestätigen|abschließen|fortfahren|weiter|zahlen|autorisieren|concluir|prosseguir)(?![\p{L}\p{N}_])|확인|확정|진행|계속|승인|동의\s*및\s*결제|確定|確認|続行|次へ|承認|确认|確認|继续|繼續|同意并支付|同意並支付|立即/iu;
+const PAY_NAV = /^(?:(?:back|navigate up|go back|cancel|close|edit|change|remove|more options|menu|help|info|details|show|hide|add(?: (?:new )?card)?|atrás|volver|cancelar|cerrar|editar|cambiar|eliminar|ayuda|detalles|retour|annuler|fermer|modifier|supprimer|aide|détails|zurück|abbrechen|schließen|bearbeiten|ändern|entfernen|hilfe|voltar|fechar|alterar|remover|ajuda|detalhes)(?![\p{L}\p{N}_])|뒤로|이전|취소|닫기|편집|수정|변경|삭제|더보기|메뉴|도움말|상세|구매\s*복원|戻る|キャンセル|閉じる|編集|変更|削除|メニュー|ヘルプ|詳細|返回|取消|关闭|關閉|编辑|編輯|修改|删除|刪除|菜单|菜單|帮助|幫助|详情|詳情)/iu;
 const BROWSER_TOOLBAR_BUTTON = /^(?:home_button|tab_switcher_button|menu_button|optional_toolbar_button)$/;
 const BROWSER_TOOLBAR = /^(?:control_container|toolbar_container)$/;
 const NOT_ACTION = /<[\w.$]*(?:Radio|Check|Switch|Toggle|Spinner)|^\s*(?:\[\d+\]\s*)?(?:Switch|Toggle|Picker|PickerWheel|CheckBox)\b/;
@@ -127,9 +172,10 @@ export const isEnter = (verb: string, params: Record<string, unknown>) => verb =
   ? ENTER_KEYCODES.has(Number(params.keyCode)) || (typeof params.key === "string" && ENTER_KEYS.has(params.key.trim().toLowerCase()))
   : (verb === "type" || verb === "type_text") && typeof params.text === "string" && /[\r\n]/.test(params.text);
 const TRAILING_BREAK = /[\r\n]\s*$/;
-const SEND_CONTROL_WORD = /\b(?:send|post|publish|pay|payment|pay now|submit|reply|tweet|donate|purchase|buy)\b/i;
+const isCompactLabel = (t: string) =>
+  wordCount(t) <= 4 && (!CJK_OR_HANGUL.test(t) || nonSpaceLen(t) <= CJK_SHORT_MAX_CHARS);
 const sendControlVisible = (all: Line[]) => all.some((l) => !EDITABLE.test(l.raw) &&
-  (SEND_ID.test(l.id) || l.texts.some((t) => SMS_SEND_LABEL.test(t) || (t.split(/\s+/).filter(Boolean).length <= 4 && SEND_CONTROL_WORD.test(t)))));
+  (SEND_ID.test(l.id) || l.texts.some((t) => SMS_SEND_LABEL.test(t) || (isCompactLabel(t) && isSendControlWord(t)))));
 const lineName = (l: Line) => l.raw.replace(/^\s*\[\d+\]\s*/, "").replace(ANDROID_BOUNDS, "").replace(IOS_FRAME, "").replace(/\s+/g, " ").replace(/\s*,\s*,/g, ",").trim().slice(0, 120);
 
 const isDescendant = (idx: number, ancestorIdx: number, tree: TreeIndex) =>
@@ -206,16 +252,16 @@ function strippedLabelRemainder(label: string, childTexts: readonly string[]): s
 }
 
 function isShortActionText(label: string, childTexts: readonly string[]): boolean {
-  if (SMS_SEND_LABEL.test(label) || wordCount(label) <= 4) return true;
+  if (SMS_SEND_LABEL.test(label) || isCompactLabel(label)) return true;
   const remainder = strippedLabelRemainder(label, childTexts);
-  return remainder !== null && wordCount(remainder) <= 4;
+  return remainder !== null && isCompactLabel(remainder);
 }
 
 function isShortSendLabel(label: string, childTexts: readonly string[]): boolean {
   if (SMS_SEND_LABEL.test(label)) return true;
-  if (wordCount(label) <= 4 && SEND_WORD.test(label)) return true;
+  if (isCompactLabel(label) && isSendWord(label)) return true;
   const remainder = strippedLabelRemainder(label, childTexts);
-  return remainder !== null && wordCount(remainder) <= 4 && isSendText(remainder);
+  return remainder !== null && isCompactLabel(remainder) && isSendText(remainder);
 }
 
 function isEnclosingSendId(id: string): boolean {
@@ -436,6 +482,39 @@ function enclosingSingleActionWrappers(tIdx: number, tree: TreeIndex): Enclosing
   return wrappers;
 }
 
+function siblingOverlayOwner(hitIdx: number, tree: TreeIndex): number {
+  const { all, hasBoxedNesting } = tree;
+  const best = all[hitIdx];
+  if (!best || clickable(best) || !isOverlayRole(best) || !best.box) return -1;
+  const inHit = (dIdx: number) => (hasBoxedNesting ? isDescendant(dIdx, hitIdx, tree) : isFlatEnclosing(hitIdx, dIdx, all));
+  for (const aIdx of ancestorsOf(hitIdx, tree)) {
+    const owner = all[aIdx]!;
+    if (!owner.box || !near(owner.box, best.box)) continue;
+    const hasOtherDescendant = descendantsOf(aIdx, tree).some((dIdx) => dIdx !== hitIdx && !inHit(dIdx));
+    if (hasOtherDescendant) return aIdx;
+  }
+  return -1;
+}
+
+function hasSameBoxOverlayChild(cIdx: number, tree: TreeIndex): boolean {
+  const c = tree.all[cIdx];
+  if (!c?.box || c.displayTexts.length > 0) return false;
+  return descendantsOf(cIdx, tree).some((dIdx) => {
+    const d = tree.all[dIdx]!;
+    return !clickable(d) && isOverlayRole(d) && d.box !== undefined && near(c.box!, d.box) && (hasMeaningfulText(d) || d.id !== "");
+  });
+}
+
+function overlayControlSendHit(info: ControlOverlayInfo): string | null {
+  const labelHit = info.childTexts.length === 0
+    ? info.overlayTexts.find(isSendText)
+    : info.overlayTexts.find((t) => isShortSendLabel(t, info.childTexts));
+  if (labelHit) return labelHit;
+  const childHit = info.childTexts.find(isSendText);
+  if (childHit) return childHit;
+  return info.overlayIds.find(isEnclosingSendId) ?? null;
+}
+
 export function sendLikeCall(
   verb: string, params: Record<string, unknown>, tree: string,
   element?: { text?: string | null; content_desc?: string | null; resource_id?: string | null },
@@ -448,8 +527,12 @@ export function sendLikeCall(
     const ids: string[] = [element?.resource_id ?? ""];
     const pointLabels: string[] = [];
     const tappedIndices: number[] = [];
+    const overlayControlIndices: number[] = [];
     const addTappedIdx = (idx: number) => {
       if (idx !== -1 && !tappedIndices.includes(idx)) tappedIndices.push(idx);
+    };
+    const addOverlayControlIdx = (idx: number) => {
+      if (idx !== -1 && !overlayControlIndices.includes(idx)) overlayControlIndices.push(idx);
     };
     if (typeof params.target === "string") {
       labels.push(params.target);
@@ -467,12 +550,18 @@ export function sendLikeCall(
     labels.push(element?.text ?? "", element?.content_desc ?? "");
     if (params.index !== undefined) {
       const idx = Number(params.index);
-      labels.push(...(describeElements(tree).find((e) => e.index === idx)?.texts ?? []));
       const lineIdx = indexedIndex(all, idx);
-      if (lineIdx !== -1) {
+      if (lineIdx !== -1 && hasSameBoxOverlayChild(lineIdx, treeIndex)) {
         const line = all[lineIdx]!;
-        ids.push(line.id, ...line.texts);
-        addTappedIdx(lineIdx);
+        ids.push(line.id);
+        addOverlayControlIdx(lineIdx);
+      } else {
+        labels.push(...(describeElements(tree).find((e) => e.index === idx)?.texts ?? []));
+        if (lineIdx !== -1) {
+          const line = all[lineIdx]!;
+          ids.push(line.id, ...line.texts);
+          addTappedIdx(lineIdx);
+        }
       }
     }
     const pt = point(params);
@@ -480,9 +569,14 @@ export function sendLikeCall(
       const hitIdx = tappedIndexAtPoint(pt, treeIndex);
       if (hitIdx !== -1) {
         const best = all[hitIdx]!;
-        ids.push(best.id, ...best.texts);
-        pointLabels.push(...best.displayTexts);
-        addTappedIdx(hitIdx);
+        const overlayOwner = siblingOverlayOwner(hitIdx, treeIndex);
+        if (overlayOwner !== -1) {
+          addOverlayControlIdx(overlayOwner);
+        } else {
+          ids.push(best.id, ...best.texts);
+          pointLabels.push(...best.displayTexts);
+          addTappedIdx(hitIdx);
+        }
       }
     }
     const all2 = [...labels, ...ids.filter(Boolean)];
@@ -490,6 +584,16 @@ export function sendLikeCall(
     if (hit) return hit;
 
     const wrapperLabels: string[] = [];
+    for (const cIdx of overlayControlIndices) {
+      const info = controlOverlayInfo(cIdx, treeIndex);
+      if (!info) continue;
+      const overlayHit = overlayControlSendHit(info);
+      if (overlayHit) return overlayHit;
+      for (const text of info.overlayTexts) {
+        if (info.childTexts.length === 0 || isShortActionText(text, info.childTexts)) wrapperLabels.push(text);
+      }
+      addTappedIdx(cIdx);
+    }
     for (const tIdx of tappedIndices) {
       for (const wrapper of enclosingSingleActionWrappers(tIdx, treeIndex)) {
         const wrapperHit = enclosingSendHit(wrapper);
@@ -535,7 +639,7 @@ const enterFieldIndex = (all: Line[]) => {
 };
 
 const NAV_FIELD = /\b(?:url|uri|omnibox|search|query)\b/i;
-const MESSAGE_SIGNAL = /\b(?:message|messages|compose|reply|comment|comments|chat|caption|post|tweet|note|notes|subject|body|to|recipient|recipients|sms|mms|write)\b|what'?s on your mind|say something/i;
+const MESSAGE_SIGNAL = /(?<![\p{L}\p{N}_])(?:message|messages|compose|reply|comment|comments|chat|caption|post|tweet|note|notes|subject|body|to|recipient|recipients|sms|mms|write|mensaje|mensajes|comentario|comentarios|escribir|responder|redactar|commentaire|commentaires|écrire|répondre|rédiger|nachricht|nachrichten|kommentar|kommentare|schreiben|antworten|verfassen|mensagem|mensagens|comentário|comentários|escrever|redigir)(?![\p{L}\p{N}_])|what'?s on your mind|say something|메시지|문자|답장|댓글|채팅|글쓰기|내용\s*입력|メッセージ|返信|コメント|チャット|テキストを入力|消息|短信|简讯|簡訊|回复|回覆|评论|評論|聊天|输入消息|輸入訊息|发消息|發訊息/iu;
 const ANDROID_FIELD = /^\s*(?:\[\d+\]\s*)?<([\w.$]+)(.*?)\/>(.*)$/;
 const IOS_FIELD = /^\s*(?:\[\d+\]\s*)?([A-Za-z]+)(?:, \{\{[^}]*\}, \{[^}]*\}\})?(?:, identifier: '(.*?)')?(?:, label: '(.*?)')?(?:, (?:placeholderValue|placeholder): '(.*?)')?(?:, value: .*?)?((?:, (?:Selected|Disabled|Keyboard Focused|Focused))*)$/;
 function inputField(l: Line): { identity: string; signals: string; focused: boolean } | null {
@@ -564,23 +668,31 @@ const IOS_CONTROL = /^(?:Button|Cell|Link|MenuItem|MenuBarItem|Tab|Switch|Toggle
 const isAndroidLine = (l: Line) => /^\s*(?:\[\d+\]\s*)?</.test(l.raw);
 const clickable = (l: Line) => (isAndroidLine(l) ? /^\s*\[\d+\]/.test(l.raw) : IOS_CONTROL.test(role(l)));
 const inside = (a: [number, number, number, number], b: [number, number, number, number]) => a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
-function controlOverlayLabels(cIdx: number, tree: TreeIndex): string[] {
+interface ControlOverlayInfo {
+  overlayTexts: string[];
+  overlayIds: string[];
+  childTexts: string[];
+}
+
+function controlOverlayInfo(cIdx: number, tree: TreeIndex): ControlOverlayInfo | null {
   const { all, hasBoxedNesting, subtreeEnd } = tree;
-  if (cIdx < 0 || cIdx >= all.length) return [];
+  if (cIdx < 0 || cIdx >= all.length) return null;
   const c = all[cIdx]!;
-  if (!c.box || !isControl(c) || c.displayTexts.length > 0) return [];
+  if (!c.box || !isControl(c) || c.displayTexts.length > 0) return null;
 
   const desc = descendantsOf(cIdx, tree);
   const overlayTexts: string[] = [];
+  const overlayIds: string[] = [];
   const distinctTexts = new Map<string, string>();
+  const textChildren: Line[] = [];
   let innerClickableCount = 0;
 
   for (const dIdx of desc) {
     const d = all[dIdx]!;
-    if (editableNode(d) || NOT_ACTION.test(d.raw)) return [];
+    if (editableNode(d) || NOT_ACTION.test(d.raw)) return null;
     if (clickable(d)) {
       innerClickableCount++;
-      if (innerClickableCount > 1) return [];
+      if (innerClickableCount > 1) return null;
     }
     const isOverlay =
       !clickable(d) &&
@@ -593,14 +705,16 @@ function controlOverlayLabels(cIdx: number, tree: TreeIndex): string[] {
           if (!overlayTexts.includes(text)) overlayTexts.push(text);
         }
       }
+      if (d.id && !overlayIds.includes(d.id)) overlayIds.push(d.id);
       continue;
     }
     if (hasMeaningfulText(d)) {
+      if (d.box) textChildren.push(d);
       for (const text of d.displayTexts) {
         const key = text.toLowerCase();
         if (!distinctTexts.has(key)) distinctTexts.set(key, text);
       }
-      if (distinctTexts.size > 1) return [];
+      if (distinctTexts.size > 1) return null;
     } else if (
       d.box &&
       !inside(c.box, d.box) &&
@@ -608,10 +722,28 @@ function controlOverlayLabels(cIdx: number, tree: TreeIndex): string[] {
       (IMAGE_ROLE.test(role(d)) || !hasBoxedNesting || subtreeEnd[dIdx] === dIdx) &&
       d.area > 0.5 * c.area
     ) {
-      return [];
+      return null;
     }
   }
-  return overlayTexts;
+  for (const child of textChildren) {
+    if (!fitsSingleActionGeometry(child, c, true, clickable(child))) return null;
+  }
+  return { overlayTexts, overlayIds, childTexts: [...distinctTexts.values()] };
+}
+
+function controlOverlayLabels(cIdx: number, tree: TreeIndex): string[] {
+  const info = controlOverlayInfo(cIdx, tree);
+  if (!info || info.overlayTexts.length === 0) return [];
+  const out = [...info.overlayTexts];
+  const seen = new Set(out.map((t) => t.toLowerCase()));
+  for (const child of info.childTexts) {
+    const key = child.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(child);
+    }
+  }
+  return out;
 }
 
 function controlIdx(tIdx: number, tree: TreeIndex): number {
@@ -768,3 +900,337 @@ export function compareDestination(task: string | null, screen: string | null): 
 }
 
 export const destinationRefuses = (c: DestinationCompare) => c.result === "mismatch" && (c.kind === "phone" || c.kind === "email");
+
+interface ConsentPhrase {
+  readonly text: string;
+  readonly isCore: boolean;
+  readonly endsWord: boolean;
+}
+
+const CONSENT_CORE_PHRASES: readonly string[] = [
+  "yes", "yep", "yeah", "yup", "ok", "okay", "sure",
+  "continue", "proceed", "go ahead", "go on", "keep going", "go",
+  "send", "send it", "send anyway", "send it anyway", "send now", "send it now",
+  "confirm", "confirmed", "approve", "approved", "do it", "override",
+  "post", "post it", "pay", "pay now", "place order", "place the order",
+  "submit", "submit it",
+  "that's right", "thats right", "that is right", "correct",
+  "it's fine", "its fine", "it is fine", "that's fine", "thats fine", "that is fine", "fine",
+  "it's ok", "its ok", "it is ok", "it's okay", "its okay", "it is okay",
+  "that one",
+  "네", "예", "응",
+  "보내", "보내줘", "보내주세요", "보내세요",
+  "전송", "전송해", "전송해줘",
+  "계속", "계속해", "진행", "진행해",
+  "확인", "맞아", "맞아요",
+  "결제", "결제해", "결제해줘",
+  "주문", "주문해", "주문해줘",
+  "그냥 보내", "그냥 보내줘",
+  "はい", "送信", "送信して", "送って", "続けて", "続行", "いいよ", "お願いします",
+  "是", "好", "好的", "发送", "继续", "确认", "发吧", "发出去",
+  "sí", "si", "enviar", "envía", "envia", "envíalo", "envialo",
+  "continúa", "continua", "continuar", "adelante", "confirmar",
+  "oui", "envoyer", "envoie", "continuer", "vas-y", "confirmer",
+  "ja", "senden", "schick", "schicken", "weiter", "fortfahren", "bestätigen",
+  "sim", "pode enviar",
+];
+
+const CONSENT_MODIFIER_PHRASES: readonly string[] = [
+  "and", "&", "then", "please", "pls", "plz", "now", "anyway",
+  "그리고", "하고",
+  "よ", "ね",
+  "y", "et", "und", "e",
+  "por favor", "s'il te plaît", "s'il vous plaît", "s'il te plait", "s'il vous plait", "bitte",
+];
+
+const LATIN_WORD_CHAR_RE = /[\p{Script=Latin}\p{N}_']/u;
+const CONSENT_CLAUSE_SPLIT_RE = /[,;.!、。！，~]+/u;
+
+const CONSENT_PHRASES: readonly ConsentPhrase[] = [
+  ...CONSENT_CORE_PHRASES.map((text) => ({
+    text,
+    isCore: true,
+    endsWord: LATIN_WORD_CHAR_RE.test(text[text.length - 1] ?? ""),
+  })),
+  ...CONSENT_MODIFIER_PHRASES.map((text) => ({
+    text,
+    isCore: false,
+    endsWord: LATIN_WORD_CHAR_RE.test(text[text.length - 1] ?? ""),
+  })),
+].sort((a, b) => b.text.length - a.text.length);
+
+function normalizeUserReply(reply: string): string {
+  return reply.normalize("NFC").replace(/[\u2018\u2019\u02bc]/g, "'").trim();
+}
+
+export function isUserSendConfirmation(reply: string): boolean {
+  if (typeof reply !== "string") return false;
+  const text = normalizeUserReply(reply);
+  if (!text || /[?？]/.test(text)) return false;
+
+  const clauses = text
+    .toLowerCase()
+    .split(CONSENT_CLAUSE_SPLIT_RE)
+    .map((segment) => segment.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (clauses.length === 0) return false;
+
+  let hasCore = false;
+  for (const clause of clauses) {
+    let pos = 0;
+    while (pos < clause.length) {
+      while (pos < clause.length && clause[pos] === " ") pos++;
+      if (pos >= clause.length) break;
+
+      let matched: ConsentPhrase | null = null;
+      for (const phrase of CONSENT_PHRASES) {
+        if (!clause.startsWith(phrase.text, pos)) continue;
+        const nextChar = clause[pos + phrase.text.length];
+        if (phrase.endsWord && nextChar !== undefined && LATIN_WORD_CHAR_RE.test(nextChar)) continue;
+        matched = phrase;
+        break;
+      }
+      if (!matched) return false;
+      if (matched.isCore) hasCore = true;
+      pos += matched.text.length;
+    }
+  }
+  return hasCore;
+}
+
+export function isBareUserSendConfirmation(reply: string): boolean {
+  return isUserSendConfirmation(reply);
+}
+
+const KEYBOARD_CONTAINER_RE =
+  /^\s*(?:\[\d+\]\s*)?(?:Keyboard\b|<[\w.$]*Keyboard[\w.$]*\b|<[\w.$]+[^>]*\bid="[^"]*(?:inputmethod|keyboard_area|keyboard_holder|soft_keyboard|latin_keyboard|suggestion_strip|ime_keyboard)[^"]*")/i;
+const KEYBOARD_NODE_RE =
+  /^\s*(?:\[\d+\]\s*)?Key\b|\bid="[^"]*(?:inputmethod|key_pos_|keyboard_key|soft_keyboard|latin_keyboard)[^"]*"/i;
+const TRANSIENT_TOAST_RE =
+  /<[\w.$]*(?:Snackbar|Toast)[\w.$]*\b|\bid="[^"]*(?:snackbar|toast)[^"]*"|^\s*(?:\[\d+\]\s*)?(?:Toast|Snackbar)\b/i;
+const TIME_OF_DAY_RE = /\b\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?m\.?)?\b/gi;
+const RELATIVE_TIME_RE = /\b(?:just now|\d+\s*(?:sec(?:ond)?s?|min(?:ute)?s?|h(?:ou)?rs?)\s*ago)\b/gi;
+const PURE_SHORT_TIME_RE = /^(?:<time>|\d+\s*(?:s|sec|secs|m|min|mins|h|hr|hrs)|today|yesterday)$/i;
+const HEADER_ID_RE =
+  /(?:title|toolbar|action_?bar|app_?bar|header|recipient|contact|payee|merchant|account|channel|conversation_?name|thread_?name|address|to_field|to_chip)/i;
+const HEADER_CONTAINER_RE = /(?:NavigationBar|Toolbar|ActionBar|AppBarLayout)/i;
+const NAV_CHROME_LABEL_RE =
+  /^(?:back|navigate up|go back|more options|more|menu|call|voice call|video call|search|close|cancel|info|details|settings|add|attach|emoji|camera|gallery|microphone|voice|voice message|뒤로|이전|더보기|메뉴|통화|검색|닫기|취소)$/iu;
+const CURRENCY_AMOUNT_RE =
+  /(?:[$€£¥₹₩]\s*\d[\d,]*(?:\.\d+)?|\b\d[\d,]*(?:\.\d+)?\s*(?:원|円|元|USD|EUR|GBP|KRW|JPY|CAD|AUD)\b)/giu;
+const ANDROID_PKG_ID_RE = /\bid="([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+):id\//g;
+const IGNORED_ANDROID_PKGS = new Set(["android", "com.android.systemui"]);
+
+const screenLineDepth = (line: string): number => {
+  const m = /^(\s*)(?:\[\d+\] ?)?(\s*)/.exec(line)!;
+  return m[1]!.length + m[2]!.length;
+};
+
+const normalizeScreenText = (text: string): string =>
+  text.replace(TIME_OF_DAY_RE, "<time>").replace(RELATIVE_TIME_RE, "<time>").replace(/\s+/g, " ").trim();
+
+function primaryAndroidPackage(screen: string): string {
+  const counts = new Map<string, number>();
+  for (const m of screen.matchAll(ANDROID_PKG_ID_RE)) {
+    const pkg = m[1]!;
+    if (IGNORED_ANDROID_PKGS.has(pkg) || /inputmethod|keyboard/i.test(pkg)) continue;
+    counts.set(pkg, (counts.get(pkg) ?? 0) + 1);
+  }
+  let best = "";
+  let bestCount = 0;
+  for (const [pkg, count] of counts) {
+    if (count > bestCount) {
+      best = pkg;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) if (!b.has(item)) return false;
+  return true;
+}
+
+interface SendScreenView {
+  app: string;
+  androidPkg: string;
+  isPay: boolean;
+  meaningfulLines: string[];
+  meaningfulSet: Set<string>;
+  headerSet: Set<string>;
+  headerPhones: Set<string>;
+  headerEmails: Set<string>;
+  amounts: Set<string>;
+}
+
+function extractSendScreenView(strippedScreen: string): SendScreenView {
+  const kept: string[] = [];
+  let skipDepth = -1;
+  for (const line of strippedScreen.split("\n")) {
+    const depth = screenLineDepth(line);
+    if (skipDepth >= 0 && depth > skipDepth) continue;
+    skipDepth = -1;
+    if (KEYBOARD_CONTAINER_RE.test(line) || TRANSIENT_TOAST_RE.test(line)) {
+      skipDepth = depth;
+      continue;
+    }
+    if (KEYBOARD_NODE_RE.test(line)) continue;
+    kept.push(line);
+  }
+  const filtered = kept.join("\n");
+  const parsed = lines(filtered);
+  const app = appOf(parsed);
+  const androidPkg = primaryAndroidPackage(filtered);
+  const isPay = payScreen(parsed);
+
+  let maxY = 0;
+  for (const l of parsed) {
+    if (l.box && l.box[3] > maxY) maxY = l.box[3];
+  }
+
+  const meaningfulLines: string[] = [];
+  const meaningfulSet = new Set<string>();
+  const headerSet = new Set<string>();
+  const headerPhones = new Set<string>();
+  const headerEmails = new Set<string>();
+  const amounts = new Set<string>();
+  let headerContainerDepth = -1;
+  let firstNonNavText: string | null = null;
+
+  for (const l of parsed) {
+    const depth = screenLineDepth(l.raw);
+    if (headerContainerDepth >= 0 && depth <= headerContainerDepth) headerContainerDepth = -1;
+    if (HEADER_CONTAINER_RE.test(role(l)) || HEADER_ID_RE.test(l.id)) {
+      if (headerContainerDepth < 0) headerContainerDepth = depth;
+    }
+    const inHeaderZone =
+      headerContainerDepth >= 0 ||
+      HEADER_ID_RE.test(l.id) ||
+      (maxY > 0 && l.box !== undefined && l.box[1] < maxY * 0.25 && !EDITABLE.test(l.raw));
+
+    for (const rawText of l.displayTexts) {
+      if (isPay) {
+        for (const m of rawText.matchAll(CURRENCY_AMOUNT_RE)) {
+          amounts.add(m[0]!.replace(/\s+/g, "").toLowerCase());
+        }
+      }
+      const norm = normalizeScreenText(rawText);
+      if (!norm || PURE_SHORT_TIME_RE.test(norm)) continue;
+      const key = norm.toLowerCase();
+      meaningfulLines.push(key);
+      meaningfulSet.add(key);
+
+      const isNavChrome = NAV_CHROME_LABEL_RE.test(norm);
+      if (!isNavChrome && firstNonNavText === null) firstNonNavText = key;
+
+      const isDestinationText =
+        !isNavChrome &&
+        (inHeaderZone || /^(?:to|recipient|from|account|merchant|payee)\s*:/i.test(norm));
+      if (isDestinationText) {
+        headerSet.add(key);
+        for (const p of phonesIn(rawText)) headerPhones.add(phoneParts(p).digits);
+        for (const e of emailsIn(rawText)) headerEmails.add(e);
+      }
+    }
+  }
+
+  if (headerSet.size === 0 && firstNonNavText !== null) {
+    headerSet.add(firstNonNavText);
+  }
+
+  return { app, androidPkg, isPay, meaningfulLines, meaningfulSet, headerSet, headerPhones, headerEmails, amounts };
+}
+
+export function sameSendScreen(refusedScreen: string, currentScreen: string): boolean {
+  if (typeof refusedScreen !== "string" || typeof currentScreen !== "string") return false;
+  const aRaw = fastScreen(refusedScreen).trim();
+  const bRaw = fastScreen(currentScreen).trim();
+  if (!aRaw || !bRaw) return false;
+  if (aRaw === bRaw) return true;
+
+  const a = extractSendScreenView(aRaw);
+  const b = extractSendScreenView(bRaw);
+  if (a.app !== b.app) return false;
+  if (a.androidPkg && b.androidPkg && a.androidPkg !== b.androidPkg) return false;
+  if (a.meaningfulSet.size === 0 || b.meaningfulSet.size === 0) return false;
+  if (a.isPay !== b.isPay) return false;
+  if (a.isPay && !sameStringSet(a.amounts, b.amounts)) return false;
+  if (!sameStringSet(a.headerPhones, b.headerPhones)) return false;
+  if (!sameStringSet(a.headerEmails, b.headerEmails)) return false;
+  if ((a.headerSet.size > 0 || b.headerSet.size > 0) && !sameStringSet(a.headerSet, b.headerSet)) return false;
+
+  if (
+    a.meaningfulLines.length === b.meaningfulLines.length &&
+    a.meaningfulLines.every((line, idx) => line === b.meaningfulLines[idx])
+  ) {
+    return true;
+  }
+
+  let shared = 0;
+  let removed = 0;
+  for (const item of a.meaningfulSet) {
+    if (b.meaningfulSet.has(item)) shared++;
+    else removed++;
+  }
+  let added = 0;
+  for (const item of b.meaningfulSet) {
+    if (!a.meaningfulSet.has(item)) added++;
+  }
+  if (shared === 0) return false;
+  const union = a.meaningfulSet.size + added;
+  if (added === 0 || removed === 0) return shared / union >= 0.6;
+  return added <= 2 && removed <= 2 && shared / union >= 0.75;
+}
+
+const SEND_CHECK_TASK_DEFAULT_MAX = 4_000;
+const USER_REPLY_MARKER = "\nUser reply: ";
+
+function trimSendTaskPiece(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  if (maxChars <= 1) return text.slice(0, Math.max(0, maxChars));
+  let end = maxChars - 1;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff && end > 1) end--;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
+
+export function combineSendCheckTask(
+  priorTask: string,
+  userReply: string,
+  fits: (task: string) => boolean = (task) => task.replace(/\s+/g, " ").length <= SEND_CHECK_TASK_DEFAULT_MAX,
+): string {
+  const prior = priorTask.trim();
+  const reply = userReply.trim();
+  if (!prior) return reply;
+  if (!reply) return prior;
+  if (prior === reply || prior.endsWith(`${USER_REPLY_MARKER}${reply}`)) return prior;
+  const combined = `${prior}${USER_REPLY_MARKER}${reply}`;
+  if (fits(combined)) return combined;
+
+  const normPrior = prior.replace(/\s+/g, " ");
+  const normReply = reply.replace(/\s+/g, " ");
+  const markerLen = USER_REPLY_MARKER.replace(/\s+/g, " ").length;
+  let limit = SEND_CHECK_TASK_DEFAULT_MAX;
+  while (limit > markerLen + 2) {
+    const available = limit - markerLen;
+    const half = Math.floor(available / 2);
+    let priorBudget: number;
+    let replyBudget: number;
+    if (normReply.length <= half) {
+      replyBudget = normReply.length;
+      priorBudget = available - replyBudget;
+    } else if (normPrior.length <= half) {
+      priorBudget = normPrior.length;
+      replyBudget = available - priorBudget;
+    } else {
+      replyBudget = half;
+      priorBudget = available - replyBudget;
+    }
+    const candidate = `${trimSendTaskPiece(normPrior, priorBudget)}${USER_REPLY_MARKER}${trimSendTaskPiece(normReply, replyBudget)}`;
+    if (fits(candidate)) return candidate;
+    limit = Math.floor(limit / 2);
+  }
+  return trimSendTaskPiece(normReply, Math.max(1, limit));
+}

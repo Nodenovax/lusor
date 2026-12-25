@@ -1,5 +1,11 @@
 #!/bin/bash
 set -u
+
+unset caller_env_file caller_api_key caller_api_url
+caller_env_file="${REXPHONE_ENV_FILE:-}"
+caller_api_key="${LUSOR_API_KEY:-}"
+caller_api_url="${LUSOR_API_URL:-}"
+unset REXPHONE_ENV_FILE LUSOR_API_KEY LUSOR_API_URL
 if [ "${REXPHONE_NO_PATH_AUGMENT:-0}" != 1 ]; then
   PATH="${PATH:-/usr/bin:/bin}"
   for _dir in /usr/bin /opt/homebrew/bin /usr/local/bin "${HOME:+$HOME/.local/bin}" "${HOME:+$HOME/.volta/bin}" "${HOME:+$HOME/.asdf/shims}" "${HOME:+$HOME/.local/share/mise/shims}"; do
@@ -76,6 +82,78 @@ case "$focus" in true|false) ;; *) die "invalid --focus \"$focus\": use true or 
 
 command -v jq >/dev/null 2>&1 || { printf '  rexphone needs jq. Install it with: brew install jq\n'; sleep 3600; exit 1; }
 
+bridge_dir() {
+  for d in "$here/bridge" "$here/../bridge" "$HOME/Applications/RexPhone.app/Contents/Resources/bridge" "/Applications/RexPhone.app/Contents/Resources/bridge"; do
+    [ -f "$d/server.mjs" ] && { echo "$d"; return; }
+  done
+}
+
+credential_json='{"apiKey":null,"apiUrl":"https://api.lusor.ai"}'
+
+load_credentials() {
+  local bdir; bdir="$(bridge_dir)"
+  local env_file="${caller_env_file:-}"
+  local inherited_key="${caller_api_key:-}"
+  local inherited_url="${caller_api_url:-}"
+  caller_env_file=""
+  caller_api_key=""
+  caller_api_url=""
+  unset caller_env_file caller_api_key caller_api_url
+  credential_json='{"apiKey":null,"apiUrl":"https://api.lusor.ai"}'
+
+  if [ -n "$env_file" ]; then
+    [ -n "$bdir" ] && command -v node >/dev/null 2>&1 || die "cannot read REXPHONE_ENV_FILE without node and bridge files"
+    local one_shot_json=""
+    if ! one_shot_json="$(node --input-type=module -e '
+      import { pathToFileURL } from "node:url";
+      const { PRODUCTION_API, readSecureEnvJsonFile, resolveCredentialBundle } = await import(pathToFileURL(process.argv[1]).href);
+      const creds = readSecureEnvJsonFile(process.argv[2], process.argv[3], { unlink: true });
+      const bundle = Object.keys(creds).length > 0
+        ? resolveCredentialBundle(creds)
+        : { apiKey: null, apiUrl: PRODUCTION_API };
+      process.stdout.write(JSON.stringify(bundle));
+    ' -- "$bdir/lusor.mjs" "$env_file" "$home_dir")"; then
+      die "refusing invalid or insecure REXPHONE_ENV_FILE"
+    fi
+    credential_json="$one_shot_json"
+    return 0
+  fi
+
+  if [[ "$inherited_key" =~ [^[:space:]] ]]; then
+    if [ -n "$bdir" ] && command -v node >/dev/null 2>&1; then
+      local inherited_json=""
+      if inherited_json="$(printf '%s\0%s' "$inherited_key" "$inherited_url" | node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        const [rawKey = "", rawUrl = ""] = readFileSync(0, "utf8").split("\0");
+        const apiKey = rawKey.trim() || null;
+        const apiUrl = rawUrl.trim() || "https://api.lusor.ai";
+        process.stdout.write(JSON.stringify({ apiKey, apiUrl }));
+      ')"; then
+        credential_json="$inherited_json"
+      fi
+    fi
+    return 0
+  fi
+
+  if [ -e "$home_dir/env" ] && [ -n "$bdir" ] && command -v node >/dev/null 2>&1; then
+    local fallback_json=""
+    fallback_json="$(node --input-type=module -e '
+      import { pathToFileURL } from "node:url";
+      const { PRODUCTION_API, readPersistentEnvFile, resolveCredentialBundle } = await import(pathToFileURL(process.argv[1]).href);
+      const creds = readPersistentEnvFile(process.argv[2]);
+      const bundle = creds.apiKey
+        ? resolveCredentialBundle(creds)
+        : { apiKey: null, apiUrl: PRODUCTION_API };
+      process.stdout.write(JSON.stringify(bundle));
+    ' -- "$bdir/lusor.mjs" "$home_dir" 2>/dev/null || true)"
+    if [ -n "$fallback_json" ]; then
+      credential_json="$fallback_json"
+    fi
+  fi
+}
+
+load_credentials
+
 find_rex() {
   if [ -n "${REX_BIN_DIR:-}" ] && [ -x "$REX_BIN_DIR/rex" ]; then echo "$REX_BIN_DIR/rex"; return; fi
   if [ -n "${REX_BIN:-}" ] && [ -x "$REX_BIN" ]; then echo "$REX_BIN"; return; fi
@@ -107,12 +185,6 @@ show() {
   [ "$1" = "$shown" ] && return
   shown="$1"
   printf '\033[?25l\033[2J\033[H\033[2m  %s\033[0m\n' "$1"
-}
-
-bridge_dir() {
-  for d in "$here/bridge" "$here/../bridge" "$HOME/Applications/RexPhone.app/Contents/Resources/bridge" "/Applications/RexPhone.app/Contents/Resources/bridge"; do
-    [ -f "$d/server.mjs" ] && { echo "$d"; return; }
-  done
 }
 
 app_path() {
@@ -222,13 +294,17 @@ start_bridge() {
   : > "$ready_file"
   chmod 600 "$ready_file"
 
-  local args=("$bdir/server.mjs")
+  local args=("$bdir/server.mjs" --credentials-stdin)
   [ -n "$device" ] && args+=(--device "$device")
   [ -n "$wda_url" ] && args+=(--wda-url "$wda_url")
   [ "$local_only" = 1 ] && args+=(--local-only)
 
   show "rexphone · starting phone bridge..."
-  node "${args[@]}" > "$ready_file" 2> "$err_file" &
+  if [ "$local_only" = 1 ]; then
+    node "${args[@]}" < <(printf '{"apiKey":null,"apiUrl":"https://api.lusor.ai"}\n') > "$ready_file" 2> "$err_file" &
+  else
+    node "${args[@]}" < <(printf '%s\n' "$credential_json") > "$ready_file" 2> "$err_file" &
+  fi
   bridge_pid=$!
 
   local line=""

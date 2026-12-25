@@ -75,6 +75,74 @@ export interface CloudScreenshotResult {
   readonly bytes: Uint8Array;
 }
 
+export interface CloudWatchStreamTicket {
+  readonly ticket: string;
+  readonly wsUrl: string;
+  readonly workspaceId: string;
+  readonly watchOnly: true;
+  readonly expiresAt?: number;
+  readonly expiresIn?: number;
+}
+
+export function formatCloudControlError(
+  error: unknown,
+  secretsToRedact: readonly (string | null | undefined)[] = [],
+): string {
+  const redact = (text: string): string => {
+    let clean = text;
+    for (const secret of secretsToRedact) {
+      if (secret) clean = sanitizeSecret(clean, secret);
+    }
+    clean = clean.replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]");
+    clean = clean.replace(/lus_[A-Za-z0-9_-]+/g, "[REDACTED]");
+    return clean.trim();
+  };
+
+  if (error instanceof LusorApiError) {
+    if (error.code === "credits_exhausted") {
+      return "Out of Lusor Cloud phone credits. Add credits, turn on overages, or upgrade your plan at https://app.lusor.ai.";
+    }
+    if (error.statusCode === 402) {
+      return "Lusor Cloud phone credits are required for this action. Check your credits and plan at https://app.lusor.ai.";
+    }
+    if (error.statusCode === 409) {
+      if (error.code === "device_paused") {
+        return "This Cloud phone is paused. Resume it in Lusor Dashboard before opening live view.";
+      }
+      if (error.code === "device_deleting") {
+        return "This Cloud phone is being deleted and is unavailable.";
+      }
+      if (error.code === "reset_in_progress") {
+        return "This Cloud phone is being wiped. Wait for the reset to finish.";
+      }
+      if (error.code === "device_busy") {
+        return "This Cloud phone is busy with another task.";
+      }
+      const rawMessage =
+        isRecord(error.body) && typeof error.body.message === "string" ? redact(error.body.message) : "";
+      return rawMessage.length > 0
+        ? rawMessage
+        : "This Cloud phone is currently paused or unavailable. Check its status in Lusor Dashboard.";
+    }
+    if (error.statusCode === 401) {
+      return "The Lusor API key was refused. Check your API key in Settings -> Lusor.";
+    }
+    if (error.statusCode === 403) {
+      if (error.code === "live_view_not_available_for_api_keys") {
+        return "Live view is not available for this API key on this phone.";
+      }
+    }
+    if (error.statusCode === 503 && error.code === "stream_ticket_unavailable") {
+      return "Cloud live streaming is temporarily unavailable on the server. Try Refresh screen instead.";
+    }
+    const clean = redact(error.message);
+    return clean.length > 0 ? clean : `Lusor API request failed with HTTP ${error.statusCode}.`;
+  }
+
+  const detail = redact(error instanceof Error ? error.message : String(error));
+  return detail.length > 0 ? detail : "Lusor Cloud action failed unexpectedly.";
+}
+
 export interface CloudDeviceOccupancy {
   active: {
     sessionId: string;
@@ -450,6 +518,48 @@ function validateFillAction(action: Record<string, unknown>, i: number): void {
   validateZeroBasedIndex(action.selector.index, `${label} selector`);
 }
 
+function assertCloudControlVerbResult(raw: unknown, actionLabel: string, apiKey: string): void {
+  const redact = (text: string): string =>
+    sanitizeSecret(text, apiKey)
+      .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+      .replace(/lus_[A-Za-z0-9_-]+/g, "[REDACTED]")
+      .trim();
+
+  const body = isRecord(raw) && isRecord(raw.data) ? raw.data : raw;
+  if (!isRecord(body)) {
+    throw new LusorApiError(
+      200,
+      {
+        error: "device_action_failed",
+        message: `Cloud phone ${actionLabel} returned an unexpected response.`,
+      },
+      apiKey,
+    );
+  }
+  const explicitError = typeof body.error === "string" && body.error.trim().length > 0 ? body.error.trim() : null;
+  if (body.ok === true && explicitError === null) {
+    return;
+  }
+  const rawMessage =
+    typeof body.message === "string" && body.message.trim().length > 0
+      ? body.message.trim()
+      : typeof body.status === "string" && body.status.trim().length > 0 && body.status.trim().toLowerCase() !== "ok"
+        ? `Cloud phone ${actionLabel} failed (${body.status.trim()}).`
+        : typeof body.exit_code === "number" && Number.isFinite(body.exit_code) && body.exit_code !== 0
+          ? `Cloud phone ${actionLabel} failed (exit code ${body.exit_code}).`
+          : `Cloud phone ${actionLabel} failed.`;
+  const cleanCode = explicitError !== null ? redact(explicitError) || "device_action_failed" : "device_action_failed";
+  const cleanMessage = redact(rawMessage) || `Cloud phone ${actionLabel} failed.`;
+  throw new LusorApiError(
+    200,
+    {
+      error: cleanCode,
+      message: cleanMessage,
+    },
+    apiKey,
+  );
+}
+
 export class LusorCloudClient {
   readonly #apiKey: string;
   readonly #baseUrl: string;
@@ -672,6 +782,106 @@ export class LusorCloudClient {
 
     const detail = lastError instanceof Error ? lastError.message : String(lastError);
     throw new Error(this.sanitize(`Lusor API request failed (GET ${normalizedPath}): ${detail}`));
+  }
+
+  async mintCloudWatchStreamTicket(
+    deviceId: string,
+    viewerId: string,
+    signal?: AbortSignal,
+  ): Promise<CloudWatchStreamTicket> {
+    const trimmedDeviceId = deviceId.trim();
+    const trimmedViewerId = viewerId.trim();
+    if (trimmedDeviceId.length === 0) {
+      throw new Error("Cloud phone id is required to mint a stream ticket.");
+    }
+    if (trimmedViewerId.length === 0) {
+      throw new Error("Viewer id is required to mint a stream ticket.");
+    }
+    const raw = await this.request<unknown>(
+      "POST",
+      `/v1/devices/${encodeURIComponent(trimmedDeviceId)}/stream/ticket`,
+      {
+        body: { viewer_id: trimmedViewerId },
+        signal,
+      },
+    );
+    const data = unwrapData<unknown>(raw, "POST /v1/devices/{id}/stream/ticket");
+    if (!isRecord(data)) {
+      throw new Error("Lusor Cloud stream ticket returned an unexpected payload.");
+    }
+    if (data.watchOnly !== true) {
+      throw new Error("Watch-only live streaming is not available for this phone.");
+    }
+    const ticket = typeof data.ticket === "string" ? data.ticket.trim() : "";
+    const wsUrl = typeof data.wsUrl === "string" ? data.wsUrl.trim() : "";
+    const workspaceId = typeof data.workspaceId === "string" ? data.workspaceId.trim() : "";
+    if (!ticket || !wsUrl || !workspaceId) {
+      throw new Error("Lusor Cloud stream ticket returned an incomplete payload.");
+    }
+    const expiresAt =
+      typeof data.expiresAt === "number" && Number.isFinite(data.expiresAt) ? data.expiresAt : undefined;
+    const expiresIn =
+      typeof data.expiresIn === "number" && Number.isFinite(data.expiresIn) ? data.expiresIn : undefined;
+    return {
+      ticket,
+      wsUrl,
+      workspaceId,
+      watchOnly: true,
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      ...(expiresIn !== undefined ? { expiresIn } : {}),
+    };
+  }
+
+  async tapCloudDevice(
+    workspaceId: string,
+    deviceId: string,
+    x: number,
+    y: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const trimmedWorkspaceId = workspaceId.trim();
+    const trimmedDeviceId = deviceId.trim();
+    if (trimmedWorkspaceId.length === 0 || trimmedDeviceId.length === 0) {
+      throw new Error("Workspace id and Cloud phone id are required to send a tap.");
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) {
+      throw new Error("Tap coordinates must be non-negative finite numbers.");
+    }
+    const raw = await this.request<unknown>(
+      "POST",
+      `/v1/workspaces/${encodeURIComponent(trimmedWorkspaceId)}/devices/${encodeURIComponent(trimmedDeviceId)}/tap`,
+      {
+        body: { x: Math.round(x) + 0, y: Math.round(y) + 0 },
+        signal,
+      },
+    );
+    assertCloudControlVerbResult(raw, "tap", this.#apiKey);
+  }
+
+  async pressCloudDeviceKey(
+    workspaceId: string,
+    deviceId: string,
+    key: "back" | "home",
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const trimmedWorkspaceId = workspaceId.trim();
+    const trimmedDeviceId = deviceId.trim();
+    if (trimmedWorkspaceId.length === 0 || trimmedDeviceId.length === 0) {
+      throw new Error("Workspace id and Cloud phone id are required to send a navigation key.");
+    }
+    const routeSegment = key === "back" ? "back" : key === "home" ? "home" : null;
+    if (routeSegment === null) {
+      throw new Error("Unsupported Cloud phone navigation key.");
+    }
+    const raw = await this.request<unknown>(
+      "POST",
+      `/v1/workspaces/${encodeURIComponent(trimmedWorkspaceId)}/devices/${encodeURIComponent(trimmedDeviceId)}/${routeSegment}`,
+      {
+        body: {},
+        signal,
+      },
+    );
+    assertCloudControlVerbResult(raw, key === "back" ? "Back" : "Home", this.#apiKey);
   }
 
   async getDeviceOccupancy(workspaceId: string, deviceId: string, signal?: AbortSignal): Promise<CloudDeviceOccupancy> {

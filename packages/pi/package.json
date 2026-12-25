@@ -1,6 +1,6 @@
 {
   "name": "@lusor/pi-phone-use",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Phone use for Pi. Scrape, crawl and interact with mobile app data on iOS and Android devices through Lusor.",
   "homepage": "https://docs.lusor.ai",
   "bugs": {
@@ -52,7 +52,7 @@
     "skills": [
       "./skills"
     ],
-    "image": "https://unpkg.com/@lusor/pi-phone-use@0.5.0/assets/preview.png"
+    "image": "https://unpkg.com/@lusor/pi-phone-use@0.5.1/assets/preview.png"
   },
   "chord": {
     "plugins": [

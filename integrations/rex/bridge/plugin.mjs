@@ -14,7 +14,17 @@ import {
   unsupportedReason,
   validateAction,
 } from "./device.mjs";
-import { PHONES_URL, formatLusorError, runCloudTurn } from "./lusor.mjs";
+import {
+  PHONES_URL,
+  PRODUCTION_API,
+  defaultRexphoneHome,
+  formatLusorError,
+  readPersistentEnvFile,
+  readSecureEnvJsonFile,
+  resolveApiOrigin,
+  resolveEnvOrPersistentCredentials,
+  runCloudTurn,
+} from "./lusor.mjs";
 import {
   discoverAll,
   formatPhoneLabel,
@@ -66,6 +76,10 @@ export const CREATOR_SPEC = {
           reuse_key: {
             type: "string",
             description: "Optional slot key used by rexphone open --reuse.",
+          },
+          env_file: {
+            type: "string",
+            description: "Optional one-shot 0600 JSON file inside REXPHONE_HOME carrying caller LUSOR_API_KEY/LUSOR_API_URL.",
           },
         },
         additionalProperties: false,
@@ -181,6 +195,7 @@ export const CREATOR_SPEC = {
             wda_url: { type: "string" },
             title: { type: "string" },
             local_only: { type: "boolean" },
+            env_file: { type: "string" },
           },
           additionalProperties: false,
         },
@@ -190,6 +205,15 @@ export const CREATOR_SPEC = {
     events: {},
   },
 };
+
+export function buildCreatorSpec(rexphoneHome = null) {
+  const spec = structuredClone(CREATOR_SPEC);
+  const home = nonEmptyString(rexphoneHome);
+  if (home) {
+    spec.flavors[0].options_schema.properties.env_file["x-rexphone-home"] = path.resolve(home);
+  }
+  return spec;
+}
 
 export function encodeDataStreamHeader(tokenBase64Url) {
   if (typeof tokenBase64Url !== "string" || !tokenBase64Url) {
@@ -353,12 +377,37 @@ function summarizeTarget(target) {
   };
 }
 
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function consumeEnvFileOption(raw, homeDir, readEnvJson) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "string") {
+    throw Object.assign(new Error("env_file must be a path string"), { code: "bad_request" });
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    return readEnvJson(trimmed, homeDir, { unlink: true });
+  } catch (error) {
+    throw Object.assign(new Error(`invalid env_file: ${error?.message ?? error}`), { code: "bad_request" });
+  }
+}
+
 class PhoneBlockSession {
-  constructor({ blockId, sessionId, options, scratchDir, deps }) {
+  constructor({ blockId, sessionId, options, scratchDir, rexphoneHome, credentials, deps }) {
     this.blockId = blockId;
     this.sessionId = sessionId;
     this.options = normalizeOptions(options);
     this.scratchDir = scratchDir || os.tmpdir();
+    this.rexphoneHome = rexphoneHome || defaultRexphoneHome();
+    this.credentialBundle = credentials
+      ? {
+          apiKey: nonEmptyString(credentials.apiKey),
+          apiUrl: credentials.apiUrl ? resolveApiOrigin(credentials.apiUrl) : PRODUCTION_API,
+        }
+      : null;
     this.deps = deps;
 
     this.target = null;
@@ -378,6 +427,7 @@ class PhoneBlockSession {
     this.connectEpoch = 0;
     this.targetEpoch = 0;
     this.terminalOpenEpoch = 0;
+    this.pickerEpoch = 0;
 
     this.workQueue = [];
     this.draining = false;
@@ -401,6 +451,29 @@ class PhoneBlockSession {
           this.ui.showToast(`Error: ${err?.message ?? err}`);
         });
       },
+      onPickerSelect: (phone) => {
+        this.selectPickedPhone(phone).catch((err) => {
+          this.ui.showToast(`Error: ${err?.message ?? err}`);
+        });
+      },
+      onPickerRefresh: () => {
+        this.refreshPicker().catch((err) => {
+          this.ui.showToast(`Error: ${err?.message ?? err}`);
+        });
+      },
+    });
+  }
+
+  effectiveCredentials() {
+    if (this.credentialBundle !== null) {
+      return {
+        apiKey: this.credentialBundle.apiKey,
+        apiUrl: this.credentialBundle.apiUrl,
+      };
+    }
+    return resolveEnvOrPersistentCredentials({
+      homeDir: this.rexphoneHome,
+      readPersistent: this.deps.readPersistentEnvFile,
     });
   }
 
@@ -507,7 +580,12 @@ class PhoneBlockSession {
       if (!probed) throw new Error(`no iPhone runner responded at ${normalized}/status`);
       return probed;
     }
-    const found = await this.deps.discoverAll({ includeCloud: !local_only });
+    const creds = this.effectiveCredentials();
+    const found = await this.deps.discoverAll({
+      includeCloud: !local_only,
+      apiKey: creds.apiKey,
+      apiUrl: creds.apiUrl,
+    });
     const candidates = local_only ? found.phones.filter((p) => p.route !== "cloud") : found.phones;
     const matched = matchPhone(candidates, device);
     if (!matched) {
@@ -764,10 +842,13 @@ class PhoneBlockSession {
       throw new Error("Target is not a Lusor Cloud phone.");
     }
     try {
+      const creds = this.effectiveCredentials();
       const reply = await this.deps.runCloudTurn({
         deviceId: expectedTarget.id,
         taskId: this.cloudTaskId,
         actions: directActions,
+        apiKey: creds.apiKey,
+        apiUrl: creds.apiUrl,
       });
       this.assertTargetEpoch(epoch, expectedTarget, expectedKey);
       if (reply.taskId) this.cloudTaskId = reply.taskId;
@@ -914,19 +995,101 @@ class PhoneBlockSession {
   }
 
   async handleToolbar(id) {
-    if (id === "back" || id === "home" || id === "recent") {
-      await this.enqueueAction({ type: "key", key: id });
+    if (id === "phones") {
+      if (this.ui.isPickerOpen()) {
+        this.pickerEpoch++;
+        this.ui.closePicker();
+        return;
+      }
+      await this.openPicker();
       return;
     }
     if (id === "reload") {
+      if (this.ui.isPickerOpen()) {
+        await this.refreshPicker();
+        return;
+      }
       this.ui.showToast("Reloading...");
       await this.reload();
+      return;
+    }
+    if (this.ui.isPickerOpen()) {
+      this.pickerEpoch++;
+      this.ui.closePicker({ redraw: true });
+    }
+    if (id === "back" || id === "home" || id === "recent") {
+      await this.enqueueAction({ type: "key", key: id });
       return;
     }
     if (id === "screenshot") {
       const res = await this.takeScreenshot({});
       this.ui.showToast(`Saved ${path.basename(res.path)}`);
     }
+  }
+
+  async openPicker() {
+    const epoch = ++this.pickerEpoch;
+    const activeKey = this.target?.key ?? (this.options.device || null);
+    this.ui.openPickerLoading({ activeKey });
+    await this.loadPickerPhones(epoch, activeKey);
+  }
+
+  async refreshPicker() {
+    if (!this.ui.isPickerOpen()) return;
+    const epoch = ++this.pickerEpoch;
+    const activeKey = this.target?.key ?? (this.options.device || null);
+    this.ui.openPickerLoading({ activeKey });
+    await this.loadPickerPhones(epoch, activeKey);
+  }
+
+  async loadPickerPhones(epoch, activeKey) {
+    try {
+      const creds = this.effectiveCredentials();
+      const extraWda = this.options.wda_url ? [this.options.wda_url] : [];
+      const found = await this.deps.discoverAll({
+        includeCloud: !this.options.local_only,
+        wdaUrls: extraWda,
+        apiKey: creds.apiKey,
+        apiUrl: creds.apiUrl,
+      });
+      if (this.closed || epoch !== this.pickerEpoch || !this.ui.isPickerOpen()) return;
+      const phones = (Array.isArray(found?.phones) ? found.phones : []).map((phone) => ({
+        key: phone.key,
+        route: phone.route,
+        platform: phone.platform,
+        link: phone.link,
+        name: phone.name,
+        detail: phone.detail,
+        label: formatPhoneLabel(phone),
+        ready: phone.ready !== false,
+        state: phone.state || (phone.ready === false ? "Offline" : "Ready"),
+        url: phone.url,
+      }));
+      this.ui.setPickerPhones({
+        phones,
+        activeKey,
+        cloudStatus: found?.cloud?.status ?? null,
+        cloudError: found?.cloud?.error ?? null,
+      });
+    } catch (error) {
+      if (this.closed || epoch !== this.pickerEpoch || !this.ui.isPickerOpen()) return;
+      this.ui.setPickerPhones({
+        phones: [],
+        activeKey,
+        error: formatLusorError(error),
+      });
+    }
+  }
+
+  async selectPickedPhone(phone) {
+    if (!phone || typeof phone.key !== "string" || !phone.key) return;
+    this.pickerEpoch++;
+    this.ui.closePicker({ redraw: false });
+    this.ui.showToast(`Switching to ${phone.name || phone.key}...`);
+    const nextArgs = phone.route === "wda" && phone.url
+      ? { wda_url: phone.url, device: "", local_only: this.options.local_only }
+      : { device: phone.key, wda_url: "", local_only: this.options.local_only };
+    await this.switchDevice(nextArgs);
   }
 
   async takeScreenshot(args = {}) {
@@ -982,6 +1145,19 @@ class PhoneBlockSession {
   }
 
   async switchDevice(args = {}) {
+    const incomingCreds = consumeEnvFileOption(
+      args.env_file,
+      this.rexphoneHome,
+      this.deps.readSecureEnvJsonFile,
+    );
+    if (incomingCreds !== null) {
+      this.credentialBundle = {
+        apiKey: nonEmptyString(incomingCreds.apiKey),
+        apiUrl: incomingCreds.apiUrl ? resolveApiOrigin(incomingCreds.apiUrl) : PRODUCTION_API,
+      };
+    }
+    this.pickerEpoch++;
+    this.ui.closePicker({ redraw: false });
     this.switching = true;
     this.target = null;
     this.invalidateTargetQueue("phone target changed before action ran");
@@ -1063,9 +1239,12 @@ class PhoneBlockSession {
     this.closed = true;
     this.switching = false;
     this.target = null;
+    this.credentialBundle = null;
     this.connectEpoch++;
     this.terminalOpenEpoch++;
+    this.pickerEpoch++;
     this.pendingStreamId = null;
+    this.ui.closePicker({ redraw: false });
     this.invalidateTargetQueue("block closed");
     this.detachTerminal();
     await this.stopProducer();
@@ -1078,7 +1257,9 @@ export function createPluginHost({
   writeStream,
   deps = {},
   onShutdown = null,
+  rexphoneHome = null,
 }) {
+  const resolvedHome = path.resolve(rexphoneHome || deps.rexphoneHome || defaultRexphoneHome());
   const resolvedDeps = {
     discoverAll: deps.discoverAll ?? discoverAll,
     probeWda: deps.probeWda ?? probeWda,
@@ -1087,6 +1268,8 @@ export function createPluginHost({
     getScreenSize: deps.getScreenSize ?? getScreenSize,
     runCloudTurn: deps.runCloudTurn ?? runCloudTurn,
     connectDataEndpoint: deps.connectDataEndpoint ?? defaultConnectDataEndpoint,
+    readSecureEnvJsonFile: deps.readSecureEnvJsonFile ?? readSecureEnvJsonFile,
+    readPersistentEnvFile: deps.readPersistentEnvFile ?? readPersistentEnvFile,
   };
 
   const blocks = new Map();
@@ -1119,15 +1302,25 @@ export function createPluginHost({
     if (flavor !== FLAVOR_NAME && flavor !== "phone") {
       throw Object.assign(new Error(`unsupported flavor: ${flavor}`), { code: "bad_request" });
     }
+    const safeRestored = restoredState && typeof restoredState === "object" ? { ...restoredState } : {};
+    delete safeRestored.env_file;
+    const rawOptions = msg.options && typeof msg.options === "object" ? msg.options : {};
+    const credentials = consumeEnvFileOption(
+      rawOptions.env_file,
+      resolvedHome,
+      resolvedDeps.readSecureEnvJsonFile,
+    );
     const mergedOptions = {
-      ...(restoredState && typeof restoredState === "object" ? restoredState : {}),
-      ...(msg.options && typeof msg.options === "object" ? msg.options : {}),
+      ...safeRestored,
+      ...rawOptions,
     };
     const session = new PhoneBlockSession({
       blockId: msg.block_id,
       sessionId: msg.session_id || "",
       options: mergedOptions,
       scratchDir: helloInfo?.scratch_dir || os.tmpdir(),
+      rexphoneHome: resolvedHome,
+      credentials,
       deps: resolvedDeps,
     });
     blocks.set(msg.block_id, session);
@@ -1145,7 +1338,7 @@ export function createPluginHost({
         type: "welcome",
         api_revision: msg.api_revision,
         version: PLUGIN_VERSION,
-        creators: [CREATOR_SPEC],
+        creators: [buildCreatorSpec(resolvedHome)],
       });
       return;
     }
@@ -1375,14 +1568,38 @@ export function parsePluginPipes(raw = process.env.REX_PLUGIN_PIPES) {
   return { readFd, writeFd };
 }
 
+export function parsePluginArgs(argv = process.argv.slice(2), env = process.env) {
+  let rexphoneHome = null;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--home") {
+      const next = argv[i + 1];
+      if (typeof next !== "string" || !next.trim()) {
+        throw new Error("missing value for --home");
+      }
+      rexphoneHome = next.trim();
+      i++;
+    } else if (arg.startsWith("--home=")) {
+      const val = arg.slice(7).trim();
+      if (!val) throw new Error("missing value for --home");
+      rexphoneHome = val;
+    }
+  }
+  return {
+    rexphoneHome: rexphoneHome ? path.resolve(rexphoneHome) : defaultRexphoneHome(env),
+  };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
+    const { rexphoneHome } = parsePluginArgs(process.argv.slice(2), process.env);
     const { readFd, writeFd } = parsePluginPipes(process.env.REX_PLUGIN_PIPES);
     const readStream = fs.createReadStream(null, { fd: readFd, autoClose: true });
     const writeStream = fs.createWriteStream(null, { fd: writeFd, autoClose: true });
     const host = createPluginHost({
       readStream,
       writeStream,
+      rexphoneHome,
       onShutdown: () => {
         setTimeout(() => process.exit(0), 20).unref?.();
       },

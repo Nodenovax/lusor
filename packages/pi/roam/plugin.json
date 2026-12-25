@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
   "name": "lusor.phone-use",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "title": "Lusor Phone Use",
   "description": "Control real iPhones and Android phones and extract mobile app data through Lusor.",
   "icon": "apps",

@@ -1,0 +1,10 @@
+# Blood compiler store and caches
+.blood/
+
+# Compiled release and dev binaries
+/lusor-blood
+*.exe
+
+# Temporary benchmark artifacts
+bench/out/
+*.tmp

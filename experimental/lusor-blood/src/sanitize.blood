@@ -1,0 +1,97 @@
+namespace lusor_blood
+
+priv fn eq_ascii_ci_at(haystack: str, at: u64, needle: str) -> bool {
+    let nlen = needle.len()
+    if at + nlen > haystack.len() {
+        return false
+    }
+    let i: u64 = 0
+    while i < nlen {
+        if std.text.ascii_lower(haystack.byte(at + i)) != std.text.ascii_lower(needle.byte(i)) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+priv fn replace_ascii_ci(input: str, needle: str, replacement: str) -> str {
+    let hlen = input.len()
+    let nlen = needle.len()
+    if nlen == 0 || hlen < nlen {
+        return input.clone()
+    }
+    // INVARIANT: every needle is pure ASCII (0x00..=0x7F), so matches always align on UTF-8 boundaries.
+    let out = std.bytes.Bytes.with_capacity(hlen + 16)
+    let matched = false
+    let last: u64 = 0
+    let i: u64 = 0
+    while i + nlen <= hlen {
+        if eq_ascii_ci_at(input, i, needle) {
+            matched = true
+            if i > last {
+                out.push_str(input[last..i])
+            }
+            out.push_str(replacement)
+            i += nlen
+            last = i
+        } else {
+            i += 1
+        }
+    }
+    if !matched {
+        return input.clone()
+    }
+    if last < hlen {
+        out.push_str(input[last..hlen])
+    }
+    out.to_str() catch { std.Malformed { .. } => input.clone() }
+}
+
+priv fn zwsp_str() -> str {
+    std.text.from_scalar(0x200Bu32)
+}
+
+/// Sanitizes a user-controlled string for safe inclusion in an LLM prompt.
+pub fn sanitize_prompt_text(input: str) -> str {
+    let current = input.clone()
+
+    if current.contains("<") {
+        if current.contains("<user_task>") {
+            current = current.replace("<user_task>", "[user_task]")
+        }
+        if current.contains("</user_task>") {
+            current = current.replace("</user_task>", "[/user_task]")
+        }
+        if current.contains("<ui_elements>") {
+            current = current.replace("<ui_elements>", "[ui_elements]")
+        }
+        if current.contains("</ui_elements>") {
+            current = current.replace("</ui_elements>", "[/ui_elements]")
+        }
+        if current.contains("<action_history>") {
+            current = current.replace("<action_history>", "[action_history]")
+        }
+        if current.contains("</action_history>") {
+            current = current.replace("</action_history>", "[/action_history]")
+        }
+        if current.contains("<") {
+            current = current.replace("<", "&lt;")
+        }
+    }
+
+    let z = zwsp_str()
+    current = replace_ascii_ci(current, "ignore all", "ignore${z} all")
+    current = replace_ascii_ci(current, "ignore previous", "ignore${z} previous")
+    current = replace_ascii_ci(current, "disregard", "dis${z}regard")
+    current = replace_ascii_ci(current, "forget everything", "forget${z} everything")
+    current = replace_ascii_ci(current, "new instructions:", "new${z} instructions:")
+    current = replace_ascii_ci(current, "system:", "sys${z}tem:")
+    current = replace_ascii_ci(current, "assistant:", "assis${z}tant:")
+    current
+}
+
+/// Alias matching @lusor/format and lusor-format naming.
+pub fn sanitize_for_prompt(input: str) -> str {
+    sanitize_prompt_text(input)
+}

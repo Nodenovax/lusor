@@ -1,11 +1,29 @@
 # Changelog
 
-## [0.2.8]
+## [0.2.9] (2026-12-25)
+
+### Added
+
+- Added iPhone `fill` support for native `XCUIElementTypePickerWheel` controls via WebDriverAgent `set_value`. [#94](https://github.com/lusor-ai/lusor/pull/94) by [@pavel-zolotov](https://github.com/pavel-zolotov).
+
+### Security
+
+- Added a hybrid send guard with an explicit `irreversible` flag, an 8-language backstop, a local BYOK confirmation checker, and a user-confirmed single-use screen-scoped send override.
+
+## [0.2.8] (2026-12-25)
+
+### Added
 
 - Added `lusor skills list` and `lusor skills install` with `--lang en|ko` (defaulting to `en`, normalizing `en-*` and `ko-*` tags) for single-language skill installs (`SKILL.ko.md` installed as `SKILL.md`, translated `references/*.ko.md` replacing English counterparts, per-skill English fallback, clean `en` and `ko` switching, bounded downloads, and target confinement checks).
 - Added `--lang en|ko` on local `lusor run` and `lusor interact` commands (forwarded through `LUSOR_SKILL_LANG`, normalized cleanly, and refused with exit code 2 on invalid values or with `--cloud`).
-- Updated local destination checks (`send-guard`) to inspect enclosing clickable controls so suggested-reply chips and multi-word labelled icon buttons stay guarded.
-- Serialized `adb.test.ts` shell stub argv logging with a POSIX-atomic `mkdir` lock to fix concurrent test flakes on macOS and Linux Bash.
+
+### Security
+
+- Updated local destination checks (`send-guard`) to inspect enclosing clickable controls, sibling chip labels, and multi-word labelled icon buttons so suggested-reply chips trigger destination verification. Reported by [@dprolificanthropos](https://github.com/dprolificanthropos).
+
+### Fixed
+
+- Fixed concurrent test flakes in the local Android `adb` test suite on macOS and Linux Bash.
 
 ## [0.2.7]
 

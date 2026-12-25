@@ -30,6 +30,7 @@ import { callerOfPrincipal, givesTo, Http, thingServer } from "@earendil-works/p
 import { MAX_SECRET_VALUE_BYTES, Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { ShellVariableFollowers } from "@earendil-works/pi-roam/v1/server/shell-env";
 import {
+  buildCloudConfigKey,
   CloudConfigValidationError,
   createShellEnvStore,
   createThingSecretReconciler,
@@ -38,6 +39,7 @@ import {
   FOLLOWED_SHELL_VARS,
   nonEmptyValue,
   resolveRuntimeEnvValues,
+  stripCloudCredentialsFromEnv,
   type StoredCloudConfig,
   URL_CHANGE_REQUIRES_API_KEY_MESSAGE,
   validateCloudBaseUrl,
@@ -46,35 +48,47 @@ import { LUSOR_SWITCHES, type LusorToolsId, LusorToolsKind } from "./contract.ts
 import { sanitizeSecret } from "./format.ts";
 import {
   discoverLocalStreamDevices,
+  mapCloudTapPoint,
   parseImageDimensions,
   queryLocalScreenSize,
   sendLocalKey,
   sendLocalTap,
   startCloudFrameStream,
+  startCloudWatchFrameStream,
   startLocalFrameStream,
+  type CloudDisplayGeometry,
   type LocalStreamDevice,
   type LocalStreamHandle,
   type Size2D,
 } from "./live-stream.ts";
 import {
+  applyCloudGeometryUpdate,
   assertBoundSelection,
   captureBoundCloudScreenshot,
   createSessionLiveTracker,
   evaluateLiveViewAdmission,
   extractLiveViewToken,
+  isCloudTapReady,
   isLiveTaskActive,
   LIVE_VIEW_CSP,
   LiveViewPermissionError,
   LiveViewValidationError,
   MAX_LIVE_FRAME_BYTES,
+  pairCloudFrameGeometry,
+  recordCloudFramePairing,
   resolveCloudFrameDeviceBinding,
+  resolveCloudIdleWatchDecision,
   resolveCloudLiveViewBootstrap,
+  runBoundCloudControl,
   selectBoundLiveFrame,
   stopTrackedLiveTask,
   validateLiveViewUrl,
+  type CloudControlStateSnapshot,
+  type CloudGeometryRecord,
+  type CloudWorkspaceRecord,
   type LiveFrameRecord,
 } from "./live-tracker.ts";
-import { type CloudDevice, DEFAULT_API_URL, LusorCloudClient } from "./lusor-client.ts";
+import { type CloudDevice, DEFAULT_API_URL, formatCloudControlError, LusorCloudClient } from "./lusor-client.ts";
 import { LiveDeviceSchema, LiveViewStateSchema, LusorCloudConfig, LusorLiveView, LusorService } from "./own.ts";
 import { lusorPlugin } from "./plugin.ts";
 import { createLusorService, type LusorCallOptions, type ResolvedRuntimeEnv } from "./service.ts";
@@ -138,8 +152,10 @@ function mapLocalDevice(device: LocalStreamDevice): LiveDevice {
   };
 }
 
-function combineSignals(a: AbortSignal | undefined, b: AbortSignal): AbortSignal {
-  return a ? AbortSignal.any([a, b]) : b;
+function combineSignals(...signals: readonly (AbortSignal | undefined)[]): AbortSignal {
+  const active = signals.filter((signal): signal is AbortSignal => signal !== undefined);
+  if (active.length === 1) return active[0]!;
+  return AbortSignal.any(active);
 }
 
 function formatRedactedStreamError(
@@ -478,6 +494,11 @@ export default defineFacet((host) => {
       const stored = LusorCloudConfigValue.at(self, toolsThing);
       const secrets = self.get(Secrets, {});
       const instanceAbort = new AbortController();
+      let selectionAbort = new AbortController();
+      const rotateSelectionAbort = (): void => {
+        selectionAbort.abort();
+        selectionAbort = new AbortController();
+      };
       const revision = self.writable(0);
       let rev = 0;
 
@@ -491,16 +512,96 @@ export default defineFacet((host) => {
       let streamError: string | null = null;
       let latestFrame: LiveFrameRecord | null = null;
       let activeStream: LocalStreamHandle | null = null;
+      let streamInstanceSeq = 0;
+      let activeStreamInstanceId = 0;
       let activeCloudStreamUrl: string | null = null;
       let activeCloudStreamApiUrl: string | null = null;
+      let activeWatchDeviceId: string | null = null;
+      let activeWatchApiUrl: string | null = null;
+      let activeWatchConfigKey: string | null = null;
+      let watchSettledKey: string | null = null;
+      let activeCloudConfigKey: string | null = null;
       let userStoppedTaskId: string | null = null;
+      let userStoppedDeviceId: string | null = null;
       let lastAppliedScreenshotSeq = 0;
       let streamEpoch = 0;
       let frameSeq = 0;
+      let geometrySeq = 0;
       const cachedSizes = new Map<string, Size2D>();
-      const cloudWorkspaces = new Map<string, string>();
+      const cloudWorkspaces = new Map<string, CloudWorkspaceRecord>();
+      const cloudGeometries = new Map<string, CloudGeometryRecord>();
       const liveViewDeviceIds = new Map<string, string>();
       let liveCtx: Context = BACKGROUND_CONTEXT;
+
+      const setCloudGeometry = (
+        deviceId: string,
+        epoch: number,
+        nextGeometry: CloudDisplayGeometry | null,
+      ): void => {
+        const updated = applyCloudGeometryUpdate({
+          existing: cloudGeometries.get(deviceId),
+          epoch,
+          nextGeometry,
+          nextSeq: () => {
+            geometrySeq += 1;
+            return geometrySeq;
+          },
+        });
+        if (updated === null) {
+          cloudGeometries.delete(deviceId);
+        } else {
+          cloudGeometries.set(deviceId, updated);
+        }
+      };
+
+      const updateCloudFramePairing = (
+        deviceId: string,
+        epoch: number,
+        nextFrameSeq: number,
+        pairedGeometrySeq: number | null,
+      ): void => {
+        const updated = recordCloudFramePairing({
+          existing: cloudGeometries.get(deviceId),
+          epoch,
+          frameSeq: nextFrameSeq,
+          pairedGeometrySeq,
+        });
+        if (updated !== undefined) {
+          cloudGeometries.set(deviceId, updated);
+        }
+      };
+
+      const cloudConfigKey = (
+        saved: StoredCloudConfig,
+        runtime: { readonly hasCloudApiKey: boolean; readonly apiBaseUrl: string | null },
+      ): string =>
+        buildCloudConfigKey({
+          saved,
+          cloudShellRevision: shellEnv.cloudRevision(),
+          hasCloudApiKey: runtime.hasCloudApiKey,
+          apiBaseUrl: runtime.apiBaseUrl,
+        });
+
+      const reconcileCloudConfig = (configKey: string) => {
+        if (activeCloudConfigKey !== null && activeCloudConfigKey !== configKey) {
+          rotateSelectionAbort();
+          cloudWorkspaces.clear();
+          cloudGeometries.clear();
+          watchSettledKey = null;
+          if (activeWatchDeviceId !== null) {
+            activeStreamInstanceId = 0;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            const previous = activeStream;
+            activeStream = null;
+            if (previous) void previous.stop();
+            streamStatus = "idle";
+            streamError = null;
+          }
+        }
+        activeCloudConfigKey = configKey;
+      };
 
       const bump = () => {
         if (instanceAbort.signal.aborted) return;
@@ -515,6 +616,7 @@ export default defineFacet((host) => {
       };
 
       const stopActiveStream = async () => {
+        activeStreamInstanceId = 0;
         const current = activeStream;
         activeStream = null;
         if (current) {
@@ -524,6 +626,11 @@ export default defineFacet((host) => {
 
       const syncCloudLiveView = (ctx: Context) => {
         if (instanceAbort.signal.aborted) return;
+        const saved = stored.value.value;
+        const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
+        const configKey = cloudConfigKey(saved, runtime);
+        reconcileCloudConfig(configKey);
+
         const tracked = liveTracker.get(session, admitted.thing);
         const active = isLiveTaskActive(tracked);
         const safeUrl = active ? validateLiveViewUrl(tracked?.liveViewUrl) : null;
@@ -541,11 +648,13 @@ export default defineFacet((host) => {
           });
           if (shotBinding.kind === "accept") {
             if (shotBinding.bindSelection) {
+              rotateSelectionAbort();
               selectedDeviceId = shotBinding.deviceId;
               selectedRoute = "cloud";
             }
             lastAppliedScreenshotSeq = shot.seq;
             frameSeq += 1;
+            updateCloudFramePairing(shotBinding.deviceId, streamEpoch, frameSeq, null);
             latestFrame = {
               seq: frameSeq,
               epoch: streamEpoch,
@@ -564,11 +673,324 @@ export default defineFacet((host) => {
           }
         }
 
-        if (!active || safeUrl === null || tracked === null) {
-          if (activeCloudStreamUrl !== null) {
+        if (selectedRoute !== null && selectedRoute !== "cloud") {
+          bump();
+          return;
+        }
+
+        const taskEligible =
+          active &&
+          safeUrl !== null &&
+          tracked !== null &&
+          (userStoppedTaskId === null || userStoppedTaskId !== tracked.taskId);
+        const resolvedTaskDeviceId =
+          taskEligible && tracked !== null && safeUrl !== null
+            ? (tracked.deviceId ?? liveViewDeviceIds.get(safeUrl) ?? null)
+            : null;
+        if (taskEligible && selectedDeviceId === null && selectedRoute === null && resolvedTaskDeviceId !== null) {
+          rotateSelectionAbort();
+          selectedDeviceId = resolvedTaskDeviceId;
+          selectedRoute = "cloud";
+        }
+        const taskMatchesSelection =
+          taskEligible &&
+          (selectedDeviceId === null || resolvedTaskDeviceId === null || resolvedTaskDeviceId === selectedDeviceId);
+
+        if (taskMatchesSelection && tracked !== null && safeUrl !== null) {
+          const bootstrap = resolveCloudLiveViewBootstrap({
+            liveViewApiUrl: tracked.liveViewApiUrl,
+            currentApiBaseUrl: runtime.apiBaseUrl,
+            canControl: admitted.canControl,
+            hasCloudApiKey: runtime.hasCloudApiKey,
+          });
+          if (bootstrap.kind === "refuse") {
+            if (activeStream !== null || activeCloudStreamUrl !== null || activeWatchDeviceId !== null) {
+              activeStreamInstanceId = 0;
+              const previous = activeStream;
+              activeStream = null;
+              if (previous) void previous.stop();
+            }
             activeCloudStreamUrl = null;
             activeCloudStreamApiUrl = null;
-            void stopActiveStream();
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            cloudWorkspaces.clear();
+            cloudGeometries.clear();
+            streamStatus = "idle";
+            streamError = null;
+            bump();
+            return;
+          }
+
+          if (activeCloudStreamUrl === safeUrl && activeCloudStreamApiUrl === bootstrap.apiUrl && activeStream !== null) {
+            bump();
+            return;
+          }
+
+          const targetEpoch = streamEpoch;
+          const targetUrl = safeUrl;
+          const targetApiUrl = bootstrap.apiUrl;
+          const targetTaskId = tracked.taskId;
+          const targetConfigKey = configKey;
+          const expectedDeviceId = selectedRoute === "cloud" ? selectedDeviceId : null;
+          const instanceId = ++streamInstanceSeq;
+          activeStreamInstanceId = instanceId;
+          activeWatchDeviceId = null;
+          activeWatchApiUrl = null;
+          activeWatchConfigKey = null;
+          watchSettledKey = null;
+          cloudWorkspaces.clear();
+          cloudGeometries.clear();
+
+          const isCurrentTaskStream = (): boolean =>
+            activeStreamInstanceId === instanceId &&
+            targetEpoch === streamEpoch &&
+            activeCloudStreamUrl === targetUrl &&
+            activeCloudStreamApiUrl === targetApiUrl &&
+            !instanceAbort.signal.aborted;
+          const isCloudTaskStillActive = (): boolean => {
+            if (!isCurrentTaskStream()) {
+              return false;
+            }
+            const currentTracked = liveTracker.get(session, admitted.thing);
+            if (currentTracked === null || currentTracked.taskId !== targetTaskId) return false;
+            if (userStoppedTaskId !== null && userStoppedTaskId === currentTracked.taskId) return false;
+            return isLiveTaskActive(currentTracked);
+          };
+          activeCloudStreamUrl = targetUrl;
+          activeCloudStreamApiUrl = targetApiUrl;
+          streamStatus = "connecting";
+          streamError = null;
+          const previous = activeStream;
+          activeStream = null;
+          if (previous) {
+            void previous.stop();
+          }
+
+          const viewerToken = extractLiveViewToken(targetUrl);
+          let confirmedMetaDeviceId: string | null = null;
+          let handle!: LocalStreamHandle;
+          handle = startCloudFrameStream({
+            liveViewUrl: targetUrl,
+            apiUrl: targetApiUrl,
+            expectedDeviceId,
+            isTaskActive: isCloudTaskStillActive,
+            signal: instanceAbort.signal,
+            env: stripCloudCredentialsFromEnv(runtime.env),
+            onMeta: (meta) => {
+              liveViewDeviceIds.set(targetUrl, meta.deviceId);
+              if (!isCurrentTaskStream()) {
+                return;
+              }
+              const binding = resolveCloudFrameDeviceBinding({
+                selectedDeviceId,
+                selectedRoute,
+                confirmedDeviceId: meta.deviceId,
+              });
+              if (binding.kind === "drop") {
+                activeStreamInstanceId = 0;
+                activeCloudStreamUrl = null;
+                activeCloudStreamApiUrl = null;
+                if (activeStream === handle) activeStream = null;
+                cloudWorkspaces.delete(meta.deviceId);
+                cloudGeometries.delete(meta.deviceId);
+                streamStatus = "idle";
+                streamError = null;
+                void handle.stop();
+                if (selectedRoute === "cloud" && selectedDeviceId !== null) {
+                  syncCloudLiveView(liveCtx);
+                } else {
+                  bump();
+                }
+                return;
+              }
+              confirmedMetaDeviceId = binding.deviceId;
+              const latestSaved = stored.value.value;
+              const latestRuntime = buildRuntime(admitted.thing, latestSaved, secrets, liveCtx);
+              if (
+                latestRuntime.apiBaseUrl === targetApiUrl &&
+                cloudConfigKey(latestSaved, latestRuntime) === targetConfigKey
+              ) {
+                cloudWorkspaces.set(binding.deviceId, { epoch: targetEpoch, workspaceId: meta.workspaceId });
+              }
+              if (binding.bindSelection) {
+                rotateSelectionAbort();
+                selectedDeviceId = binding.deviceId;
+                selectedRoute = "cloud";
+              }
+              bump();
+            },
+            onGeometry: (geometry) => {
+              if (!isCurrentTaskStream() || confirmedMetaDeviceId === null || selectedDeviceId !== confirmedMetaDeviceId) {
+                return;
+              }
+              const latestSaved = stored.value.value;
+              const latestRuntime = buildRuntime(admitted.thing, latestSaved, secrets, liveCtx);
+              if (
+                geometry === null ||
+                latestRuntime.apiBaseUrl !== targetApiUrl ||
+                cloudConfigKey(latestSaved, latestRuntime) !== targetConfigKey
+              ) {
+                setCloudGeometry(confirmedMetaDeviceId, targetEpoch, null);
+              } else {
+                setCloudGeometry(confirmedMetaDeviceId, targetEpoch, geometry);
+              }
+              bump();
+            },
+            fetchFallbackScreenshot: bootstrap.allowScreenshotFallback
+              ? async (sig, targetDevId) => {
+                  if (!isCloudTaskStillActive()) return null;
+                  const latestRuntime = buildRuntime(admitted.thing, stored.value.value, secrets, liveCtx);
+                  if (!latestRuntime.hasCloudApiKey || latestRuntime.apiBaseUrl !== targetApiUrl) return null;
+                  const binding = resolveCloudFrameDeviceBinding({
+                    selectedDeviceId,
+                    selectedRoute,
+                    confirmedDeviceId: targetDevId,
+                  });
+                  if (binding.kind === "drop") return null;
+                  const wsEntry = cloudWorkspaces.get(binding.deviceId);
+                  const wsId = wsEntry !== undefined && wsEntry.epoch === targetEpoch ? wsEntry.workspaceId : undefined;
+                  const result = await latestRuntime.withCloudClient((client) =>
+                    client.getDeviceScreenshot(binding.deviceId, wsId, sig, undefined, 0),
+                  );
+                  return result.bytes;
+                }
+              : undefined,
+            onFrame: (frame) => {
+              if (!isCurrentTaskStream()) {
+                return;
+              }
+              const binding = resolveCloudFrameDeviceBinding({
+                selectedDeviceId,
+                selectedRoute,
+                confirmedDeviceId: frame.deviceId,
+              });
+              if (binding.kind === "drop") return;
+              if (binding.bindSelection) {
+                rotateSelectionAbort();
+                selectedDeviceId = binding.deviceId;
+                selectedRoute = "cloud";
+              }
+              const paired = pairCloudFrameGeometry({
+                geometryRecord: cloudGeometries.get(binding.deviceId),
+                epoch: targetEpoch,
+                frameGeometry: frame.geometry,
+              });
+              frameSeq += 1;
+              updateCloudFramePairing(binding.deviceId, targetEpoch, frameSeq, paired.geometrySeq);
+              latestFrame = {
+                ...frame,
+                seq: frameSeq,
+                epoch: targetEpoch,
+                deviceId: binding.deviceId,
+                geometry: paired.geometry,
+                geometrySeq: paired.geometrySeq,
+              };
+              streamStatus = "streaming";
+              streamError = null;
+              bump();
+            },
+            onStatus: (status, error) => {
+              if (!isCurrentTaskStream()) {
+                return;
+              }
+              streamStatus = status;
+              streamError =
+                error === null ? null : formatRedactedStreamError(error, [viewerToken, runtime.env.LUSOR_API_KEY]);
+              if (status === "idle" || status === "error") {
+                if (confirmedMetaDeviceId !== null) {
+                  cloudWorkspaces.delete(confirmedMetaDeviceId);
+                  cloudGeometries.delete(confirmedMetaDeviceId);
+                }
+              }
+              bump();
+            },
+          });
+          activeStream = handle;
+          void handle.done.catch((error: unknown) => {
+            if (!isCurrentTaskStream()) {
+              return;
+            }
+            activeStreamInstanceId = 0;
+            activeCloudStreamUrl = null;
+            activeCloudStreamApiUrl = null;
+            if (activeStream === handle) activeStream = null;
+            if (confirmedMetaDeviceId !== null) {
+              cloudWorkspaces.delete(confirmedMetaDeviceId);
+              cloudGeometries.delete(confirmedMetaDeviceId);
+            }
+            streamStatus = "error";
+            streamError = formatRedactedStreamError(error, [viewerToken, runtime.env.LUSOR_API_KEY]);
+            bump();
+          });
+          bump();
+          return;
+        }
+
+        if (activeCloudStreamUrl !== null) {
+          activeStreamInstanceId = 0;
+          activeCloudStreamUrl = null;
+          activeCloudStreamApiUrl = null;
+          watchSettledKey = null;
+          if (selectedDeviceId !== null) {
+            cloudWorkspaces.delete(selectedDeviceId);
+            cloudGeometries.delete(selectedDeviceId);
+          }
+          const previous = activeStream;
+          activeStream = null;
+          if (previous) void previous.stop();
+          streamStatus = "idle";
+          streamError = null;
+        }
+
+        const selectedDevice =
+          selectedDeviceId !== null
+            ? (devices.find((item) => item.id === selectedDeviceId && item.route === "cloud") ?? null)
+            : null;
+        const watchDecision = resolveCloudIdleWatchDecision({
+          canControl: admitted.canControl,
+          hasCloudApiKey: runtime.hasCloudApiKey,
+          apiBaseUrl: runtime.apiBaseUrl,
+          selectedRoute,
+          selectedDeviceId,
+          selectedDevice,
+          userStoppedDeviceId,
+          streamEpoch,
+          watchSettledKey,
+        });
+
+        if (watchDecision.kind === "offline") {
+          if (activeWatchDeviceId !== null) {
+            activeStreamInstanceId = 0;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            const previous = activeStream;
+            activeStream = null;
+            if (previous) void previous.stop();
+          }
+          if (selectedDeviceId !== null) {
+            cloudWorkspaces.delete(selectedDeviceId);
+            cloudGeometries.delete(selectedDeviceId);
+          }
+          streamStatus = "error";
+          streamError = `${watchDecision.deviceName} is offline. Reconnect or resume it in Lusor Dashboard.`;
+          bump();
+          return;
+        }
+
+        if (watchDecision.kind === "skip") {
+          if (activeWatchDeviceId !== null) {
+            activeStreamInstanceId = 0;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            cloudWorkspaces.clear();
+            cloudGeometries.clear();
+            const previous = activeStream;
+            activeStream = null;
+            if (previous) void previous.stop();
             streamStatus = "idle";
             streamError = null;
           }
@@ -576,76 +998,28 @@ export default defineFacet((host) => {
           return;
         }
 
-        if (userStoppedTaskId !== null && userStoppedTaskId === tracked.taskId) {
-          bump();
-          return;
-        }
-        if (selectedRoute !== null && selectedRoute !== "cloud") {
-          bump();
-          return;
-        }
-
-        const resolvedTaskDeviceId = tracked.deviceId ?? liveViewDeviceIds.get(safeUrl) ?? null;
-        if (selectedDeviceId === null && selectedRoute === null && resolvedTaskDeviceId !== null) {
-          selectedDeviceId = resolvedTaskDeviceId;
-          selectedRoute = "cloud";
-        }
         if (
-          selectedRoute === "cloud" &&
-          selectedDeviceId !== null &&
-          resolvedTaskDeviceId !== null &&
-          resolvedTaskDeviceId !== selectedDeviceId
+          activeWatchDeviceId === watchDecision.deviceId &&
+          activeWatchApiUrl === watchDecision.apiUrl &&
+          activeWatchConfigKey === configKey &&
+          activeStream !== null
         ) {
           bump();
           return;
         }
 
-        const saved = stored.value.value;
-        const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
-        const bootstrap = resolveCloudLiveViewBootstrap({
-          liveViewApiUrl: tracked.liveViewApiUrl,
-          currentApiBaseUrl: runtime.apiBaseUrl,
-          canControl: admitted.canControl,
-          hasCloudApiKey: runtime.hasCloudApiKey,
-        });
-        if (bootstrap.kind === "refuse") {
-          if (activeStream !== null || activeCloudStreamUrl !== null) {
-            void stopActiveStream();
-          }
-          activeCloudStreamUrl = null;
-          activeCloudStreamApiUrl = null;
-          streamStatus = "idle";
-          streamError = null;
-          bump();
-          return;
-        }
-
-        if (activeCloudStreamUrl === safeUrl && activeCloudStreamApiUrl === bootstrap.apiUrl && activeStream !== null) {
-          bump();
-          return;
-        }
-
         const targetEpoch = streamEpoch;
-        const targetUrl = safeUrl;
-        const targetApiUrl = bootstrap.apiUrl;
-        const targetTaskId = tracked.taskId;
-        const expectedDeviceId = selectedRoute === "cloud" ? selectedDeviceId : null;
-        const isCloudTaskStillActive = (): boolean => {
-          if (
-            targetEpoch !== streamEpoch ||
-            activeCloudStreamUrl !== targetUrl ||
-            activeCloudStreamApiUrl !== targetApiUrl ||
-            instanceAbort.signal.aborted
-          ) {
-            return false;
-          }
-          const currentTracked = liveTracker.get(session, admitted.thing);
-          if (currentTracked === null || currentTracked.taskId !== targetTaskId) return false;
-          if (userStoppedTaskId !== null && userStoppedTaskId === currentTracked.taskId) return false;
-          return isLiveTaskActive(currentTracked);
-        };
-        activeCloudStreamUrl = targetUrl;
-        activeCloudStreamApiUrl = targetApiUrl;
+        const targetDeviceId = watchDecision.deviceId;
+        const targetApiUrl = watchDecision.apiUrl;
+        const targetConfigKey = configKey;
+        const targetWatchKey = `${targetEpoch}:${targetDeviceId}:${targetApiUrl}`;
+        const instanceId = ++streamInstanceSeq;
+        activeStreamInstanceId = instanceId;
+        activeWatchDeviceId = targetDeviceId;
+        activeWatchApiUrl = targetApiUrl;
+        activeWatchConfigKey = targetConfigKey;
+        cloudWorkspaces.delete(targetDeviceId);
+        cloudGeometries.delete(targetDeviceId);
         streamStatus = "connecting";
         streamError = null;
         const previous = activeStream;
@@ -654,124 +1028,186 @@ export default defineFacet((host) => {
           void previous.stop();
         }
 
-        const viewerToken = extractLiveViewToken(targetUrl);
+        const isCurrentWatch = (): boolean =>
+          activeStreamInstanceId === instanceId &&
+          targetEpoch === streamEpoch &&
+          activeWatchDeviceId === targetDeviceId &&
+          activeWatchApiUrl === targetApiUrl &&
+          activeWatchConfigKey === targetConfigKey &&
+          !instanceAbort.signal.aborted;
+
         let handle!: LocalStreamHandle;
-        handle = startCloudFrameStream({
-          liveViewUrl: targetUrl,
+        const isCurrentWatchConfigValid = (): boolean => {
+          if (!isCurrentWatch()) return false;
+          const latestSaved = stored.value.value;
+          const latestRuntime = buildRuntime(admitted.thing, latestSaved, secrets, liveCtx);
+          const latestConfigKey = cloudConfigKey(latestSaved, latestRuntime);
+          if (
+            !latestRuntime.hasCloudApiKey ||
+            latestRuntime.apiBaseUrl !== targetApiUrl ||
+            latestConfigKey !== targetConfigKey
+          ) {
+            reconcileCloudConfig(latestConfigKey);
+            void handle.stop();
+            bump();
+            return false;
+          }
+          return true;
+        };
+
+        handle = startCloudWatchFrameStream({
+          deviceId: targetDeviceId,
           apiUrl: targetApiUrl,
-          expectedDeviceId,
-          isTaskActive: isCloudTaskStillActive,
-          signal: instanceAbort.signal,
-          env: runtime.env,
-          onMeta: (meta) => {
-            cloudWorkspaces.set(meta.deviceId, meta.workspaceId);
-            liveViewDeviceIds.set(targetUrl, meta.deviceId);
+          mintTicket: async (viewerId, sig) => {
+            if (!isCurrentWatch()) {
+              throw new Error("Live stream selection changed.");
+            }
+            const latestSaved = stored.value.value;
+            const latestRuntime = buildRuntime(admitted.thing, latestSaved, secrets, liveCtx);
+            const latestConfigKey = cloudConfigKey(latestSaved, latestRuntime);
             if (
-              targetEpoch !== streamEpoch ||
-              activeCloudStreamUrl !== targetUrl ||
-              activeCloudStreamApiUrl !== targetApiUrl ||
-              instanceAbort.signal.aborted
+              !latestRuntime.hasCloudApiKey ||
+              latestRuntime.apiBaseUrl !== targetApiUrl ||
+              latestConfigKey !== targetConfigKey
             ) {
-              return;
+              throw new Error("Lusor Cloud settings changed while opening live view.");
             }
-            const binding = resolveCloudFrameDeviceBinding({
-              selectedDeviceId,
-              selectedRoute,
-              confirmedDeviceId: meta.deviceId,
-            });
-            if (binding.kind === "drop") {
-              activeCloudStreamUrl = null;
-              activeCloudStreamApiUrl = null;
-              if (activeStream === handle) activeStream = null;
-              streamStatus = "idle";
-              streamError = null;
-              void handle.stop();
-              bump();
-              return;
-            }
-            if (binding.bindSelection) {
-              selectedDeviceId = binding.deviceId;
-              selectedRoute = "cloud";
-              bump();
-            }
+            return await latestRuntime.withCloudClient((client) =>
+              client.mintCloudWatchStreamTicket(targetDeviceId, viewerId, sig),
+            );
           },
-          fetchFallbackScreenshot: bootstrap.allowScreenshotFallback
-            ? async (sig, targetDevId) => {
-                if (!isCloudTaskStillActive()) return null;
-                const latestRuntime = buildRuntime(admitted.thing, stored.value.value, secrets, liveCtx);
-                if (!latestRuntime.hasCloudApiKey || latestRuntime.apiBaseUrl !== targetApiUrl) return null;
-                const binding = resolveCloudFrameDeviceBinding({
-                  selectedDeviceId,
-                  selectedRoute,
-                  confirmedDeviceId: targetDevId,
-                });
-                if (binding.kind === "drop") return null;
-                const result = await latestRuntime.withCloudClient((client) =>
-                  client.getDeviceScreenshot(binding.deviceId, cloudWorkspaces.get(binding.deviceId), sig, undefined, 0),
-                );
-                return result.bytes;
-              }
-            : undefined,
+          signal: instanceAbort.signal,
+          env: stripCloudCredentialsFromEnv(runtime.env),
+          onMeta: (meta) => {
+            if (!isCurrentWatchConfigValid() || meta.deviceId !== targetDeviceId) return;
+            cloudWorkspaces.set(meta.deviceId, { epoch: targetEpoch, workspaceId: meta.workspaceId });
+            bump();
+          },
+          onGeometry: (geometry) => {
+            if (!isCurrentWatchConfigValid()) return;
+            setCloudGeometry(targetDeviceId, targetEpoch, geometry);
+            bump();
+          },
           onFrame: (frame) => {
-            if (
-              targetEpoch !== streamEpoch ||
-              activeCloudStreamUrl !== targetUrl ||
-              activeCloudStreamApiUrl !== targetApiUrl ||
-              instanceAbort.signal.aborted
-            ) {
-              return;
-            }
-            const binding = resolveCloudFrameDeviceBinding({
-              selectedDeviceId,
-              selectedRoute,
-              confirmedDeviceId: frame.deviceId,
+            if (!isCurrentWatchConfigValid() || frame.deviceId !== targetDeviceId) return;
+            const paired = pairCloudFrameGeometry({
+              geometryRecord: cloudGeometries.get(targetDeviceId),
+              epoch: targetEpoch,
+              frameGeometry: frame.geometry,
             });
-            if (binding.kind === "drop") return;
-            if (binding.bindSelection) {
-              selectedDeviceId = binding.deviceId;
-              selectedRoute = "cloud";
-            }
             frameSeq += 1;
-            latestFrame = { ...frame, seq: frameSeq, epoch: targetEpoch, deviceId: binding.deviceId };
+            updateCloudFramePairing(targetDeviceId, targetEpoch, frameSeq, paired.geometrySeq);
+            latestFrame = {
+              ...frame,
+              seq: frameSeq,
+              epoch: targetEpoch,
+              deviceId: targetDeviceId,
+              geometry: paired.geometry,
+              geometrySeq: paired.geometrySeq,
+            };
             streamStatus = "streaming";
             streamError = null;
             bump();
           },
           onStatus: (status, error) => {
-            if (
-              targetEpoch !== streamEpoch ||
-              activeCloudStreamUrl !== targetUrl ||
-              activeCloudStreamApiUrl !== targetApiUrl ||
-              instanceAbort.signal.aborted
-            ) {
-              return;
-            }
+            if (!isCurrentWatch()) return;
             streamStatus = status;
-            streamError = error;
+            streamError = error === null ? null : formatRedactedStreamError(error, [runtime.env.LUSOR_API_KEY]);
+            if (status === "idle" || status === "error") {
+              cloudWorkspaces.delete(targetDeviceId);
+              cloudGeometries.delete(targetDeviceId);
+              watchSettledKey = targetWatchKey;
+              activeStreamInstanceId = 0;
+              activeStream = null;
+              activeWatchDeviceId = null;
+              activeWatchApiUrl = null;
+              activeWatchConfigKey = null;
+            }
             bump();
           },
         });
         activeStream = handle;
-        void handle.done.catch((error: unknown) => {
-          if (
-            targetEpoch !== streamEpoch ||
-            activeCloudStreamUrl !== targetUrl ||
-            activeCloudStreamApiUrl !== targetApiUrl ||
-            instanceAbort.signal.aborted
-          ) {
-            return;
-          }
-          activeCloudStreamUrl = null;
-          activeCloudStreamApiUrl = null;
-          if (activeStream === handle) activeStream = null;
-          streamStatus = "error";
-          streamError = formatRedactedStreamError(error, [viewerToken, runtime.env.LUSOR_API_KEY]);
-          bump();
-        });
+        void handle.done.then(
+          () => {
+            if (!isCurrentWatch()) return;
+            cloudWorkspaces.delete(targetDeviceId);
+            cloudGeometries.delete(targetDeviceId);
+            watchSettledKey = targetWatchKey;
+            activeStreamInstanceId = 0;
+            if (activeStream === handle) activeStream = null;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            if (streamStatus === "connecting" || streamStatus === "streaming") {
+              streamStatus = "idle";
+            }
+            bump();
+          },
+          (error: unknown) => {
+            if (!isCurrentWatch()) return;
+            cloudWorkspaces.delete(targetDeviceId);
+            cloudGeometries.delete(targetDeviceId);
+            watchSettledKey = targetWatchKey;
+            activeStreamInstanceId = 0;
+            if (activeStream === handle) activeStream = null;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            streamStatus = "error";
+            streamError = formatCloudControlError(error, [runtime.env.LUSOR_API_KEY]);
+            bump();
+          },
+        );
         bump();
       };
 
+      const readCloudControlState = (ctx: Context): CloudControlStateSnapshot => {
+        const saved = stored.value.value;
+        const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
+        const configKey = cloudConfigKey(saved, runtime);
+        const configMatches = activeCloudConfigKey === null || activeCloudConfigKey === configKey;
+        const selectedDevice =
+          selectedDeviceId !== null
+            ? (devices.find((item) => item.id === selectedDeviceId && item.route === "cloud") ?? null)
+            : null;
+        return {
+          aborted: instanceAbort.signal.aborted,
+          selectedDeviceId,
+          selectedRoute,
+          streamEpoch,
+          selectedDeviceConnected: selectedDevice === null ? true : selectedDevice.connected,
+          selectedDeviceName: selectedDevice?.name ?? null,
+          hasCloudApiKey: runtime.hasCloudApiKey,
+          apiBaseUrl: runtime.apiBaseUrl,
+          configKey,
+          workspace: configMatches && selectedDeviceId !== null ? cloudWorkspaces.get(selectedDeviceId) : undefined,
+          geometry: configMatches && selectedDeviceId !== null ? cloudGeometries.get(selectedDeviceId) : undefined,
+          latestFrame,
+        };
+      };
+
       const snapshotState = (): LiveViewState => {
+        const saved = stored.value.value;
+        const runtime = buildRuntime(admitted.thing, saved, secrets, liveCtx);
+        const configKey = cloudConfigKey(saved, runtime);
+        const configMatches = activeCloudConfigKey === null || activeCloudConfigKey === configKey;
+        const selectedDevice =
+          selectedDeviceId !== null ? (devices.find((item) => item.id === selectedDeviceId) ?? null) : null;
+        const wsEntry = configMatches && selectedDeviceId !== null ? cloudWorkspaces.get(selectedDeviceId) : undefined;
+        const geoEntry = configMatches && selectedDeviceId !== null ? cloudGeometries.get(selectedDeviceId) : undefined;
+        const cloudTapReady = isCloudTapReady({
+          canControl: admitted.canControl,
+          selectedRoute,
+          selectedDeviceId,
+          selectedDeviceConnected: selectedDevice === null ? true : selectedDevice.connected,
+          hasCloudApiKey: runtime.hasCloudApiKey && runtime.apiBaseUrl !== null,
+          workspaceId: wsEntry !== undefined && wsEntry.epoch === streamEpoch ? wsEntry.workspaceId : undefined,
+          geometryEpoch: geoEntry?.epoch,
+          geometrySeq: geoEntry?.geometrySeq,
+          geometry: geoEntry?.geometry,
+          streamEpoch,
+          frame: latestFrame,
+        });
         const tracked = liveTracker.get(session, admitted.thing);
         const task = tracked
           ? {
@@ -786,6 +1222,7 @@ export default defineFacet((host) => {
           : null;
         return {
           canControl: admitted.canControl,
+          cloudTapReady,
           devices,
           cloudError,
           localError,
@@ -805,6 +1242,10 @@ export default defineFacet((host) => {
                 height: latestFrame.height,
                 byteLength: latestFrame.byteLength,
                 updatedAt: latestFrame.updatedAt,
+                geometrySeq:
+                  typeof latestFrame.geometrySeq === "number" && latestFrame.geometrySeq > 0
+                    ? latestFrame.geometrySeq
+                    : null,
               }
             : null,
         };
@@ -844,15 +1285,21 @@ export default defineFacet((host) => {
       self.onLive(async (ctx) => {
         liveCtx = ctx;
         const unsubscribeTracker = liveTracker.subscribe(session, admitted.thing, () => syncCloudLiveView(liveCtx));
-        const unsubscribeShell = shellEnv.subscribe(bump);
+        const unsubscribeShell = shellEnv.subscribe(() => syncCloudLiveView(liveCtx));
         syncCloudLiveView(ctx);
         void refreshDeviceList(ctx).catch(() => {});
         try {
           await untilAborted(ctx);
         } finally {
           instanceAbort.abort();
+          selectionAbort.abort();
+          activeStreamInstanceId = 0;
           activeCloudStreamUrl = null;
           activeCloudStreamApiUrl = null;
+          activeWatchDeviceId = null;
+          activeWatchApiUrl = null;
+          activeWatchConfigKey = null;
+          watchSettledKey = null;
           unsubscribeTracker();
           unsubscribeShell();
           await stopActiveStream();
@@ -860,6 +1307,7 @@ export default defineFacet((host) => {
           liveTracker.clearScreenshots(session, admitted.thing);
           cachedSizes.clear();
           cloudWorkspaces.clear();
+          cloudGeometries.clear();
           liveViewDeviceIds.clear();
         }
       });
@@ -883,10 +1331,18 @@ export default defineFacet((host) => {
         startStream: async ({ deviceId }, ctx) => {
           requireControl();
           const epoch = ++streamEpoch;
+          rotateSelectionAbort();
           latestFrame = null;
           activeCloudStreamUrl = null;
           activeCloudStreamApiUrl = null;
+          activeWatchDeviceId = null;
+          activeWatchApiUrl = null;
+          activeWatchConfigKey = null;
+          watchSettledKey = null;
           userStoppedTaskId = null;
+          userStoppedDeviceId = null;
+          cloudWorkspaces.clear();
+          cloudGeometries.clear();
           await stopActiveStream();
           if (epoch !== streamEpoch || instanceAbort.signal.aborted) return snapshotState();
 
@@ -927,11 +1383,13 @@ export default defineFacet((host) => {
           bump();
 
           const runtime = buildRuntime(admitted.thing, stored.value.value, secrets, ctx);
+          const instanceId = ++streamInstanceSeq;
+          activeStreamInstanceId = instanceId;
           const handle = startLocalFrameStream(localTarget, {
             signal: instanceAbort.signal,
             env: runtime.env,
             onFrame: (frame) => {
-              if (epoch !== streamEpoch || instanceAbort.signal.aborted) return;
+              if (activeStreamInstanceId !== instanceId || epoch !== streamEpoch || instanceAbort.signal.aborted) return;
               frameSeq += 1;
               latestFrame = { ...frame, seq: frameSeq, epoch, deviceId: localTarget.id };
               streamStatus = "streaming";
@@ -939,7 +1397,7 @@ export default defineFacet((host) => {
               bump();
             },
             onStatus: (status, error) => {
-              if (epoch !== streamEpoch || instanceAbort.signal.aborted) return;
+              if (activeStreamInstanceId !== instanceId || epoch !== streamEpoch || instanceAbort.signal.aborted) return;
               streamStatus = status;
               streamError = error;
               bump();
@@ -947,7 +1405,8 @@ export default defineFacet((host) => {
           });
           activeStream = handle;
           void handle.done.catch((error: unknown) => {
-            if (epoch !== streamEpoch || instanceAbort.signal.aborted) return;
+            if (activeStreamInstanceId !== instanceId || epoch !== streamEpoch || instanceAbort.signal.aborted) return;
+            activeStreamInstanceId = 0;
             if (activeStream === handle) activeStream = null;
             streamStatus = "error";
             streamError = formatRedactedStreamError(error, [runtime.env.LUSOR_API_KEY]);
@@ -970,13 +1429,21 @@ export default defineFacet((host) => {
         stopStream: async () => {
           requireControl();
           const epoch = ++streamEpoch;
+          rotateSelectionAbort();
           const tracked = liveTracker.get(session, admitted.thing);
           userStoppedTaskId = isLiveTaskActive(tracked) ? (tracked?.taskId ?? null) : null;
+          userStoppedDeviceId = selectedRoute === "cloud" ? selectedDeviceId : null;
           selectedDeviceId = null;
           selectedRoute = null;
           latestFrame = null;
           activeCloudStreamUrl = null;
           activeCloudStreamApiUrl = null;
+          activeWatchDeviceId = null;
+          activeWatchApiUrl = null;
+          activeWatchConfigKey = null;
+          watchSettledKey = null;
+          cloudWorkspaces.clear();
+          cloudGeometries.clear();
           streamStatus = "idle";
           streamError = null;
           bump();
@@ -1000,19 +1467,29 @@ export default defineFacet((host) => {
             throw invalid("args", "Refresh screen is for Lusor Cloud phones. Local phones stream live automatically.");
           }
 
-          const runtime = buildRuntime(admitted.thing, stored.value.value, secrets, ctx);
+          const saved = stored.value.value;
+          const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
+          reconcileCloudConfig(cloudConfigKey(saved, runtime));
           if (!runtime.hasCloudApiKey) {
             throw invalid("args", "Configure a Lusor API key in Settings -> Lusor to capture a Cloud phone screenshot.");
           }
 
           if (selectedDeviceId !== target.id || selectedRoute !== "cloud") {
             const nextEpoch = ++streamEpoch;
+            rotateSelectionAbort();
             selectedDeviceId = target.id;
             selectedRoute = "cloud";
             latestFrame = null;
             activeCloudStreamUrl = null;
             activeCloudStreamApiUrl = null;
+            activeWatchDeviceId = null;
+            activeWatchApiUrl = null;
+            activeWatchConfigKey = null;
+            watchSettledKey = null;
             userStoppedTaskId = null;
+            userStoppedDeviceId = null;
+            cloudWorkspaces.clear();
+            cloudGeometries.clear();
             streamStatus = "idle";
             streamError = null;
             await stopActiveStream();
@@ -1032,8 +1509,10 @@ export default defineFacet((host) => {
                 return frameSeq;
               },
               fetchScreenshot: async () => {
+                const wsEntry = cloudWorkspaces.get(target.id);
+                const wsId = wsEntry !== undefined && wsEntry.epoch === requestEpoch ? wsEntry.workspaceId : undefined;
                 const shot = await runtime.withCloudClient((client) =>
-                  client.getDeviceScreenshot(target.id, cloudWorkspaces.get(target.id), signal),
+                  client.getDeviceScreenshot(target.id, wsId, signal),
                 );
                 const dims = parseImageDimensions(shot.bytes, MAX_LIVE_FRAME_BYTES);
                 if (!dims) {
@@ -1050,28 +1529,84 @@ export default defineFacet((host) => {
           } catch (error) {
             if (error instanceof LiveViewPermissionError) throw forbidden(error.message);
             if (error instanceof LiveViewValidationError) throw invalid("args", error.message);
-            throw error;
+            throw new Error(formatCloudControlError(error, [runtime.env.LUSOR_API_KEY]));
           }
 
           if (requestEpoch !== streamEpoch || selectedDeviceId !== target.id || instanceAbort.signal.aborted) {
             return snapshotState();
           }
+          updateCloudFramePairing(target.id, requestEpoch, frame.seq, null);
           latestFrame = frame;
           streamError = null;
-          if (activeCloudStreamUrl === null) {
+          if (activeCloudStreamUrl === null && activeWatchDeviceId === null) {
             streamStatus = "idle";
           }
           bump();
           return snapshotState();
         },
 
-        tap: async ({ deviceId, epoch, x, y }, ctx) => {
+        tap: async ({ deviceId, epoch, x, y, frameSeq: paintedFrameSeq, geometrySeq: paintedGeometrySeq }, ctx) => {
           requireControl();
           try {
             assertBoundSelection({ selectedDeviceId, streamEpoch }, { deviceId, epoch }, "tap");
           } catch (error) {
             if (error instanceof LiveViewValidationError) throw invalid("args", error.message);
             throw error;
+          }
+          if (selectedRoute === "cloud") {
+            const saved = stored.value.value;
+            const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
+            reconcileCloudConfig(cloudConfigKey(saved, runtime));
+            const currentSelectionSignal = selectionAbort.signal;
+            const signal = combineSignals(ctx.abortSignal, instanceAbort.signal, currentSelectionSignal);
+            try {
+              return await runBoundCloudControl<LusorCloudClient>({
+                action: "tap",
+                requested: {
+                  deviceId,
+                  epoch,
+                  frameSeq: paintedFrameSeq,
+                  geometrySeq: paintedGeometrySeq,
+                },
+                signal,
+                readState: () => readCloudControlState(ctx),
+                withCloudClient: runtime.withCloudClient,
+                validateBeforeClient: (ready) => {
+                  if (
+                    !mapCloudTapPoint(
+                      x,
+                      y,
+                      { width: ready.frame.width, height: ready.frame.height },
+                      ready.geometry,
+                    )
+                  ) {
+                    throw new LiveViewValidationError(
+                      "Tap coordinates are out of range or display geometry is unavailable.",
+                    );
+                  }
+                },
+                dispatch: async (client, ready, dispatchSignal) => {
+                  const mapped = mapCloudTapPoint(
+                    x,
+                    y,
+                    { width: ready.frame.width, height: ready.frame.height },
+                    ready.geometry,
+                  );
+                  if (!mapped) {
+                    throw new LiveViewValidationError(
+                      "Tap coordinates are out of range or display geometry is unavailable.",
+                    );
+                  }
+                  await client.tapCloudDevice(ready.workspaceId, deviceId, mapped.x, mapped.y, dispatchSignal);
+                },
+              });
+            } catch (error) {
+              if (error instanceof LiveViewValidationError) throw invalid("args", error.message);
+              if (currentSelectionSignal.aborted || instanceAbort.signal.aborted) {
+                throw invalid("args", "Phone selection changed before tap was sent.");
+              }
+              throw new Error(formatCloudControlError(error, [runtime.env.LUSOR_API_KEY]));
+            }
           }
           const localTarget = localDevices.get(deviceId);
           if (!localTarget) {
@@ -1081,7 +1616,7 @@ export default defineFacet((host) => {
             throw invalid("args", "Touch input on iOS Simulators requires connecting the Lusor WebDriverAgent runner.");
           }
           const runtime = buildRuntime(admitted.thing, stored.value.value, secrets, ctx);
-          const signal = combineSignals(ctx.abortSignal, instanceAbort.signal);
+          const signal = combineSignals(ctx.abortSignal, instanceAbort.signal, selectionAbort.signal);
           let deviceSize = cachedSizes.get(localTarget.id) ?? null;
           if (!deviceSize) {
             deviceSize = await queryLocalScreenSize(localTarget, { env: runtime.env, signal });
@@ -1119,6 +1654,31 @@ export default defineFacet((host) => {
             if (error instanceof LiveViewValidationError) throw invalid("args", error.message);
             throw error;
           }
+          if (selectedRoute === "cloud") {
+            const saved = stored.value.value;
+            const runtime = buildRuntime(admitted.thing, saved, secrets, ctx);
+            reconcileCloudConfig(cloudConfigKey(saved, runtime));
+            const currentSelectionSignal = selectionAbort.signal;
+            const signal = combineSignals(ctx.abortSignal, instanceAbort.signal, currentSelectionSignal);
+            try {
+              return await runBoundCloudControl<LusorCloudClient>({
+                action: "key",
+                requested: { deviceId, epoch },
+                signal,
+                readState: () => readCloudControlState(ctx),
+                withCloudClient: runtime.withCloudClient,
+                dispatch: async (client, ready, dispatchSignal) => {
+                  await client.pressCloudDeviceKey(ready.workspaceId, deviceId, key, dispatchSignal);
+                },
+              });
+            } catch (error) {
+              if (error instanceof LiveViewValidationError) throw invalid("args", error.message);
+              if (currentSelectionSignal.aborted || instanceAbort.signal.aborted) {
+                throw invalid("args", "Phone selection changed before key was sent.");
+              }
+              throw new Error(formatCloudControlError(error, [runtime.env.LUSOR_API_KEY]));
+            }
+          }
           const localTarget = localDevices.get(deviceId);
           if (!localTarget) {
             throw invalid("args", "Select a connected local Android phone or WebDriverAgent iPhone first.");
@@ -1127,7 +1687,7 @@ export default defineFacet((host) => {
             throw invalid("args", "Navigation buttons on iOS Simulators require connecting the Lusor WebDriverAgent runner.");
           }
           const runtime = buildRuntime(admitted.thing, stored.value.value, secrets, ctx);
-          const signal = combineSignals(ctx.abortSignal, instanceAbort.signal);
+          const signal = combineSignals(ctx.abortSignal, instanceAbort.signal, selectionAbort.signal);
           await sendLocalKey(localTarget, key, { env: runtime.env, signal });
           return { ok: true };
         },

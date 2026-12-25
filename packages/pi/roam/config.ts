@@ -35,6 +35,7 @@ export class CloudConfigValidationError extends Error {
 }
 
 const FOLLOWED_SET: ReadonlySet<string> = new Set(FOLLOWED_SHELL_VARS);
+const CLOUD_SHELL_VARS: ReadonlySet<FollowedShellVar> = new Set(["LUSOR_API_KEY", "LUSOR_API_URL"]);
 
 export function nonEmptyValue(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -64,6 +65,7 @@ export interface ShellEnvStore {
   notFollowed(names: readonly string[]): void;
   snapshot(): Readonly<Partial<Record<FollowedShellVar, string>>>;
   revision(): number;
+  cloudRevision(): number;
   subscribe(listener: () => void): () => void;
 }
 
@@ -72,9 +74,11 @@ export function createShellEnvStore(): ShellEnvStore {
   const values = new Map<FollowedShellVar, string>();
   const listeners = new Set<() => void>();
   let rev = 0;
+  let cloudRev = 0;
 
-  const notify = (): void => {
+  const notify = (cloudChanged: boolean): void => {
     rev += 1;
+    if (cloudChanged) cloudRev += 1;
     for (const listener of listeners) listener();
   };
 
@@ -86,20 +90,24 @@ export function createShellEnvStore(): ShellEnvStore {
       if (normalized === undefined) {
         if (prev === undefined) return;
         values.delete(name);
-        notify();
+        notify(CLOUD_SHELL_VARS.has(name));
         return;
       }
       if (prev === normalized) return;
       values.set(name, normalized);
-      notify();
+      notify(CLOUD_SHELL_VARS.has(name));
     },
     notFollowed(names) {
       let updated = false;
+      let cloudUpdated = false;
       for (const name of names) {
         if (!isFollowedShellVar(name)) continue;
-        if (values.delete(name)) updated = true;
+        if (values.delete(name)) {
+          updated = true;
+          if (CLOUD_SHELL_VARS.has(name)) cloudUpdated = true;
+        }
       }
-      if (updated) notify();
+      if (updated) notify(cloudUpdated);
     },
     snapshot() {
       const out: Partial<Record<FollowedShellVar, string>> = {};
@@ -109,6 +117,9 @@ export function createShellEnvStore(): ShellEnvStore {
     revision() {
       return rev;
     },
+    cloudRevision() {
+      return cloudRev;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -116,6 +127,19 @@ export function createShellEnvStore(): ShellEnvStore {
       };
     },
   };
+}
+
+export function buildCloudConfigKey(args: {
+  readonly saved: StoredCloudConfig;
+  readonly cloudShellRevision: number;
+  readonly hasCloudApiKey: boolean;
+  readonly apiBaseUrl: string | null;
+}): string {
+  const savedToken = nonEmptyValue(args.saved.secretToken);
+  if (savedToken !== undefined) {
+    return `saved:${savedToken}|${nonEmptyValue(args.saved.baseUrl) ?? ""}|${args.apiBaseUrl ?? ""}`;
+  }
+  return `shell:${args.cloudShellRevision}|${args.hasCloudApiKey ? "1" : "0"}|${args.apiBaseUrl ?? ""}`;
 }
 
 export function describeCloudConfig(

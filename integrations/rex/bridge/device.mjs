@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
+import { sanitizedChildEnv } from "./lusor.mjs";
 import { normalizeWdaUrl } from "./phones.mjs";
 
 export const ADB_KEYS = {
@@ -209,7 +210,7 @@ function execAdbShell(phone, args, timeout = 15_000) {
     execFile(
       phone.adb,
       ["-s", phone.serial, "shell", ...args.map(String)],
-      { encoding: "utf8", timeout },
+      { encoding: "utf8", timeout, env: sanitizedChildEnv() },
       (error, stdout, stderr) => {
         if (error) {
           const detail = stderr?.trim().split("\n").pop() || error.message;

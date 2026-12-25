@@ -30,6 +30,215 @@ export function canUseCloudScreenshotFallback(args: {
   return args.canControl && args.hasCloudApiKey;
 }
 
+export type CloudDisplayRotation = 0 | 1 | 2 | 3;
+
+export interface CloudDisplayGeometry {
+  readonly displayWidth: number;
+  readonly displayHeight: number;
+  readonly rotation: CloudDisplayRotation;
+}
+
+export interface CloudGeometryRecord {
+  readonly epoch: number;
+  readonly geometrySeq: number;
+  readonly geometry: CloudDisplayGeometry;
+  readonly pairedFromFrameSeq?: number | null;
+}
+
+export interface CloudWorkspaceRecord {
+  readonly epoch: number;
+  readonly workspaceId: string;
+}
+
+export interface PaintedLiveFrame extends LiveFrameTarget {
+  readonly geometrySeq: number | null;
+}
+
+export function sameCloudDisplayGeometry(
+  a: CloudDisplayGeometry | null | undefined,
+  b: CloudDisplayGeometry | null | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.displayWidth === b.displayWidth &&
+    a.displayHeight === b.displayHeight &&
+    a.rotation === b.rotation
+  );
+}
+
+export function applyCloudGeometryUpdate(args: {
+  readonly existing: CloudGeometryRecord | undefined;
+  readonly epoch: number;
+  readonly nextGeometry: CloudDisplayGeometry | null;
+  readonly nextSeq: () => number;
+}): CloudGeometryRecord | null {
+  if (args.nextGeometry === null) {
+    return null;
+  }
+  if (
+    args.existing !== undefined &&
+    args.existing.epoch === args.epoch &&
+    sameCloudDisplayGeometry(args.existing.geometry, args.nextGeometry)
+  ) {
+    return args.existing;
+  }
+  return {
+    epoch: args.epoch,
+    geometrySeq: args.nextSeq(),
+    geometry: args.nextGeometry,
+    pairedFromFrameSeq: null,
+  };
+}
+
+export function recordCloudFramePairing(args: {
+  readonly existing: CloudGeometryRecord | undefined;
+  readonly epoch: number;
+  readonly frameSeq: number;
+  readonly pairedGeometrySeq: number | null;
+}): CloudGeometryRecord | undefined {
+  const { existing, epoch, frameSeq, pairedGeometrySeq } = args;
+  if (existing === undefined || existing.epoch !== epoch) {
+    return existing;
+  }
+  if (pairedGeometrySeq === null || pairedGeometrySeq !== existing.geometrySeq) {
+    return existing.pairedFromFrameSeq === null ? existing : { ...existing, pairedFromFrameSeq: null };
+  }
+  if (typeof existing.pairedFromFrameSeq === "number" && existing.pairedFromFrameSeq > 0) {
+    return existing;
+  }
+  return {
+    ...existing,
+    pairedFromFrameSeq: frameSeq,
+  };
+}
+
+export function isPaintedCloudFrameTapReady(args: {
+  readonly canControl: boolean;
+  readonly cloudTapReady: boolean;
+  readonly selectedDeviceId: string | null;
+  readonly streamEpoch: number;
+  readonly serverFrame: PaintedLiveFrame | null;
+  readonly paintedFrame: PaintedLiveFrame | null;
+}): boolean {
+  if (!args.canControl || !args.cloudTapReady || args.selectedDeviceId === null) {
+    return false;
+  }
+  if (args.serverFrame === null || args.paintedFrame === null) {
+    return false;
+  }
+  if (
+    args.serverFrame.deviceId !== args.selectedDeviceId ||
+    args.serverFrame.epoch !== args.streamEpoch ||
+    args.paintedFrame.deviceId !== args.selectedDeviceId ||
+    args.paintedFrame.epoch !== args.streamEpoch
+  ) {
+    return false;
+  }
+  return (
+    args.serverFrame.geometrySeq !== null &&
+    args.serverFrame.geometrySeq > 0 &&
+    args.paintedFrame.geometrySeq === args.serverFrame.geometrySeq &&
+    args.paintedFrame.seq <= args.serverFrame.seq
+  );
+}
+
+export function pairCloudFrameGeometry(args: {
+  readonly geometryRecord: CloudGeometryRecord | undefined;
+  readonly epoch: number;
+  readonly frameGeometry: CloudDisplayGeometry | null | undefined;
+}): { readonly geometry: CloudDisplayGeometry | null; readonly geometrySeq: number | null } {
+  if (
+    args.geometryRecord !== undefined &&
+    args.geometryRecord.epoch === args.epoch &&
+    args.frameGeometry !== null &&
+    args.frameGeometry !== undefined &&
+    sameCloudDisplayGeometry(args.geometryRecord.geometry, args.frameGeometry)
+  ) {
+    return {
+      geometry: args.frameGeometry,
+      geometrySeq: args.geometryRecord.geometrySeq,
+    };
+  }
+  return { geometry: null, geometrySeq: null };
+}
+
+export function isCloudTapReady(args: {
+  readonly canControl: boolean;
+  readonly selectedRoute: string | null;
+  readonly selectedDeviceId: string | null;
+  readonly selectedDeviceConnected: boolean;
+  readonly hasCloudApiKey: boolean;
+  readonly workspaceId: string | null | undefined;
+  readonly geometryEpoch: number | null | undefined;
+  readonly geometrySeq: number | null | undefined;
+  readonly geometry: CloudDisplayGeometry | null | undefined;
+  readonly streamEpoch: number;
+  readonly frame: Pick<LiveFrameRecord, "epoch" | "deviceId" | "geometrySeq" | "geometry"> | null;
+}): boolean {
+  return (
+    args.canControl &&
+    args.selectedRoute === "cloud" &&
+    args.selectedDeviceId !== null &&
+    args.selectedDeviceConnected &&
+    args.hasCloudApiKey &&
+    typeof args.workspaceId === "string" &&
+    args.workspaceId.trim().length > 0 &&
+    args.geometryEpoch === args.streamEpoch &&
+    typeof args.geometrySeq === "number" &&
+    args.geometrySeq > 0 &&
+    args.geometry !== null &&
+    args.geometry !== undefined &&
+    args.frame !== null &&
+    args.frame.epoch === args.streamEpoch &&
+    args.frame.deviceId === args.selectedDeviceId &&
+    args.frame.geometrySeq === args.geometrySeq &&
+    sameCloudDisplayGeometry(args.frame.geometry, args.geometry)
+  );
+}
+
+export type CloudIdleWatchDecision =
+  | { readonly kind: "skip" }
+  | { readonly kind: "offline"; readonly deviceName: string }
+  | { readonly kind: "watch"; readonly deviceId: string; readonly apiUrl: string };
+
+export function resolveCloudIdleWatchDecision(args: {
+  readonly canControl: boolean;
+  readonly hasCloudApiKey: boolean;
+  readonly apiBaseUrl: string | null | undefined;
+  readonly selectedRoute: string | null;
+  readonly selectedDeviceId: string | null;
+  readonly selectedDevice: { readonly id: string; readonly name: string; readonly route: string; readonly connected: boolean } | null;
+  readonly userStoppedDeviceId: string | null;
+  readonly streamEpoch: number;
+  readonly watchSettledKey: string | null;
+}): CloudIdleWatchDecision {
+  if (args.selectedRoute !== "cloud" || args.selectedDeviceId === null) {
+    return { kind: "skip" };
+  }
+  if (!args.canControl || !args.hasCloudApiKey) {
+    return { kind: "skip" };
+  }
+  if (args.userStoppedDeviceId !== null && args.userStoppedDeviceId === args.selectedDeviceId) {
+    return { kind: "skip" };
+  }
+  const apiUrl = normalizeLiveViewApiUrl(args.apiBaseUrl);
+  if (apiUrl === null) {
+    return { kind: "skip" };
+  }
+  if (args.selectedDevice === null || args.selectedDevice.route !== "cloud" || args.selectedDevice.id !== args.selectedDeviceId) {
+    return { kind: "skip" };
+  }
+  if (!args.selectedDevice.connected) {
+    return { kind: "offline", deviceName: args.selectedDevice.name };
+  }
+  const watchKey = `${args.streamEpoch}:${args.selectedDeviceId}:${apiUrl}`;
+  if (args.watchSettledKey === watchKey) {
+    return { kind: "skip" };
+  }
+  return { kind: "watch", deviceId: args.selectedDeviceId, apiUrl };
+}
+
 export type CloudLiveViewBootstrapDecision =
   | { readonly kind: "refuse" }
   | { readonly kind: "start"; readonly apiUrl: string; readonly allowScreenshotFallback: boolean };
@@ -168,6 +377,8 @@ export interface LiveFrameRecord extends LiveFrameTarget {
   readonly bytes: Uint8Array;
   readonly byteLength: number;
   readonly updatedAt: number;
+  readonly geometry?: CloudDisplayGeometry | null;
+  readonly geometrySeq?: number | null;
 }
 
 export interface LiveFrameReadResult extends LiveFrameTarget {
@@ -175,6 +386,7 @@ export interface LiveFrameReadResult extends LiveFrameTarget {
   readonly width: number;
   readonly height: number;
   readonly bytes: Uint8Array;
+  readonly geometrySeq: number | null;
 }
 
 export interface LiveSelectionSnapshot {
@@ -221,6 +433,8 @@ export function selectBoundLiveFrame(
     width: latestFrame.width,
     height: latestFrame.height,
     bytes: latestFrame.bytes,
+    geometrySeq:
+      typeof latestFrame.geometrySeq === "number" && latestFrame.geometrySeq > 0 ? latestFrame.geometrySeq : null,
   };
 }
 
@@ -236,6 +450,188 @@ export function assertBoundSelection(
   ) {
     throw new LiveViewValidationError(`Phone selection changed before ${action} was sent.`);
   }
+}
+
+export interface CloudControlStateSnapshot {
+  readonly aborted: boolean;
+  readonly selectedDeviceId: string | null;
+  readonly selectedRoute: string | null;
+  readonly streamEpoch: number;
+  readonly selectedDeviceConnected: boolean;
+  readonly selectedDeviceName: string | null;
+  readonly hasCloudApiKey: boolean;
+  readonly apiBaseUrl: string | null;
+  readonly configKey: string;
+  readonly workspace: CloudWorkspaceRecord | undefined;
+  readonly geometry: CloudGeometryRecord | undefined;
+  readonly latestFrame: LiveFrameRecord | null;
+}
+
+export interface VerifiedCloudControlContext {
+  readonly workspaceId: string;
+  readonly geometry: CloudDisplayGeometry;
+  readonly geometrySeq: number;
+  readonly frame: LiveFrameRecord;
+}
+
+export function assertCloudControlReady(args: {
+  readonly state: CloudControlStateSnapshot;
+  readonly requested: {
+    readonly deviceId: string;
+    readonly epoch: number;
+    readonly frameSeq?: number;
+    readonly geometrySeq?: number;
+  };
+  readonly action: "tap" | "key";
+  readonly expectedConfigKey: string;
+  readonly expectedApiBaseUrl: string;
+  readonly expectedGeometrySeq?: number;
+  readonly signal?: AbortSignal;
+}): VerifiedCloudControlContext {
+  const { state, requested, action } = args;
+  assertBoundSelection(
+    { selectedDeviceId: state.selectedDeviceId, streamEpoch: state.streamEpoch },
+    requested,
+    action,
+  );
+  if (state.selectedRoute !== "cloud") {
+    throw new LiveViewValidationError(`Phone selection changed before ${action} was sent.`);
+  }
+  if (!state.hasCloudApiKey || state.apiBaseUrl === null) {
+    throw new LiveViewValidationError(
+      action === "tap"
+        ? "Configure a Lusor API key in Settings -> Lusor to tap a Cloud phone."
+        : "Configure a Lusor API key in Settings -> Lusor to control a Cloud phone.",
+    );
+  }
+  if (state.configKey !== args.expectedConfigKey || state.apiBaseUrl !== args.expectedApiBaseUrl) {
+    throw new LiveViewValidationError(`Lusor Cloud settings changed before ${action} was sent.`);
+  }
+  if (state.aborted || args.signal?.aborted) {
+    throw new LiveViewValidationError(`Live View closed or selection changed before ${action} was sent.`);
+  }
+  if (!state.selectedDeviceConnected) {
+    throw new LiveViewValidationError(
+      `${state.selectedDeviceName ?? requested.deviceId} is offline. Reconnect or resume it in Lusor Dashboard.`,
+    );
+  }
+  const workspaceId =
+    state.workspace !== undefined && state.workspace.epoch === requested.epoch
+      ? state.workspace.workspaceId.trim()
+      : "";
+  if (workspaceId.length === 0) {
+    throw new LiveViewValidationError("Cloud workspace is not ready for this stream yet.");
+  }
+  const geoEntry = state.geometry;
+  if (!geoEntry || geoEntry.epoch !== requested.epoch) {
+    throw new LiveViewValidationError("Cloud phone display geometry is not ready yet.");
+  }
+  if (args.expectedGeometrySeq !== undefined && geoEntry.geometrySeq !== args.expectedGeometrySeq) {
+    throw new LiveViewValidationError(`Cloud phone screen geometry changed before ${action} was sent.`);
+  }
+  const boundFrame =
+    state.latestFrame !== null &&
+    state.latestFrame.epoch === requested.epoch &&
+    state.latestFrame.deviceId === requested.deviceId
+      ? state.latestFrame
+      : null;
+  if (!boundFrame) {
+    throw new LiveViewValidationError("Cloud phone screen frame is not ready yet.");
+  }
+  if (
+    boundFrame.geometrySeq !== geoEntry.geometrySeq ||
+    !boundFrame.geometry ||
+    !sameCloudDisplayGeometry(boundFrame.geometry, geoEntry.geometry)
+  ) {
+    throw new LiveViewValidationError("Cloud phone screen geometry updated; wait for the next frame.");
+  }
+  if (action === "tap") {
+    if (
+      typeof requested.geometrySeq !== "number" ||
+      !Number.isInteger(requested.geometrySeq) ||
+      requested.geometrySeq < 1
+    ) {
+      throw new LiveViewValidationError("Cloud phone tap requires paired screen geometry; wait for the next frame.");
+    }
+    if (requested.geometrySeq !== geoEntry.geometrySeq) {
+      throw new LiveViewValidationError("Cloud phone screen geometry updated; wait for the next frame.");
+    }
+    if (
+      typeof requested.frameSeq !== "number" ||
+      !Number.isInteger(requested.frameSeq) ||
+      requested.frameSeq < 1
+    ) {
+      throw new LiveViewValidationError("Cloud phone tap requires a painted screen frame; wait for the next frame.");
+    }
+    if (geoEntry.pairedFromFrameSeq === null) {
+      throw new LiveViewValidationError("Cloud phone screen geometry updated; wait for the next frame.");
+    }
+    const minPairedFrameSeq =
+      typeof geoEntry.pairedFromFrameSeq === "number" && geoEntry.pairedFromFrameSeq > 0
+        ? geoEntry.pairedFromFrameSeq
+        : boundFrame.seq;
+    if (requested.frameSeq < minPairedFrameSeq || requested.frameSeq > boundFrame.seq) {
+      throw new LiveViewValidationError("Cloud phone screen updated before tap was sent; wait for the next frame.");
+    }
+  }
+  return {
+    workspaceId,
+    geometry: boundFrame.geometry,
+    geometrySeq: geoEntry.geometrySeq,
+    frame: boundFrame,
+  };
+}
+
+export async function runBoundCloudControl<TClient>(args: {
+  readonly action: "tap" | "key";
+  readonly requested: {
+    readonly deviceId: string;
+    readonly epoch: number;
+    readonly frameSeq?: number;
+    readonly geometrySeq?: number;
+  };
+  readonly signal: AbortSignal;
+  readonly readState: () => CloudControlStateSnapshot;
+  readonly withCloudClient: <T>(fn: (client: TClient) => Promise<T>) => Promise<T>;
+  readonly validateBeforeClient?: (ready: VerifiedCloudControlContext) => void;
+  readonly dispatch: (client: TClient, ready: VerifiedCloudControlContext, signal: AbortSignal) => Promise<void>;
+}): Promise<{ readonly ok: true }> {
+  const initialState = args.readState();
+  const expectedConfigKey = initialState.configKey;
+  const expectedApiBaseUrl = initialState.apiBaseUrl ?? "";
+  const initialReady = assertCloudControlReady({
+    state: initialState,
+    requested: args.requested,
+    action: args.action,
+    expectedConfigKey,
+    expectedApiBaseUrl,
+    signal: args.signal,
+  });
+  args.validateBeforeClient?.(initialReady);
+
+  await args.withCloudClient(async (client) => {
+    const liveReady = assertCloudControlReady({
+      state: args.readState(),
+      requested: args.requested,
+      action: args.action,
+      expectedConfigKey,
+      expectedApiBaseUrl,
+      expectedGeometrySeq: args.action === "tap" ? initialReady.geometrySeq : undefined,
+      signal: args.signal,
+    });
+    await args.dispatch(client, liveReady, args.signal);
+  });
+
+  const afterState = args.readState();
+  assertBoundSelection(
+    { selectedDeviceId: afterState.selectedDeviceId, streamEpoch: afterState.streamEpoch },
+    args.requested,
+    args.action,
+  );
+  if (afterState.aborted || args.signal.aborted || afterState.selectedRoute !== "cloud") {
+    throw new LiveViewValidationError(`Phone selection changed before ${args.action} completed.`);
+  }
+  return { ok: true };
 }
 
 export function shouldPaintLiveFrame(args: {

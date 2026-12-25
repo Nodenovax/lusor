@@ -4,12 +4,40 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.9 (2026-12-25)
+
+### Added
+
+- **Native Rust crates and CLI (`crates/lusor-format`, `crates/lusor-drivers`, `crates/lusor-cli`, MIT).** Added a zero-`unsafe` MIT Cargo workspace with `@lusor/format` parity (`wasm32` clean), Android `adb`/`uiautomator` and iPhone WDA drivers, and a `3.75 MiB` static `lusor` CLI binary (`1.17 ms` median cold `--version` startup).
+- **Experimental Blood port and 3-way benchmarks (`experimental/lusor-blood/`, MIT).** Added a pure Blood (`0.0.22`) pre-alpha port of the deterministic Lusor Local core (`1.25 MiB` stripped binary, `1.04 ms` cold start) with reproducible TypeScript vs Rust vs Blood benchmarks and byte-exact SHA-256 parity.
+- **Raycast extension (`integrations/raycast/`, MIT).** Added the open-source macOS Raycast extension on `@lusor/sdk@2.3.0` with live task steps, inline screenshots, and recent tasks.
+- **Korean docs, onboarding, and examples (`docs/ko/`, `onboarding.ko.md`, `examples/**/README.ko.md`).** Added 129 Korean documentation pages with Mintlify's language switcher, Korean onboarding and 14 example guides, and the tightened 7-tool Claude Directory MCP guide (`docs/connect/claude-directory.mdx`).
+- **iPhone picker-wheel `fill` (`packages/local`, `lusor-ai@0.2.9`).** Let iPhone `fill` set `XCUIElementTypePickerWheel` values via WebDriverAgent `set_value`. [#94](https://github.com/lusor-ai/lusor/pull/94) by [@pavel-zolotov](https://github.com/pavel-zolotov).
+
+### Security
+
+- **Hybrid send guard and user-confirmed override (`packages/local`, `apps/agent-service`, `lusor-ai@0.2.9`).** Added explicit `irreversible` marking, an 8-language backstop, local BYOK confirmation checking, and closed-vocabulary single-use screen-scoped send overrides.
+
+### Fixed
+
+- **RexPhone discovery and public CI stability (`integrations/rex/`).** Prevented host `adb` daemon hangs in RexPhone device discovery and tests.
+
 ## 0.7.8 (2026-12-25)
 
-- **Korean skills catalog, CLI language flags, and Korean README (`skills/`, `kits/`, `plugins/lusor/`, `packages/cli`, `apps/agent-service`, `README.ko.md`, `lusor-ai@0.2.8`).** Added Korean translations (`SKILL.ko.md`, 12 translated reference guides, and `README.ko.md`) across all 38 verified app skills, public Kits, and core plugin skills, completed the 1:1 Korean `README.ko.md` with the top `English | 한국어 (Korean)` selector, and added `lusor skills list|install --lang en|ko` plus `--lang en|ko` runtime selection in `lusor-ai@0.2.8` and `apps/agent-service`.
-- **Read-to-Mobile Data API, SDK 2.3.0, and Cloud API docs (`packages/sdk`, `packages/sdk-python`, `docs/`).** Shipped `@lusor/sdk@2.3.0`, added the Read-to-Mobile `/v1/data/*` and dual-platform Tier 2 entry to `docs/changelog.mdx`, added the standalone read-only Claude Search MCP guide (`docs/connect/claude-search.mdx`), and synced OpenAPI and SDK types for multi-region Cloud Android locations and prepaid device routes.
-- **Local safety and test stability (`packages/local`, `lusor-ai@0.2.8`).** Updated local destination checks (`send-guard`) to inspect enclosing clickable controls for suggested-reply chips and multi-word labelled icon buttons, and serialized `adb.test.ts` stub argv logging with a POSIX-atomic `mkdir` lock.
+### Added
+
+- **Korean skills catalog and CLI language flags (`skills/`, `kits/`, `plugins/lusor/`, `packages/cli`, `apps/agent-service`, `lusor-ai@0.2.8`).** Added Korean translations (`SKILL.ko.md`, 12 translated reference guides, and `README.ko.md`) across all 38 verified app skills, public Kits, and core plugin skills, plus `lusor skills list|install --lang en|ko` and `--lang en|ko` runtime selection.
+- **Full Korean README (`README.ko.md`, `README.md`).** Completed the 1:1 Korean `README.ko.md` with the top `English | 한국어 (Korean)` language switcher.
+- **Read-to-Mobile Data API, SDK 2.3.0, and Cloud API docs (`packages/sdk`, `packages/sdk-python`, `docs/`).** Shipped `@lusor/sdk@2.3.0`, documented the Read-to-Mobile `/v1/data/*` and dual-platform Tier 2 launch in `docs/changelog.mdx`, added the standalone read-only Claude Search MCP guide (`docs/connect/claude-search.mdx`), and synced OpenAPI and SDK types for multi-region Cloud Android locations and prepaid device routes.
 - **Community app skills (`skills-unverified/`).** Added community-contributed skills for Fossify Notes, Duolingo, and Obsidian.
+
+### Security
+
+- **Local destination check hardening (`packages/local`, `lusor-ai@0.2.8`).** Updated local destination checks (`send-guard`) to inspect enclosing clickable controls, sibling chip labels, and multi-word labelled icon buttons so suggested-reply chips trigger destination verification. Reported by [@dprolificanthropos](https://github.com/dprolificanthropos).
+
+### Fixed
+
+- **macOS and Linux Bash test stability (`packages/local`, `lusor-ai@0.2.8`).** Fixed concurrent test flakes in the local Android `adb` test suite on macOS and Linux Bash.
 
 ## 0.7.7 (2026-12-24)
 

@@ -715,7 +715,12 @@ export function createGuardedScreenDriver(raw: PresenceDriver, cfg: ScreenGuardC
 
     if (req.beforeSend) await req.beforeSend();
 
-    const sentParams = req.dispatchParams ?? req.params;
+    const rawSentParams = req.dispatchParams ?? req.params;
+    let sentParams = rawSentParams;
+    if ("irreversible" in rawSentParams) {
+      const { irreversible: _irreversible, ...rest } = rawSentParams;
+      sentParams = rest;
+    }
     const payload = {
       verb: req.verb,
       params: req.settleMaxMs && req.settleMaxMs > 0 ? { ...sentParams, settle_max_ms: req.settleMaxMs } : sentParams,

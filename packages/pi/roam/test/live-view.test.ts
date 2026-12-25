@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
+import type { ChildProcess, spawn as spawnType } from "node:child_process";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import type { Duplex } from "node:stream";
+import { PassThrough, type Duplex } from "node:stream";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { stripCloudCredentialsFromEnv } from "../config.ts";
+import { buildCloudConfigKey, createShellEnvStore, stripCloudCredentialsFromEnv } from "../config.ts";
 import {
   buildAndroidExecEnv,
   buildEmulatorScreenshotRequest,
@@ -24,48 +26,64 @@ import {
   extractProtobufImageField,
   findEmulatorGrpcTarget,
   mapClickToDeviceCoords,
+  mapCloudTapPoint,
   mapNormalizedPointToDevice,
   orientDeviceSize,
   parseAdbDevicesOutput,
+  parseCloudDisplayGeometry,
   parseCloudRelayPackets,
   parseEmulatorIni,
   parseImageDimensions,
   parseSimctlBootedDevices,
   parseWdaStatus,
   startCloudFrameStream,
+  startCloudWatchFrameStream,
   startLocalFrameStream,
   validateCloudStreamWsUrl,
   validateWdaUrl,
   type CapturedFrame,
   type CloudCapturedFrame,
+  type CloudDisplayGeometry,
+  type CloudWatchStreamMeta,
   type LocalStreamDevice,
 } from "../live-stream.ts";
 import {
+  applyCloudGeometryUpdate,
   assertBoundSelection,
+  assertCloudControlReady,
   canUseCloudScreenshotFallback,
   captureBoundCloudScreenshot,
   createSessionLiveTracker,
   evaluateLiveViewAdmission,
   extractLiveViewToken,
   hasFetchedLiveFrame,
+  isCloudTapReady,
   isLiveTaskActive,
+  isPaintedCloudFrameTapReady,
   LIVE_VIEW_CSP,
   LiveViewPermissionError,
   LiveViewValidationError,
   MAX_LIVE_FRAME_BYTES,
+  pairCloudFrameGeometry,
+  recordCloudFramePairing,
   resolveCloudFrameDeviceBinding,
+  resolveCloudIdleWatchDecision,
   resolveCloudLiveViewBootstrap,
+  runBoundCloudControl,
   selectBoundLiveFrame,
   shouldPaintLiveFrame,
   stopTrackedLiveTask,
   validateLiveViewUrl,
+  type CloudControlStateSnapshot,
+  type CloudGeometryRecord,
+  type CloudWorkspaceRecord,
   type LiveFrameRecord,
   type LiveFrameTarget,
   type SessionLiveTask,
   type SessionLiveTaskPatch,
   type TrackedLiveScreenshotInput,
 } from "../live-tracker.ts";
-import { LusorCloudClient } from "../lusor-client.ts";
+import { LusorApiError, LusorCloudClient } from "../lusor-client.ts";
 import { createLusorService } from "../service.ts";
 
 const ROAM_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -2495,7 +2513,7 @@ describe("Cloud native relay streaming, chat screenshots, refresh RPC, and ifram
     assert.ok(serverSource.includes("isTaskActive: isCloudTaskStillActive"));
     assert.ok(
       serverSource.includes(
-        "client.getDeviceScreenshot(binding.deviceId, cloudWorkspaces.get(binding.deviceId), sig, undefined, 0)",
+        "client.getDeviceScreenshot(binding.deviceId, wsId, sig, undefined, 0)",
       ),
     );
 
@@ -3254,5 +3272,1719 @@ describe("Cloud native relay streaming, chat screenshots, refresh RPC, and ifram
       clearInterval(keepAlive);
       rmSync(tempBin, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Idle Cloud watch-only streaming (v3), Cloud display geometry, and metered tap/key gates", () => {
+  it("parses live_start and video_format display geometry strictly and rejects malformed rotations or missing dimensions", () => {
+    assert.deepEqual(
+      parseCloudDisplayGeometry({
+        action: "live_start",
+        display_width: 1080,
+        display_height: 2400,
+        rotation: 0,
+      }),
+      { displayWidth: 1080, displayHeight: 2400, rotation: 0 },
+    );
+    assert.deepEqual(
+      parseCloudDisplayGeometry({
+        type: "video_format",
+        display_width: 1179,
+        display_height: 2556,
+        rotation: 3,
+      }),
+      { displayWidth: 1179, displayHeight: 2556, rotation: 3 },
+    );
+    assert.deepEqual(
+      parseCloudDisplayGeometry({
+        action: "live_start",
+        display_width: 1080,
+        display_height: 2400,
+      }),
+      { displayWidth: 1080, displayHeight: 2400, rotation: 0 },
+    );
+    assert.deepEqual(
+      parseCloudDisplayGeometry({
+        action: "video_format",
+        display_width: 1080,
+        display_height: 2400,
+        rotation: null,
+      }),
+      { displayWidth: 1080, displayHeight: 2400, rotation: 0 },
+    );
+
+    for (const bad of [
+      null,
+      undefined,
+      "live_start",
+      { action: "other", display_width: 1080, display_height: 2400, rotation: 0 },
+      { action: "live_start", width: 720, height: 1280 },
+      { action: "live_start", display_width: 0, display_height: 2400, rotation: 0 },
+      { action: "live_start", display_width: 1080, display_height: -1, rotation: 0 },
+      { action: "live_start", display_width: Number.NaN, display_height: 2400, rotation: 0 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: 90 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: 180 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: 270 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: -1 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: 4 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: 1.5 },
+      { action: "video_format", display_width: 1080, display_height: 2400, rotation: "1" },
+    ]) {
+      assert.equal(parseCloudDisplayGeometry(bad), null, `Expected null geometry for ${JSON.stringify(bad)}`);
+    }
+  });
+
+  it("maps Cloud tap coordinates with rotation-aware parity to device-coords.js and never falls back to capture dimensions", () => {
+    const portraitFrame = { width: 720, height: 1600 };
+    const landscapeFrame = { width: 1600, height: 720 };
+
+    assert.deepEqual(
+      mapCloudTapPoint(0.5, 0.25, portraitFrame, { displayWidth: 1080, displayHeight: 2400, rotation: 0 }),
+      { x: 540, y: 600 },
+    );
+
+    assert.deepEqual(
+      mapCloudTapPoint(0.2, 0.3, portraitFrame, { displayWidth: 2400, displayHeight: 1080, rotation: 1 }),
+      { x: Math.round((1 - 0.3) * 2400), y: Math.round(0.2 * 1080) },
+    );
+    assert.deepEqual(
+      mapCloudTapPoint(0.2, 0.3, landscapeFrame, { displayWidth: 2400, displayHeight: 1080, rotation: 1 }),
+      { x: Math.round(0.2 * 2400), y: Math.round(0.3 * 1080) },
+    );
+
+    assert.deepEqual(
+      mapCloudTapPoint(0.2, 0.3, portraitFrame, { displayWidth: 1080, displayHeight: 2400, rotation: 2 }),
+      { x: Math.round(0.2 * 1080), y: Math.round(0.3 * 2400) },
+    );
+
+    assert.deepEqual(
+      mapCloudTapPoint(0.2, 0.3, portraitFrame, { displayWidth: 2400, displayHeight: 1080, rotation: 3 }),
+      { x: Math.round(0.3 * 2400), y: Math.round((1 - 0.2) * 1080) },
+    );
+    assert.deepEqual(
+      mapCloudTapPoint(0.2, 0.3, landscapeFrame, { displayWidth: 2400, displayHeight: 1080, rotation: 3 }),
+      { x: Math.round(0.2 * 2400), y: Math.round(0.3 * 1080) },
+    );
+
+    assert.equal(mapCloudTapPoint(0.5, 0.5, portraitFrame, null), null);
+    assert.equal(mapCloudTapPoint(0.5, 0.5, portraitFrame, undefined), null);
+    assert.equal(
+      mapCloudTapPoint(0.5, 0.5, null, { displayWidth: 1080, displayHeight: 2400, rotation: 0 }),
+      null,
+    );
+    assert.equal(
+      mapCloudTapPoint(-0.01, 0.5, portraitFrame, { displayWidth: 1080, displayHeight: 2400, rotation: 0 }),
+      null,
+    );
+    assert.equal(
+      mapCloudTapPoint(0.5, 1.01, portraitFrame, { displayWidth: 1080, displayHeight: 2400, rotation: 0 }),
+      null,
+    );
+    assert.equal(
+      mapCloudTapPoint(Number.NaN, 0.5, portraitFrame, { displayWidth: 1080, displayHeight: 2400, rotation: 0 }),
+      null,
+    );
+  });
+
+  it("streams idle Cloud phones watch-only over WebSocket, sends only auth frame, parses geometry, never puts ticket in URL, and never polls screenshots", async () => {
+    const tempBin = mkdtempSync(join(tmpdir(), "lusor-cloud-watch-"));
+    const decodedPng = makeMinimalPng(720, 1280);
+    const pngPath = join(tempBin, "watch-frame.png");
+    const envLog = join(tempBin, "ffmpeg-env.log");
+    writeFileSync(pngPath, decodedPng);
+    const fakeFfmpeg = join(tempBin, "ffmpeg");
+    writeFileSync(
+      fakeFfmpeg,
+      [
+        "#!/bin/sh",
+        `printf '%s' "\${LUSOR_API_KEY:-}" > "${envLog}"`,
+        "/bin/dd bs=1 count=1 >/dev/null 2>&1 || /usr/bin/dd bs=1 count=1 >/dev/null 2>&1 || exit 1",
+        `/bin/cat "${pngPath}"`,
+        "exec /bin/cat >/dev/null",
+      ].join("\n") + "\n",
+    );
+    chmodSync(fakeFfmpeg, 0o755);
+
+    const watchTicket = "v3-watch-secret-ticket-999";
+    let seenWsPath = "";
+    const clientMessages: string[] = [];
+    let wsClosedCount = 0;
+    const sockets = new Set<Duplex>();
+
+    const server = http.createServer((_req, res) => {
+      res.writeHead(404);
+      res.end();
+    });
+    server.on("upgrade", (req, socket) => {
+      sockets.add(socket);
+      seenWsPath = req.url ?? "";
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        wsClosedCount += 1;
+        sockets.delete(socket);
+      });
+      const key = req.headers["sec-websocket-key"];
+      assert.equal(typeof key, "string");
+      const wsMagicGuid = ["258EAFA5", "E914", "47DA", "95CA", "C5AB0DC85B11"].join("-");
+      const accept = createHash("sha1")
+        .update(`${key}${wsMagicGuid}`)
+        .digest("base64");
+      socket.write(
+        [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${accept}`,
+          "",
+          "",
+        ].join("\r\n"),
+      );
+      let authed = false;
+      socket.on("data", (chunk: Buffer) => {
+        if ((chunk[0]! & 0x0f) === 0x08) {
+          socket.write(encodeWsFrame(0x8, Buffer.alloc(0)));
+          socket.end();
+          return;
+        }
+        const text = decodeMaskedClientWsText(chunk);
+        if (text) clientMessages.push(text);
+        if (!authed) {
+          authed = true;
+          socket.write(
+            encodeWsFrame(
+              0x1,
+              Buffer.from(
+                JSON.stringify({
+                  action: "live_start",
+                  type: "live_start",
+                  device_id: "cloud-idle-1",
+                  width: 720,
+                  height: 1280,
+                  display_width: 1080,
+                  display_height: 2400,
+                  rotation: 0,
+                }),
+              ),
+            ),
+          );
+          socket.write(
+            encodeWsFrame(
+              0x1,
+              Buffer.from(
+                JSON.stringify({
+                  action: "video_format",
+                  type: "video_format",
+                  device_id: "cloud-idle-1",
+                  display_width: 2400,
+                  display_height: 1080,
+                  rotation: 1,
+                }),
+              ),
+            ),
+          );
+          const cfg = makeRelayPacket(1n << 63n, Buffer.from([0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e]));
+          const idr = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x84]));
+          socket.write(encodeWsFrame(0x2, cfg));
+          socket.write(encodeWsFrame(0x2, idr));
+        }
+      });
+    });
+
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const loopbackWsUrl = `ws://127.0.0.1:${address.port}`;
+    const allowLoopbackWs = (raw: unknown): string | null =>
+      typeof raw === "string" && raw === loopbackWsUrl ? raw : null;
+
+    try {
+      let seenViewerId = "";
+      let seenMeta: CloudWatchStreamMeta | undefined;
+      const seenGeometries: (CloudDisplayGeometry | null)[] = [];
+      const frames: CloudCapturedFrame[] = [];
+      const statuses: { status: string; error: string | null }[] = [];
+      let handle!: ReturnType<typeof startCloudWatchFrameStream>;
+
+      const gotFrame = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("Timed out waiting for watch-only Cloud frame")), 5_000);
+        handle = startCloudWatchFrameStream({
+          deviceId: "cloud-idle-1",
+          apiUrl: "https://api.lusor.ai",
+          validateWsUrl: allowLoopbackWs,
+          signal: new AbortController().signal,
+          env: { PATH: tempBin, LUSOR_API_KEY: "lus_must_not_reach_ffmpeg" },
+          minIntervalMs: 0,
+          mintTicket: async (viewerId) => {
+            seenViewerId = viewerId;
+            return {
+              ticket: watchTicket,
+              wsUrl: loopbackWsUrl,
+              workspaceId: "ws-idle-1",
+              watchOnly: true,
+            };
+          },
+          onMeta: (meta) => {
+            seenMeta = meta;
+          },
+          onGeometry: (geom) => {
+            seenGeometries.push(geom);
+          },
+          onFrame: (frame) => {
+            clearTimeout(timer);
+            frames.push(frame);
+            resolve();
+          },
+          onStatus: (status, error) => {
+            statuses.push({ status, error });
+          },
+        });
+      });
+
+      await gotFrame;
+      await handle.stop();
+
+      assert.ok(seenViewerId.startsWith("pi-roam-"));
+      assert.equal(seenWsPath, "/v1/workspaces/ws-idle-1/devices/cloud-idle-1/stream");
+      assert.equal(seenWsPath.includes(watchTicket), false, "Ticket must never appear in the WebSocket URL");
+      assert.equal(seenWsPath.includes("?ticket="), false, "Ticket must never ride in query params");
+      assert.deepEqual(clientMessages, [JSON.stringify({ type: "auth", ticket: watchTicket })]);
+      assert.deepEqual(seenMeta, { deviceId: "cloud-idle-1", workspaceId: "ws-idle-1", watchOnly: true });
+      assert.deepEqual(seenGeometries, [
+        { displayWidth: 1080, displayHeight: 2400, rotation: 0 },
+        { displayWidth: 2400, displayHeight: 1080, rotation: 1 },
+      ]);
+      assert.equal(frames.length >= 1, true);
+      assert.equal(frames[0]!.deviceId, "cloud-idle-1");
+      assert.equal(frames[0]!.width, 720);
+      assert.equal(frames[0]!.height, 1280);
+      assert.ok(statuses.some((s) => s.status === "streaming"));
+      assert.equal(readFileSync(envLog, "utf8"), "", "ffmpeg subprocess must not inherit LUSOR_API_KEY");
+
+      const closeDeadline = Date.now() + 2_000;
+      while (wsClosedCount === 0 && Date.now() < closeDeadline) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.ok(wsClosedCount >= 1);
+
+      let untrustedWsConstructed = false;
+      class FailIfConstructedWs extends EventTarget {
+        constructor() {
+          super();
+          untrustedWsConstructed = true;
+        }
+      }
+      const untrustedStatuses: { status: string; error: string | null }[] = [];
+      const untrustedHandle = startCloudWatchFrameStream({
+        deviceId: "cloud-idle-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: new AbortController().signal,
+        env: { PATH: tempBin },
+        webSocketCtor: FailIfConstructedWs as unknown as typeof WebSocket,
+        mintTicket: async () => ({
+          ticket: watchTicket,
+          wsUrl: "wss://evil.example",
+          workspaceId: "ws-idle-1",
+          watchOnly: true,
+        }),
+        onFrame: () => {},
+        onStatus: (status, error) => untrustedStatuses.push({ status, error }),
+      });
+      await untrustedHandle.done;
+      assert.equal(untrustedWsConstructed, false, "Untrusted wsUrl must fail closed before WebSocket connect");
+      assert.equal(untrustedStatuses.at(-1)?.status, "error");
+      assert.equal(untrustedStatuses.at(-1)?.error?.includes(watchTicket), false);
+
+      let missingFfmpegMints = 0;
+      const missingFfmpegStatuses: { status: string; error: string | null }[] = [];
+      const missingFfmpegHandle = startCloudWatchFrameStream({
+        deviceId: "cloud-idle-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: new AbortController().signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        mintTicket: async () => {
+          missingFfmpegMints += 1;
+          return { ticket: watchTicket, wsUrl: "wss://stream.lusor.ai", workspaceId: "ws-1", watchOnly: true };
+        },
+        onFrame: () => {},
+        onStatus: (status, error) => missingFfmpegStatuses.push({ status, error }),
+      });
+      await missingFfmpegHandle.done;
+      assert.equal(missingFfmpegMints, 0, "Missing ffmpeg should fail before minting a single-use ticket");
+      assert.equal(missingFfmpegStatuses.at(-1)?.status, "error");
+      assert.ok(missingFfmpegStatuses.at(-1)?.error?.includes("ffmpeg"));
+
+      const pausedStatuses: { status: string; error: string | null }[] = [];
+      const pausedHandle = startCloudWatchFrameStream({
+        deviceId: "cloud-paused-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: new AbortController().signal,
+        env: { PATH: tempBin },
+        mintTicket: async () => {
+          throw new LusorApiError(
+            409,
+            { error: "device_paused", message: "Paused timed phone" },
+            "lus_secret_key",
+          );
+        },
+        onFrame: () => {},
+        onStatus: (status, error) => pausedStatuses.push({ status, error }),
+      });
+      await pausedHandle.done;
+      assert.equal(pausedStatuses.at(-1)?.status, "error");
+      assert.ok(pausedStatuses.at(-1)?.error?.toLowerCase().includes("paused"));
+
+      const mismatchGeoms: (CloudDisplayGeometry | null)[] = [];
+      const mismatchStatuses: { status: string; error: string | null }[] = [];
+      class MismatchDeviceWs extends EventTarget {
+        binaryType = "arraybuffer";
+        constructor(_url: string) {
+          super();
+          queueMicrotask(() => {
+            this.dispatchEvent(new Event("open"));
+            this.dispatchEvent(
+              new MessageEvent("message", {
+                data: JSON.stringify({
+                  action: "live_start",
+                  device_id: "other-cloud-phone",
+                  display_width: 1080,
+                  display_height: 2400,
+                  rotation: 0,
+                }),
+              }),
+            );
+          });
+        }
+        send(): void {}
+        close(): void {}
+      }
+      const mismatchWatch = startCloudWatchFrameStream({
+        deviceId: "cloud-idle-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: new AbortController().signal,
+        env: { PATH: tempBin },
+        webSocketCtor: MismatchDeviceWs as unknown as typeof WebSocket,
+        mintTicket: async () => ({
+          ticket: watchTicket,
+          wsUrl: "wss://stream.lusor.ai",
+          workspaceId: "ws-1",
+          watchOnly: true,
+        }),
+        onGeometry: (geom) => mismatchGeoms.push(geom),
+        onFrame: () => {},
+        onStatus: (status, error) => mismatchStatuses.push({ status, error }),
+      });
+      await mismatchWatch.done;
+      assert.equal(mismatchGeoms.some((g) => g !== null), false);
+      assert.equal(mismatchStatuses.at(-1)?.status, "error");
+
+      const close4401Statuses: { status: string; error: string | null }[] = [];
+      class UnsupportedVersionWs extends EventTarget {
+        binaryType = "arraybuffer";
+        constructor(_url: string) {
+          super();
+          queueMicrotask(() => {
+            this.dispatchEvent(new Event("open"));
+            const closeEvent = Object.assign(new Event("close"), {
+              code: 4401,
+              reason: "ticket_unsupported_version",
+            });
+            this.dispatchEvent(closeEvent);
+          });
+        }
+        send(): void {}
+        close(): void {}
+      }
+      const close4401Handle = startCloudWatchFrameStream({
+        deviceId: "cloud-idle-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: new AbortController().signal,
+        env: { PATH: tempBin },
+        webSocketCtor: UnsupportedVersionWs as unknown as typeof WebSocket,
+        mintTicket: async () => ({
+          ticket: watchTicket,
+          wsUrl: "wss://stream.lusor.ai",
+          workspaceId: "ws-1",
+          watchOnly: true,
+        }),
+        onFrame: () => {},
+        onStatus: (status, error) => close4401Statuses.push({ status, error }),
+      });
+      await close4401Handle.done;
+      assert.equal(close4401Statuses.at(-1)?.status, "error");
+      assert.ok(close4401Statuses.at(-1)?.error?.includes("not supported by this server"));
+      assert.equal(close4401Statuses.at(-1)?.error?.includes(watchTicket), false);
+    } finally {
+      for (const s of sockets) s.destroy();
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(tempBin, { recursive: true, force: true });
+    }
+  });
+
+  it("emits onGeometry from active Cloud task streams and clears it on close", async () => {
+    const tempBin = mkdtempSync(join(tmpdir(), "lusor-active-geom-"));
+    const fakeFfmpeg = join(tempBin, "ffmpeg");
+    writeFileSync(fakeFfmpeg, "#!/bin/sh\nexec /bin/cat >/dev/null\n");
+    chmodSync(fakeFfmpeg, 0o755);
+
+    class GeometryWs extends EventTarget {
+      binaryType = "arraybuffer";
+      constructor(_url: string) {
+        super();
+        queueMicrotask(() => {
+          this.dispatchEvent(new Event("open"));
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                action: "live_start",
+                device_id: "dev-active-1",
+                display_width: 1080,
+                display_height: 2400,
+                rotation: 0,
+              }),
+            }),
+          );
+          this.dispatchEvent(
+            new MessageEvent("message", {
+              data: JSON.stringify({
+                action: "video_format",
+                device_id: "dev-active-1",
+                display_width: 2400,
+                display_height: 1080,
+                rotation: 3,
+              }),
+            }),
+          );
+          this.dispatchEvent(new Event("close"));
+        });
+      }
+      send(): void {}
+      close(): void {}
+    }
+
+    try {
+      const seenGeoms: (CloudDisplayGeometry | null)[] = [];
+      const handle = startCloudFrameStream({
+        liveViewUrl: "https://app.lusor.ai/live/test_active_geom_token_1",
+        apiUrl: "https://api.lusor.ai",
+        env: { PATH: tempBin },
+        webSocketCtor: GeometryWs as unknown as typeof WebSocket,
+        signal: new AbortController().signal,
+        fetchFn: async (input) => {
+          const url = typeof input === "string" ? input : input.toString();
+          if (url.endsWith("/v1/live-view")) {
+            return new Response(
+              JSON.stringify({
+                data: { sessionId: "sess-g1", deviceId: "dev-active-1", workspaceId: "ws-g1" },
+              }),
+              { status: 200, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              data: { ticket: "ticket-g1", wsUrl: "wss://stream.lusor.ai" },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        },
+        onGeometry: (geom) => seenGeoms.push(geom),
+        onFrame: () => {},
+      });
+      await handle.done;
+      assert.deepEqual(seenGeoms, [
+        { displayWidth: 1080, displayHeight: 2400, rotation: 0 },
+        { displayWidth: 2400, displayHeight: 1080, rotation: 3 },
+        null,
+      ]);
+    } finally {
+      rmSync(tempBin, { recursive: true, force: true });
+    }
+  });
+
+  it("gates cloudTapReady and idle Cloud watch-only decisions strictly on permissions, credentials, workspace, and current-epoch geometry", () => {
+    const portraitGeometry: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+    const landscapeGeometry: CloudDisplayGeometry = { displayWidth: 2400, displayHeight: 1080, rotation: 1 };
+    const readyArgs = {
+      canControl: true,
+      selectedRoute: "cloud",
+      selectedDeviceId: "cloud-1",
+      selectedDeviceConnected: true,
+      hasCloudApiKey: true,
+      workspaceId: "ws-1",
+      geometryEpoch: 3,
+      geometrySeq: 1,
+      geometry: portraitGeometry,
+      streamEpoch: 3,
+      frame: { epoch: 3, deviceId: "cloud-1", geometrySeq: 1, geometry: portraitGeometry },
+    } as const;
+
+    assert.equal(isCloudTapReady(readyArgs), true);
+    assert.equal(isCloudTapReady({ ...readyArgs, canControl: false }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, selectedRoute: "adb" }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, selectedDeviceId: null }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, selectedDeviceConnected: false }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, hasCloudApiKey: false }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, workspaceId: null }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, workspaceId: "   " }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, geometryEpoch: undefined }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, geometryEpoch: 2 }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, geometrySeq: undefined }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, geometrySeq: 0 }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, geometry: null }), false);
+    assert.equal(isCloudTapReady({ ...readyArgs, frame: null }), false);
+    assert.equal(
+      isCloudTapReady({
+        ...readyArgs,
+        frame: { epoch: 2, deviceId: "cloud-1", geometrySeq: 1, geometry: portraitGeometry },
+      }),
+      false,
+    );
+    assert.equal(
+      isCloudTapReady({
+        ...readyArgs,
+        frame: { epoch: 3, deviceId: "cloud-2", geometrySeq: 1, geometry: portraitGeometry },
+      }),
+      false,
+    );
+    assert.equal(
+      isCloudTapReady({
+        ...readyArgs,
+        geometrySeq: 2,
+        geometry: landscapeGeometry,
+        frame: { epoch: 3, deviceId: "cloud-1", geometrySeq: 1, geometry: portraitGeometry },
+      }),
+      false,
+    );
+    assert.equal(
+      isCloudTapReady({
+        ...readyArgs,
+        frame: { epoch: 3, deviceId: "cloud-1", geometrySeq: 1, geometry: landscapeGeometry },
+      }),
+      false,
+    );
+    assert.equal(
+      isCloudTapReady({
+        ...readyArgs,
+        frame: { epoch: 3, deviceId: "cloud-1", geometrySeq: null, geometry: null },
+      }),
+      false,
+    );
+
+    const onlineCloud = { id: "cloud-1", name: "Cloud Pixel", route: "cloud", connected: true };
+    const offlineCloud = { id: "cloud-1", name: "Cloud Pixel", route: "cloud", connected: false };
+    const baseWatch = {
+      canControl: true,
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+      selectedRoute: "cloud",
+      selectedDeviceId: "cloud-1",
+      selectedDevice: onlineCloud,
+      userStoppedDeviceId: null,
+      streamEpoch: 2,
+      watchSettledKey: null,
+    } as const;
+
+    assert.deepEqual(resolveCloudIdleWatchDecision(baseWatch), {
+      kind: "watch",
+      deviceId: "cloud-1",
+      apiUrl: "https://api.lusor.ai",
+    });
+    assert.deepEqual(resolveCloudIdleWatchDecision({ ...baseWatch, canControl: false }), { kind: "skip" });
+    assert.deepEqual(resolveCloudIdleWatchDecision({ ...baseWatch, hasCloudApiKey: false }), { kind: "skip" });
+    assert.deepEqual(resolveCloudIdleWatchDecision({ ...baseWatch, apiBaseUrl: "http://evil.example" }), {
+      kind: "skip",
+    });
+    assert.deepEqual(resolveCloudIdleWatchDecision({ ...baseWatch, userStoppedDeviceId: "cloud-1" }), {
+      kind: "skip",
+    });
+    assert.deepEqual(
+      resolveCloudIdleWatchDecision({ ...baseWatch, watchSettledKey: "2:cloud-1:https://api.lusor.ai" }),
+      { kind: "skip" },
+    );
+    assert.deepEqual(resolveCloudIdleWatchDecision({ ...baseWatch, selectedDevice: offlineCloud }), {
+      kind: "offline",
+      deviceName: "Cloud Pixel",
+    });
+
+    const ownSource = readFileSync(join(ROAM_ROOT, "own.ts"), "utf8");
+    assert.ok(ownSource.includes("cloudTapReady: bool()"));
+    assert.ok(ownSource.includes("geometrySeq: union([int({ min: 1 }), nul()])"));
+    assert.ok(ownSource.includes("frameSeq: opt(int({ min: 0 }))"));
+    assert.ok(ownSource.includes("geometrySeq: opt(int({ min: 1 }))"));
+
+    const serverSource = readFileSync(join(ROAM_ROOT, "server.ts"), "utf8");
+    assert.ok(serverSource.includes("startCloudWatchFrameStream("));
+    assert.ok(serverSource.includes("mapCloudTapPoint("));
+    assert.ok(serverSource.includes("client.tapCloudDevice("));
+    assert.ok(serverSource.includes("client.pressCloudDeviceKey("));
+    assert.ok(serverSource.includes("cloudGeometries.clear()"));
+    assert.ok(serverSource.includes("runBoundCloudControl"));
+    assert.ok(serverSource.includes("rotateSelectionAbort"));
+    assert.ok(serverSource.includes("recordCloudFramePairing"));
+    assert.ok(serverSource.includes("buildCloudConfigKey"));
+    assert.ok(serverSource.includes("shellEnv.cloudRevision()"));
+    assert.ok(serverSource.includes("env: stripCloudCredentialsFromEnv(runtime.env)"));
+    assert.equal(serverSource.includes("client.getMe("), false, "Cloud nav keys must not fall back to getMe()");
+
+    const liveStreamSource = readFileSync(join(ROAM_ROOT, "live-stream.ts"), "utf8");
+    assert.equal(liveStreamSource.includes("LUSOR_API_KEY"), false, "live-stream.ts must never read LUSOR_API_KEY from env");
+
+    const paneSource = readFileSync(join(ROAM_ROOT, "live-view-pane.tsx"), "utf8");
+    assert.ok(paneSource.includes("live.cloudTapReady"));
+    assert.ok(paneSource.includes("isPaintedCloudFrameTapReady"));
+    assert.ok(paneSource.includes("const canSendCloudNavKeys = Boolean(control && live.cloudTapReady);"));
+    assert.ok(paneSource.includes("frameSeq"));
+    assert.ok(paneSource.includes("geometrySeq"));
+    assert.ok(paneSource.includes('t("liveViewCloudTapHint")'));
+  });
+
+  it("aborts and refuses Cloud tap and Back/Home after a delayed vault lookup if selection, epoch, Stop, settings, or geometry changes", async () => {
+    const receivedPosts: { path: string; body: string }[] = [];
+    let releaseHttpResponse: (() => void) | null = null;
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        receivedPosts.push({ path: req.url ?? "", body: Buffer.concat(chunks).toString("utf8") });
+        const sendOk = () => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: true }));
+        };
+        if (releaseHttpResponse !== null) {
+          const prev = releaseHttpResponse;
+          releaseHttpResponse = () => {
+            prev();
+            sendOk();
+          };
+          return;
+        }
+        sendOk();
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const portraitGeometry: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+      const landscapeGeometry: CloudDisplayGeometry = { displayWidth: 2400, displayHeight: 1080, rotation: 1 };
+      const makeReadyState = (): CloudControlStateSnapshot => ({
+        aborted: false,
+        selectedDeviceId: "cloud-1",
+        selectedRoute: "cloud",
+        streamEpoch: 1,
+        selectedDeviceConnected: true,
+        selectedDeviceName: "Cloud Pixel",
+        hasCloudApiKey: true,
+        apiBaseUrl: baseUrl,
+        configKey: `tok-1|${baseUrl}|0|${baseUrl}`,
+        workspace: { epoch: 1, workspaceId: "ws-1" },
+        geometry: { epoch: 1, geometrySeq: 1, geometry: portraitGeometry },
+        latestFrame: {
+          seq: 1,
+          epoch: 1,
+          deviceId: "cloud-1",
+          mime: "image/png",
+          width: 720,
+          height: 1600,
+          bytes: makeMinimalPng(720, 1600),
+          byteLength: 100,
+          updatedAt: Date.now(),
+          geometry: portraitGeometry,
+          geometrySeq: 1,
+        },
+      });
+
+      const runWithDelayedVault = async (
+        action: "tap" | "key",
+        mutateDuringVault: (
+          mutable: { state: CloudControlStateSnapshot },
+          selectionAbort: AbortController,
+        ) => void,
+      ) => {
+        const mutable = { state: makeReadyState() };
+        const selectionAbort = new AbortController();
+        let releaseVault!: () => void;
+        const vaultGate = new Promise<void>((resolve) => {
+          releaseVault = resolve;
+        });
+        const client = new LusorCloudClient({ apiKey: "lus_test_key", baseUrl });
+
+        const promise = runBoundCloudControl<LusorCloudClient>({
+          action,
+          requested:
+            action === "tap"
+              ? { deviceId: "cloud-1", epoch: 1, frameSeq: 1, geometrySeq: 1 }
+              : { deviceId: "cloud-1", epoch: 1 },
+          signal: selectionAbort.signal,
+          readState: () => mutable.state,
+          withCloudClient: async (fn) => {
+            await vaultGate;
+            return await fn(client);
+          },
+          dispatch: async (c, ready, sig) => {
+            if (action === "tap") {
+              const mapped = mapCloudTapPoint(
+                0.5,
+                0.5,
+                { width: ready.frame.width, height: ready.frame.height },
+                ready.geometry,
+              );
+              assert.ok(mapped);
+              await c.tapCloudDevice(ready.workspaceId, "cloud-1", mapped.x, mapped.y, sig);
+            } else {
+              await c.pressCloudDeviceKey(ready.workspaceId, "cloud-1", "back", sig);
+            }
+          },
+        });
+
+        await Promise.resolve();
+        mutateDuringVault(mutable, selectionAbort);
+        releaseVault();
+        await assert.rejects(promise, LiveViewValidationError);
+      };
+
+      await runWithDelayedVault("tap", (mutable, selectionAbort) => {
+        selectionAbort.abort();
+        mutable.state = {
+          ...mutable.state,
+          selectedDeviceId: "cloud-2",
+          streamEpoch: 2,
+        };
+      });
+      assert.equal(receivedPosts.length, 0, "Device switch during vault lookup must send 0 tap POSTs");
+
+      await runWithDelayedVault("key", (mutable, selectionAbort) => {
+        selectionAbort.abort();
+        mutable.state = {
+          ...mutable.state,
+          selectedDeviceId: null,
+          selectedRoute: null,
+          streamEpoch: 2,
+          workspace: undefined,
+          geometry: undefined,
+          latestFrame: null,
+        };
+      });
+      assert.equal(receivedPosts.length, 0, "Stop during vault lookup must send 0 key POSTs");
+
+      await runWithDelayedVault("tap", (mutable) => {
+        mutable.state = {
+          ...mutable.state,
+          apiBaseUrl: "https://other.lusor.ai",
+          configKey: "tok-2|https://other.lusor.ai|1|https://other.lusor.ai",
+        };
+      });
+      assert.equal(receivedPosts.length, 0, "Cloud settings change during vault lookup must send 0 tap POSTs");
+
+      await runWithDelayedVault("tap", (mutable) => {
+        mutable.state = {
+          ...mutable.state,
+          geometry: { epoch: 1, geometrySeq: 2, geometry: landscapeGeometry },
+          latestFrame: {
+            ...mutable.state.latestFrame!,
+            seq: 2,
+            width: 1600,
+            height: 720,
+            geometry: landscapeGeometry,
+            geometrySeq: 2,
+          },
+        };
+      });
+      assert.equal(receivedPosts.length, 0, "Geometry rotation during vault lookup must send 0 tap POSTs");
+
+      const postMutable = { state: makeReadyState() };
+      const postAbort = new AbortController();
+      const postClient = new LusorCloudClient({ apiKey: "lus_test_key", baseUrl });
+      let httpArrived!: () => void;
+      const httpArrivedPromise = new Promise<void>((resolve) => {
+        httpArrived = resolve;
+      });
+      releaseHttpResponse = () => {};
+      const postPromise = runBoundCloudControl<LusorCloudClient>({
+        action: "key",
+        requested: { deviceId: "cloud-1", epoch: 1 },
+        signal: postAbort.signal,
+        readState: () => postMutable.state,
+        withCloudClient: async (fn) => await fn(postClient),
+        dispatch: async (c, ready, sig) => {
+          queueMicrotask(() => {
+            const poll = () => {
+              if (receivedPosts.length > 0) {
+                httpArrived();
+                return;
+              }
+              setTimeout(poll, 5);
+            };
+            poll();
+          });
+          await c.pressCloudDeviceKey(ready.workspaceId, "cloud-1", "home", sig);
+        },
+      });
+      await httpArrivedPromise;
+      postMutable.state = { ...postMutable.state, selectedDeviceId: "cloud-2", streamEpoch: 2 };
+      const flush = releaseHttpResponse;
+      releaseHttpResponse = null;
+      flush();
+      await assert.rejects(
+        postPromise,
+        LiveViewValidationError,
+        "Selection change while POST is in flight must refuse returning ok: true",
+      );
+      assert.equal(receivedPosts.length, 1);
+      assert.equal(receivedPosts[0]!.path, "/v1/workspaces/ws-1/devices/cloud-1/home");
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("refuses Cloud Back/Home until confirmed current-epoch workspace, display geometry, and paired frame are ready", async () => {
+    let postCalls = 0;
+    const portraitGeometry: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+    const readyFrame: LiveFrameRecord = {
+      seq: 1,
+      epoch: 2,
+      deviceId: "cloud-1",
+      mime: "image/png",
+      width: 720,
+      height: 1600,
+      bytes: makeMinimalPng(720, 1600),
+      byteLength: 100,
+      updatedAt: Date.now(),
+      geometry: portraitGeometry,
+      geometrySeq: 1,
+    };
+    const baseState: CloudControlStateSnapshot = {
+      aborted: false,
+      selectedDeviceId: "cloud-1",
+      selectedRoute: "cloud",
+      streamEpoch: 2,
+      selectedDeviceConnected: true,
+      selectedDeviceName: "Cloud Pixel",
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+      configKey: "k",
+      workspace: { epoch: 2, workspaceId: "ws-2" },
+      geometry: { epoch: 2, geometrySeq: 1, geometry: portraitGeometry },
+      latestFrame: readyFrame,
+    };
+
+    const unreadyCases: readonly CloudControlStateSnapshot[] = [
+      { ...baseState, workspace: undefined },
+      { ...baseState, workspace: { epoch: 1, workspaceId: "ws-old" } },
+      { ...baseState, geometry: undefined },
+      { ...baseState, geometry: { epoch: 1, geometrySeq: 1, geometry: portraitGeometry } },
+      { ...baseState, latestFrame: null },
+      { ...baseState, latestFrame: { ...readyFrame, geometrySeq: null, geometry: null } },
+    ];
+
+    for (const unready of unreadyCases) {
+      await assert.rejects(
+        runBoundCloudControl({
+          action: "key",
+          requested: { deviceId: "cloud-1", epoch: 2 },
+          signal: new AbortController().signal,
+          readState: () => unready,
+          withCloudClient: async (fn) => await fn({}),
+          dispatch: async () => {
+            postCalls += 1;
+          },
+        }),
+        LiveViewValidationError,
+      );
+    }
+    assert.equal(postCalls, 0, "Unready Cloud Back/Home states must dispatch 0 POSTs");
+
+    const ok = await runBoundCloudControl({
+      action: "key",
+      requested: { deviceId: "cloud-1", epoch: 2 },
+      signal: new AbortController().signal,
+      readState: () => baseState,
+      withCloudClient: async (fn) => await fn({}),
+      dispatch: async (_client, ready) => {
+        assert.equal(ready.workspaceId, "ws-2");
+        assert.deepEqual(ready.geometry, portraitGeometry);
+        postCalls += 1;
+      },
+    });
+    assert.deepEqual(ok, { ok: true });
+    assert.equal(postCalls, 1);
+  });
+
+  it("invalidates Cloud tap readiness on video_format rotation until a fresh paired frame arrives without flickering on identical repeats", async () => {
+    const portrait: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+    const landscape: CloudDisplayGeometry = { displayWidth: 2400, displayHeight: 1080, rotation: 1 };
+    let seq = 0;
+    const nextSeq = () => {
+      seq += 1;
+      return seq;
+    };
+
+    let currentGeo: CloudGeometryRecord | undefined =
+      applyCloudGeometryUpdate({ existing: undefined, epoch: 1, nextGeometry: portrait, nextSeq }) ?? undefined;
+    assert.equal(currentGeo?.geometrySeq, 1);
+
+    const pairedPortrait = pairCloudFrameGeometry({
+      geometryRecord: currentGeo,
+      epoch: 1,
+      frameGeometry: portrait,
+    });
+    currentGeo = recordCloudFramePairing({
+      existing: currentGeo,
+      epoch: 1,
+      frameSeq: 1,
+      pairedGeometrySeq: pairedPortrait.geometrySeq,
+    });
+    let latestFrame: LiveFrameRecord = {
+      seq: 1,
+      epoch: 1,
+      deviceId: "cloud-rot-1",
+      mime: "image/png",
+      width: 720,
+      height: 1600,
+      bytes: makeMinimalPng(720, 1600),
+      byteLength: 100,
+      updatedAt: Date.now(),
+      geometry: pairedPortrait.geometry,
+      geometrySeq: pairedPortrait.geometrySeq,
+    };
+
+    const checkReady = () =>
+      isCloudTapReady({
+        canControl: true,
+        selectedRoute: "cloud",
+        selectedDeviceId: "cloud-rot-1",
+        selectedDeviceConnected: true,
+        hasCloudApiKey: true,
+        workspaceId: "ws-rot",
+        geometryEpoch: currentGeo?.epoch,
+        geometrySeq: currentGeo?.geometrySeq,
+        geometry: currentGeo?.geometry,
+        streamEpoch: 1,
+        frame: latestFrame,
+      });
+
+    assert.equal(checkReady(), true);
+
+    currentGeo =
+      applyCloudGeometryUpdate({ existing: currentGeo, epoch: 1, nextGeometry: { ...portrait }, nextSeq }) ?? undefined;
+    assert.equal(currentGeo?.geometrySeq, 1, "Identical repeated geometry must not bump geometrySeq");
+    assert.equal(currentGeo?.pairedFromFrameSeq, 1, "Identical repeated geometry must keep pairedFromFrameSeq");
+    assert.equal(checkReady(), true, "Identical repeated geometry must not flicker cloudTapReady off");
+
+    currentGeo =
+      applyCloudGeometryUpdate({ existing: currentGeo, epoch: 1, nextGeometry: landscape, nextSeq }) ?? undefined;
+    assert.equal(currentGeo?.geometrySeq, 2, "Dimension/rotation change must bump geometrySeq");
+    assert.equal(currentGeo?.pairedFromFrameSeq, null);
+    assert.equal(checkReady(), false, "Retained portrait frame must not stay tappable after landscape video_format");
+
+    const staleState: CloudControlStateSnapshot = {
+      aborted: false,
+      selectedDeviceId: "cloud-rot-1",
+      selectedRoute: "cloud",
+      streamEpoch: 1,
+      selectedDeviceConnected: true,
+      selectedDeviceName: "Cloud Pixel",
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+      configKey: "k",
+      workspace: { epoch: 1, workspaceId: "ws-rot" },
+      geometry: currentGeo,
+      latestFrame,
+    };
+    assert.throws(
+      () =>
+        assertCloudControlReady({
+          state: staleState,
+          requested: { deviceId: "cloud-rot-1", epoch: 1, frameSeq: 1, geometrySeq: 1 },
+          action: "tap",
+          expectedConfigKey: "k",
+          expectedApiBaseUrl: "https://api.lusor.ai",
+        }),
+      LiveViewValidationError,
+    );
+
+    const pairedLandscape = pairCloudFrameGeometry({
+      geometryRecord: currentGeo,
+      epoch: 1,
+      frameGeometry: landscape,
+    });
+    currentGeo = recordCloudFramePairing({
+      existing: currentGeo,
+      epoch: 1,
+      frameSeq: 2,
+      pairedGeometrySeq: pairedLandscape.geometrySeq,
+    });
+    latestFrame = {
+      ...latestFrame,
+      seq: 2,
+      width: 1600,
+      height: 720,
+      geometry: pairedLandscape.geometry,
+      geometrySeq: pairedLandscape.geometrySeq,
+    };
+    assert.equal(checkReady(), true, "Fresh landscape frame restores cloudTapReady");
+
+    const rotatedServerState: CloudControlStateSnapshot = {
+      ...staleState,
+      geometry: currentGeo,
+      latestFrame,
+    };
+    assert.equal(
+      isPaintedCloudFrameTapReady({
+        canControl: true,
+        cloudTapReady: true,
+        selectedDeviceId: "cloud-rot-1",
+        streamEpoch: 1,
+        serverFrame: { seq: 2, epoch: 1, deviceId: "cloud-rot-1", geometrySeq: 2 },
+        paintedFrame: { seq: 1, epoch: 1, deviceId: "cloud-rot-1", geometrySeq: 1 },
+      }),
+      false,
+      "Pane must disable Cloud tap while painted image is still the pre-rotation portrait frame",
+    );
+    assert.equal(
+      isPaintedCloudFrameTapReady({
+        canControl: true,
+        cloudTapReady: true,
+        selectedDeviceId: "cloud-rot-1",
+        streamEpoch: 1,
+        serverFrame: { seq: 2, epoch: 1, deviceId: "cloud-rot-1", geometrySeq: 2 },
+        paintedFrame: { seq: 2, epoch: 1, deviceId: "cloud-rot-1", geometrySeq: 2 },
+      }),
+      true,
+      "Pane restores Cloud tap once the rotated landscape frame is painted",
+    );
+
+    assert.throws(
+      () =>
+        assertCloudControlReady({
+          state: rotatedServerState,
+          requested: { deviceId: "cloud-rot-1", epoch: 1, frameSeq: 1, geometrySeq: 1 },
+          action: "tap",
+          expectedConfigKey: "k",
+          expectedApiBaseUrl: "https://api.lusor.ai",
+        }),
+      LiveViewValidationError,
+      "Tap from retained pre-rotation painted frame must be refused after server advances to landscape",
+    );
+    assert.throws(
+      () =>
+        assertCloudControlReady({
+          state: rotatedServerState,
+          requested: { deviceId: "cloud-rot-1", epoch: 1, frameSeq: 1, geometrySeq: 2 },
+          action: "tap",
+          expectedConfigKey: "k",
+          expectedApiBaseUrl: "https://api.lusor.ai",
+        }),
+      LiveViewValidationError,
+      "Tap carrying pre-rotation frameSeq must be refused even if geometrySeq matches latest",
+    );
+    assert.throws(
+      () =>
+        assertCloudControlReady({
+          state: rotatedServerState,
+          requested: { deviceId: "cloud-rot-1", epoch: 1 },
+          action: "tap",
+          expectedConfigKey: "k",
+          expectedApiBaseUrl: "https://api.lusor.ai",
+        }),
+      LiveViewValidationError,
+      "Cloud tap without painted frameSeq and geometrySeq must be refused",
+    );
+
+    const readyCtx = assertCloudControlReady({
+      state: rotatedServerState,
+      requested: { deviceId: "cloud-rot-1", epoch: 1, frameSeq: 2, geometrySeq: 2 },
+      action: "tap",
+      expectedConfigKey: "k",
+      expectedApiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.deepEqual(readyCtx.geometry, landscape);
+    assert.deepEqual(
+      mapCloudTapPoint(0.25, 0.5, { width: readyCtx.frame.width, height: readyCtx.frame.height }, readyCtx.geometry),
+      { x: 600, y: 540 },
+    );
+
+    const newerSameGeoFrame: LiveFrameRecord = { ...latestFrame, seq: 3 };
+    const sameGeoCtx = assertCloudControlReady({
+      state: { ...rotatedServerState, latestFrame: newerSameGeoFrame },
+      requested: { deviceId: "cloud-rot-1", epoch: 1, frameSeq: 2, geometrySeq: 2 },
+      action: "tap",
+      expectedConfigKey: "k",
+      expectedApiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.deepEqual(sameGeoCtx.geometry, landscape, "Same-geometry streaming advance must not reject painted frame");
+
+    const tempBin = mkdtempSync(join(tmpdir(), "lusor-watch-rot-"));
+    const portraitPng = makeMinimalPng(720, 1600);
+    const landscapePng = makeMinimalPng(1600, 720);
+    const p1Path = join(tempBin, "p1.png");
+    const p2Path = join(tempBin, "p2.png");
+    const spawnCountPath = join(tempBin, "spawn-count");
+    writeFileSync(p1Path, portraitPng);
+    writeFileSync(p2Path, landscapePng);
+    const fakeFfmpeg = join(tempBin, "ffmpeg");
+    writeFileSync(
+      fakeFfmpeg,
+      [
+        "#!/bin/sh",
+        `if [ ! -f "${spawnCountPath}" ]; then`,
+        `  echo 1 > "${spawnCountPath}"`,
+        `  /bin/dd bs=1 count=1 >/dev/null 2>&1 && /bin/cat "${p1Path}"`,
+        "else",
+        `  /bin/dd bs=1 count=1 >/dev/null 2>&1 && /bin/cat "${p2Path}"`,
+        "fi",
+        "exec /bin/cat >/dev/null",
+      ].join("\n") + "\n",
+    );
+    chmodSync(fakeFfmpeg, 0o755);
+
+    try {
+      class RotationTestWs extends EventTarget {
+        binaryType = "arraybuffer";
+        constructor(_url: string) {
+          super();
+          wsHolder.current = this;
+          queueMicrotask(() => {
+            this.dispatchEvent(new Event("open"));
+            this.dispatchEvent(
+              new MessageEvent("message", {
+                data: JSON.stringify({
+                  action: "live_start",
+                  device_id: "cloud-rot-live",
+                  display_width: 1080,
+                  display_height: 2400,
+                  rotation: 0,
+                }),
+              }),
+            );
+            const cfg = makeRelayPacket(1n << 63n, Buffer.from([0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e]));
+            const idr = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x84]));
+            this.dispatchEvent(new MessageEvent("message", { data: cfg }));
+            this.dispatchEvent(new MessageEvent("message", { data: idr }));
+          });
+        }
+        send(): void {}
+        close(): void {}
+      }
+      const wsHolder: { current: RotationTestWs | null } = { current: null };
+
+      const frames: CloudCapturedFrame[] = [];
+      let resolveFirst!: () => void;
+      let resolveSecond!: () => void;
+      const firstFrameReady = new Promise<void>((resolve) => {
+        resolveFirst = resolve;
+      });
+      const secondFrameReady = new Promise<void>((resolve) => {
+        resolveSecond = resolve;
+      });
+
+      const handle = startCloudWatchFrameStream({
+        deviceId: "cloud-rot-live",
+        apiUrl: "https://api.lusor.ai",
+        env: { PATH: tempBin },
+        minIntervalMs: 10_000,
+        webSocketCtor: RotationTestWs as unknown as typeof WebSocket,
+        mintTicket: async () => ({
+          ticket: "v3-rot-ticket",
+          wsUrl: "wss://stream.lusor.ai",
+          workspaceId: "ws-rot-live",
+          watchOnly: true,
+        }),
+        signal: new AbortController().signal,
+        onFrame: (frame) => {
+          frames.push(frame);
+          if (frames.length === 1) resolveFirst();
+          if (frames.length === 2) resolveSecond();
+        },
+      });
+
+      await firstFrameReady;
+      assert.deepEqual(frames[0]!.geometry, portrait);
+      assert.equal(frames[0]!.width, 720);
+
+      const activeWs = wsHolder.current;
+      assert.ok(activeWs !== null);
+      activeWs.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            action: "video_format",
+            device_id: "cloud-rot-live",
+            display_width: 2400,
+            display_height: 1080,
+            rotation: 1,
+          }),
+        }),
+      );
+      const idrLandscape = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x85]));
+      activeWs.dispatchEvent(new MessageEvent("message", { data: idrLandscape }));
+
+      await secondFrameReady;
+      await handle.stop();
+      assert.deepEqual(frames[1]!.geometry, landscape);
+      assert.equal(frames[1]!.width, 1600);
+    } finally {
+      rmSync(tempBin, { recursive: true, force: true });
+    }
+  });
+
+  it("isolates queued pre-rotation decoder output across format changes and refuses taps on retained old painted frames in both active and watch Cloud streams", async () => {
+    const portrait: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+    const landscape: CloudDisplayGeometry = { displayWidth: 2400, displayHeight: 1080, rotation: 1 };
+    const invertedPortrait: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 2 };
+    const portraitPng = makeMinimalPng(720, 1600);
+    const landscapePng = makeMinimalPng(1600, 720);
+
+    interface FakeDecoderChild {
+      readonly proc: ChildProcess;
+      readonly stdin: PassThrough;
+      readonly stdout: PassThrough;
+      readonly writes: Buffer[];
+      killed: boolean;
+    }
+
+    const createFakeSpawn = () => {
+      const children: FakeDecoderChild[] = [];
+      const spawnFn = ((() => {
+        const emitter = new EventEmitter();
+        const stdin = new PassThrough();
+        const stdout = new PassThrough();
+        const writes: Buffer[] = [];
+        stdin.on("data", (chunk: Buffer) => writes.push(Buffer.from(chunk)));
+        const entry: FakeDecoderChild = {
+          proc: Object.assign(emitter, {
+            stdin,
+            stdout,
+            exitCode: null as number | null,
+            signalCode: null as NodeJS.Signals | null,
+            kill: () => {
+              entry.killed = true;
+              return true;
+            },
+          }) as unknown as ChildProcess,
+          stdin,
+          stdout,
+          writes,
+          killed: false,
+        };
+        children.push(entry);
+        return entry.proc;
+      }) as unknown) as typeof spawnType;
+      return { spawnFn, children };
+    };
+
+    const verifyStreamIsolation = async (mode: "watch" | "active") => {
+      const { spawnFn, children } = createFakeSpawn();
+      let activeWs: EventTarget | null = null;
+      class IsolationWs extends EventTarget {
+        binaryType = "arraybuffer";
+        constructor(_url: string) {
+          super();
+          activeWs = this;
+          queueMicrotask(() => {
+            this.dispatchEvent(new Event("open"));
+            this.dispatchEvent(
+              new MessageEvent("message", {
+                data: JSON.stringify({
+                  action: "live_start",
+                  device_id: "cloud-iso-1",
+                  display_width: 1080,
+                  display_height: 2400,
+                  rotation: 0,
+                }),
+              }),
+            );
+            const cfg = makeRelayPacket(1n << 63n, Buffer.from([0, 0, 0, 1, 0x67, 0x42, 0x00, 0x1e]));
+            const idr1 = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x81]));
+            const idr2Queued = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x82]));
+            this.dispatchEvent(new MessageEvent("message", { data: cfg }));
+            this.dispatchEvent(new MessageEvent("message", { data: idr1 }));
+            this.dispatchEvent(new MessageEvent("message", { data: idr2Queued }));
+          });
+        }
+        send(): void {}
+        close(): void {}
+      }
+
+      const frames: CloudCapturedFrame[] = [];
+      const streamState: {
+        latestGeo: CloudGeometryRecord | undefined;
+        latestFrame: LiveFrameRecord | null;
+      } = {
+        latestGeo: undefined,
+        latestFrame: null,
+      };
+      let geoSeqCounter = 0;
+      let frameSeqCounter = 0;
+      const handleFrame = (frame: CloudCapturedFrame) => {
+        frames.push(frame);
+        const paired = pairCloudFrameGeometry({
+          geometryRecord: streamState.latestGeo,
+          epoch: 1,
+          frameGeometry: frame.geometry,
+        });
+        frameSeqCounter += 1;
+        streamState.latestGeo = recordCloudFramePairing({
+          existing: streamState.latestGeo,
+          epoch: 1,
+          frameSeq: frameSeqCounter,
+          pairedGeometrySeq: paired.geometrySeq,
+        });
+        streamState.latestFrame = {
+          ...frame,
+          seq: frameSeqCounter,
+          epoch: 1,
+          deviceId: frame.deviceId,
+          geometry: paired.geometry,
+          geometrySeq: paired.geometrySeq,
+        };
+      };
+      const handleGeometry = (geometry: CloudDisplayGeometry | null) => {
+        streamState.latestGeo =
+          applyCloudGeometryUpdate({
+            existing: streamState.latestGeo,
+            epoch: 1,
+            nextGeometry: geometry,
+            nextSeq: () => {
+              geoSeqCounter += 1;
+              return geoSeqCounter;
+            },
+          }) ?? undefined;
+      };
+
+      const streamHandle =
+        mode === "watch"
+          ? startCloudWatchFrameStream({
+              deviceId: "cloud-iso-1",
+              apiUrl: "https://api.lusor.ai",
+              minIntervalMs: 0,
+              spawnFn,
+              webSocketCtor: IsolationWs as unknown as typeof WebSocket,
+              mintTicket: async () => ({
+                ticket: "v3-iso-ticket",
+                wsUrl: "wss://stream.lusor.ai",
+                workspaceId: "ws-iso",
+                watchOnly: true,
+              }),
+              signal: new AbortController().signal,
+              onGeometry: handleGeometry,
+              onFrame: handleFrame,
+            })
+          : startCloudFrameStream({
+              liveViewUrl: "https://app.lusor.ai/live/iso_live_view_token_1234",
+              apiUrl: "https://api.lusor.ai",
+              minIntervalMs: 0,
+              spawnFn,
+              webSocketCtor: IsolationWs as unknown as typeof WebSocket,
+              fetchFn: async (input) => {
+                const url = typeof input === "string" ? input : input.toString();
+                if (url.endsWith("/v1/live-view")) {
+                  return new Response(
+                    JSON.stringify({
+                      data: { sessionId: "sess-iso", deviceId: "cloud-iso-1", workspaceId: "ws-iso" },
+                    }),
+                    { status: 200, headers: { "content-type": "application/json" } },
+                  );
+                }
+                return new Response(
+                  JSON.stringify({ data: { ticket: "v2-iso-ticket", wsUrl: "wss://stream.lusor.ai" } }),
+                  { status: 200, headers: { "content-type": "application/json" } },
+                );
+              },
+              signal: new AbortController().signal,
+              onGeometry: handleGeometry,
+              onFrame: handleFrame,
+            });
+
+      const waitUntil = async (predicate: () => boolean) => {
+        const deadline = Date.now() + 2_000;
+        while (!predicate() && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        assert.equal(predicate(), true, `${mode}: timed out waiting for decoder state`);
+      };
+
+      await waitUntil(() => children.length === 1 && children[0]!.writes.length >= 2 && activeWs !== null);
+
+      children[0]!.stdout.emit("data", portraitPng);
+      await waitUntil(() => frames.length === 1);
+      assert.deepEqual(frames[0]!.geometry, portrait);
+      const paintedOldFrame = selectBoundLiveFrame(
+        streamState.latestFrame,
+        { selectedDeviceId: "cloud-iso-1", streamEpoch: 1 },
+        { seq: 1, epoch: 1 },
+      );
+      assert.ok(paintedOldFrame !== null);
+      assert.equal(paintedOldFrame.seq, 1);
+      assert.equal(paintedOldFrame.geometrySeq, 1);
+
+      activeWs!.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            action: "video_format",
+            device_id: "cloud-iso-1",
+            display_width: 2400,
+            display_height: 1080,
+            rotation: 1,
+          }),
+        }),
+      );
+      await waitUntil(() => children.length === 2);
+      assert.equal(children[0]!.killed, true, `${mode}: old decoder must be killed on rotation`);
+
+      const idrLandscape = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x83]));
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: idrLandscape }));
+      await waitUntil(() => children[1]!.writes.length >= 1);
+
+      children[0]!.stdout.emit("data", portraitPng);
+      assert.equal(
+        frames.length,
+        1,
+        `${mode}: queued pre-rotation decoder output must never be stamped with post-rotation landscape geometry`,
+      );
+
+      children[1]!.stdout.emit("data", landscapePng);
+      await waitUntil(() => frames.length === 2);
+      assert.deepEqual(frames[1]!.geometry, landscape);
+      assert.equal(frames[1]!.width, 1600);
+      assert.equal(streamState.latestFrame?.seq, 2);
+      assert.equal(streamState.latestFrame?.geometrySeq, 2);
+
+      let dispatchedTaps = 0;
+      await assert.rejects(
+        () =>
+          runBoundCloudControl<object>({
+            action: "tap",
+            requested: {
+              deviceId: "cloud-iso-1",
+              epoch: 1,
+              frameSeq: paintedOldFrame.seq,
+              geometrySeq: paintedOldFrame.geometrySeq ?? undefined,
+            },
+            signal: new AbortController().signal,
+            readState: () => ({
+              aborted: false,
+              selectedDeviceId: "cloud-iso-1",
+              selectedRoute: "cloud",
+              streamEpoch: 1,
+              selectedDeviceConnected: true,
+              selectedDeviceName: "Cloud Pixel",
+              hasCloudApiKey: true,
+              apiBaseUrl: "https://api.lusor.ai",
+              configKey: "saved:tok-1||https://api.lusor.ai",
+              workspace: { epoch: 1, workspaceId: "ws-iso" },
+              geometry: streamState.latestGeo,
+              latestFrame: streamState.latestFrame,
+            }),
+            withCloudClient: async (fn) => await fn({}),
+            dispatch: async () => {
+              dispatchedTaps += 1;
+            },
+          }),
+        LiveViewValidationError,
+        `${mode}: tap clicked on retained old-format painted frame after rotation must be refused at dispatch`,
+      );
+      assert.equal(dispatchedTaps, 0);
+
+      activeWs!.dispatchEvent(
+        new MessageEvent("message", {
+          data: JSON.stringify({
+            action: "video_format",
+            device_id: "cloud-iso-1",
+            display_width: 1080,
+            display_height: 2400,
+            rotation: 2,
+          }),
+        }),
+      );
+      await waitUntil(() => children.length === 3);
+      assert.equal(children[1]!.killed, true, `${mode}: 180-degree rotation must also isolate queued decoder output`);
+      children[1]!.stdout.emit("data", landscapePng);
+      assert.equal(frames.length, 2, `${mode}: stale decoder output after 180-degree rotation must be discarded`);
+
+      const idrInverted = makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x84]));
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: idrInverted }));
+      await waitUntil(() => children[2]!.writes.length >= 1);
+      children[2]!.stdout.emit("data", portraitPng);
+      await waitUntil(() => frames.length === 3);
+      assert.deepEqual(frames[2]!.geometry, invertedPortrait);
+
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: makeRelayPacket(1n << 61n, Buffer.from('{"action":"video_stopped"}')) }));
+      await waitUntil(() => children.length === 4 && streamState.latestGeo === undefined);
+      assert.equal(children[2]!.killed, true);
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ action: "live_start", device_id: "cloud-iso-1", display_width: 1080, display_height: 2400, rotation: 2 }) }));
+      const postStopState = () => ({ aborted: false, selectedDeviceId: "cloud-iso-1", selectedRoute: "cloud", streamEpoch: 1, selectedDeviceConnected: true, selectedDeviceName: "Cloud Pixel", hasCloudApiKey: true, apiBaseUrl: "https://api.lusor.ai", configKey: "saved:tok-1||https://api.lusor.ai", workspace: { epoch: 1, workspaceId: "ws-iso" }, geometry: streamState.latestGeo, latestFrame: streamState.latestFrame });
+      assert.throws(() => assertCloudControlReady({ state: postStopState(), requested: { deviceId: "cloud-iso-1", epoch: 1, frameSeq: 3, geometrySeq: 3 }, action: "tap", expectedConfigKey: "saved:tok-1||https://api.lusor.ai", expectedApiBaseUrl: "https://api.lusor.ai" }), LiveViewValidationError);
+      assert.throws(() => assertCloudControlReady({ state: postStopState(), requested: { deviceId: "cloud-iso-1", epoch: 1, frameSeq: 3, geometrySeq: 4 }, action: "tap", expectedConfigKey: "saved:tok-1||https://api.lusor.ai", expectedApiBaseUrl: "https://api.lusor.ai" }), LiveViewValidationError);
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: makeRelayPacket(1n << 62n, Buffer.from([0, 0, 0, 1, 0x65, 0x88, 0x85])) }));
+      await waitUntil(() => children[3]!.writes.length >= 1);
+      children[3]!.stdout.emit("data", portraitPng);
+      await waitUntil(() => frames.length === 4);
+      assert.equal(assertCloudControlReady({ state: postStopState(), requested: { deviceId: "cloud-iso-1", epoch: 1, frameSeq: 4, geometrySeq: 4 }, action: "tap", expectedConfigKey: "saved:tok-1||https://api.lusor.ai", expectedApiBaseUrl: "https://api.lusor.ai" }).geometrySeq, 4);
+      activeWs!.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ action: "video_stopped" }) }));
+      await waitUntil(() => children.length === 5 && streamState.latestGeo === undefined);
+      assert.equal(children[3]!.killed, true);
+
+      await streamHandle.stop();
+    };
+
+    await verifyStreamIsolation("watch");
+    await verifyStreamIsolation("active");
+  });
+
+  it("preserves Cloud workspace and geometry binding when only local shell PATH or LUSOR_CLI_BIN changes", async () => {
+    const shellEnv = createShellEnvStore();
+    const saved = { secretToken: "tok_active_1", baseUrl: null as string | null };
+    const readKey = () =>
+      buildCloudConfigKey({
+        saved,
+        cloudShellRevision: shellEnv.cloudRevision(),
+        hasCloudApiKey: true,
+        apiBaseUrl: "https://api.lusor.ai",
+      });
+
+    const initialKey = readKey();
+    const portrait: CloudDisplayGeometry = { displayWidth: 1080, displayHeight: 2400, rotation: 0 };
+    const latestFrame: LiveFrameRecord = {
+      seq: 1,
+      epoch: 1,
+      deviceId: "cloud-path-1",
+      mime: "image/png",
+      width: 720,
+      height: 1600,
+      bytes: makeMinimalPng(720, 1600),
+      byteLength: 100,
+      updatedAt: Date.now(),
+      geometry: portrait,
+      geometrySeq: 1,
+    };
+
+    shellEnv.changed("PATH", "/opt/homebrew/bin:/usr/bin");
+    shellEnv.changed("LUSOR_CLI_BIN", "/opt/homebrew/bin/lusor");
+    assert.equal(readKey(), initialKey, "PATH and LUSOR_CLI_BIN updates must not change the Cloud config binding key");
+
+    let dispatched = 0;
+    const res = await runBoundCloudControl<object>({
+      action: "tap",
+      requested: { deviceId: "cloud-path-1", epoch: 1, frameSeq: 1, geometrySeq: 1 },
+      signal: new AbortController().signal,
+      readState: () => ({
+        aborted: false,
+        selectedDeviceId: "cloud-path-1",
+        selectedRoute: "cloud",
+        streamEpoch: 1,
+        selectedDeviceConnected: true,
+        selectedDeviceName: "Cloud Pixel",
+        hasCloudApiKey: true,
+        apiBaseUrl: "https://api.lusor.ai",
+        configKey: readKey(),
+        workspace: { epoch: 1, workspaceId: "ws-path" },
+        geometry: { epoch: 1, geometrySeq: 1, geometry: portrait, pairedFromFrameSeq: 1 },
+        latestFrame,
+      }),
+      withCloudClient: async (fn) => {
+        shellEnv.changed("PATH", "/usr/local/bin:/usr/bin");
+        return await fn({});
+      },
+      dispatch: async () => {
+        dispatched += 1;
+      },
+    });
+    assert.deepEqual(res, { ok: true });
+    assert.equal(dispatched, 1);
+  });
+
+  it("removes parent AbortSignal listeners cleanly on early startup failures in Cloud stream helpers", async () => {
+    const trackParentSignal = () => {
+      const controller = new AbortController();
+      let added = 0;
+      let removed = 0;
+      const origAdd = controller.signal.addEventListener.bind(controller.signal);
+      const origRemove = controller.signal.removeEventListener.bind(controller.signal);
+      controller.signal.addEventListener = ((
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) => {
+        if (type === "abort") added += 1;
+        origAdd(type, listener, options);
+      }) as AbortSignal["addEventListener"];
+      controller.signal.removeEventListener = ((
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | EventListenerOptions,
+      ) => {
+        if (type === "abort") removed += 1;
+        origRemove(type, listener, options);
+      }) as AbortSignal["removeEventListener"];
+      return {
+        signal: controller.signal,
+        get active() {
+          return added - removed;
+        },
+      };
+    };
+
+    const watchTracker = trackParentSignal();
+    const watchFailures = [
+      startCloudWatchFrameStream({
+        deviceId: "   ",
+        apiUrl: "https://api.lusor.ai",
+        signal: watchTracker.signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        mintTicket: async () => {
+          throw new Error("should not mint");
+        },
+        onFrame: () => {},
+      }),
+      startCloudWatchFrameStream({
+        deviceId: "cloud-1",
+        apiUrl: "http://evil.example",
+        signal: watchTracker.signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        mintTicket: async () => {
+          throw new Error("should not mint");
+        },
+        onFrame: () => {},
+      }),
+      startCloudWatchFrameStream({
+        deviceId: "cloud-1",
+        apiUrl: "https://api.lusor.ai",
+        signal: watchTracker.signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        mintTicket: async () => {
+          throw new Error("should not mint");
+        },
+        onFrame: () => {},
+      }),
+    ];
+    for (const handle of watchFailures) {
+      await handle.done;
+    }
+    assert.equal(watchTracker.active, 0, "Early startCloudWatchFrameStream failures must not leak abort listeners");
+
+    const activeTracker = trackParentSignal();
+    const activeFailures = [
+      startCloudFrameStream({
+        liveViewUrl: "https://evil.example/not-valid",
+        apiUrl: "https://api.lusor.ai",
+        signal: activeTracker.signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        onFrame: () => {},
+      }),
+      startCloudFrameStream({
+        liveViewUrl: "https://app.lusor.ai/live/valid_token_12345678",
+        apiUrl: "http://evil.example",
+        signal: activeTracker.signal,
+        env: { PATH: "/nonexistent-no-ffmpeg" },
+        onFrame: () => {},
+      }),
+    ];
+    for (const handle of activeFailures) {
+      await handle.done;
+    }
+    assert.equal(activeTracker.active, 0, "Early startCloudFrameStream failures must not leak abort listeners");
   });
 });

@@ -908,7 +908,11 @@ export function registerIos(mobile: MobileSession): void {
         const actionSeq = mobile.deviceMutationSeq;
         const dctx = dispatchContext.getStore();
         const gateLabel = dctx?.targetLabel || req.semanticLabel || req.element?.label;
-        const gateParams = gateLabel ? { ...req.params, target: gateLabel } : undefined;
+        const gateParams = gateLabel
+          ? { ...req.params, target: gateLabel }
+          : req.params.irreversible === true
+            ? { ...req.params }
+            : undefined;
         if (req.verb === "tap") {
           const g = tapGestureParams(req.params);
           if ("error" in g) return { ok: false, error: g.error };

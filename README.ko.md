@@ -13,7 +13,15 @@
   <a href="https://discord.gg/9tET4gQPV4"><img src="https://img.shields.io/badge/Join%20the%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
-[English](README.md) | **한국어 (Korean)**
+[Deutsch](https://zdoc.app/de/lusor-ai/lusor) | 
+[English](README.md) | 
+[Español](https://zdoc.app/es/lusor-ai/lusor) | 
+[Français](https://zdoc.app/fr/lusor-ai/lusor) | 
+[日本語](https://zdoc.app/ja/lusor-ai/lusor) | 
+**한국어** | 
+[Português](https://zdoc.app/pt/lusor-ai/lusor) | 
+[Русский](https://zdoc.app/ru/lusor-ai/lusor) | 
+[中文](https://zdoc.app/zh/lusor-ai/lusor)
 
 **Claude, ChatGPT, Cursor, Codex, Grok, Hermes, Pi에서, 또는 `@lusor/sdk`와 `npx lusor-ai` 코드로 실제 iPhone과 Android 앱을 제어하세요.** 시뮬레이터는 직접 만든 앱을 테스트합니다. Lusor는 사람들이 실제로 사용하는 앱을 실행합니다. iOS 시뮬레이터는 직접 컴파일한 앱만 실행하며 App Store 설치나 로그인된 사용자 상태를 갖지 않습니다. Lusor는 본인 폰이나 클라우드의 Lusor Phone에서 실제 iOS와 Android 앱을 스크랩하고 크롤링하며 조작합니다. 흐름이 정해진 작업은 Playwright 스타일의 결정적 `page.*` 스크립트로 실행하고, 화면이 바뀌면 AI 에이전트로 폴백하며, Android Chrome에는 CDP로 Playwright를 직접 연결할 수 있습니다.
 
@@ -42,7 +50,7 @@ Claude Code, Codex, Cursor, ChatGPT, Grok, Hermes, OpenCode, 또는 Pi에 다음
 내 iPhone 또는 Android에 Lusor를 설정해 줘. https://lusor.ai/agent-onboarding/SKILL.md 문서를 읽고, 로컬 CLI 또는 Lusor MCP로 폰을 연결하는 과정을 안내한 다음, 설정(Settings) 화면을 한 번 읽어 연결을 확인해 줘. 설정을 바꾸거나 크레딧을 쓰기 전에는 먼저 물어봐 줘.
 ```
 
-전체 안내: [onboarding.md](onboarding.md) · [lusor.ai/agent-onboarding/SKILL.md](https://lusor.ai/agent-onboarding/SKILL.md)
+전체 안내: [onboarding.ko.md](onboarding.ko.md) · [lusor.ai/agent-onboarding/SKILL.md](https://lusor.ai/agent-onboarding/SKILL.md)
 
 ## Pi 기반 아키텍처
 
@@ -368,7 +376,7 @@ curl -sS "https://api.lusor.ai/v1/agent/$TASK_ID" \
 
 </details>
 
-`scrape()`, `map()`, `crawl()`, `interact()`, `lusor.device(id)`, 영구 이름 지정 에이전트 (`agents.create` 및 `agents.turns.create`), `phone.sessions.create()`의 Vault `secrets`는 [`packages/sdk/README.md`](packages/sdk/README.md)를 참고하세요. 실행 가능한 npm 프로젝트는 [`examples`](examples)와 [`kits`](kits)에 있습니다.
+`scrape()`, `map()`, `crawl()`, `interact()`, `lusor.device(id)`, 영구 이름 지정 에이전트 (`agents.create` 및 `agents.turns.create`), `phone.sessions.create()`의 Vault `secrets`는 [`packages/sdk/README.md`](packages/sdk/README.md)를 참고하세요. 실행 가능한 npm 프로젝트는 [`examples`](examples/README.ko.md)와 [`kits`](kits)에 있습니다.
 
 ---
 
@@ -486,7 +494,7 @@ bun run src/lusor-local.ts crawl app://settings --limit 3
 | [`kits`](kits) | `SKILL.md`, 타입이 지정된 `@lusor/sdk` 러너, JSON Schema, 검증된 샘플 출력을 포함한 실행 가능한 결과 중심 모바일 자동화 작업. MIT. |
 | [`skills`](skills) | 에이전트가 특정 앱을 탐색하도록 안내하는 앱별 폴더 단위의 간결한 Markdown 가이드. MIT. |
 | [`skills-unverified`](skills-unverified) | 실제 폰 검증 전 커뮤니티 및 초안 앱 스킬. MIT. |
-| [`examples`](examples) | 에이전트, 구조화 출력, 직접 제어에 `@lusor/sdk` 2.1.0을 사용하는 실행 가능한 TypeScript 예제. MIT. |
+| [`examples`](examples/README.ko.md) | 에이전트, 구조화 출력, 직접 제어에 `@lusor/sdk` 2.1.0을 사용하는 실행 가능한 TypeScript 예제. MIT. |
 | [`integrations/rex`](integrations/rex) | macOS Superlogical Rex 안에서 로컬 Android, iPhone, Lusor Cloud 화면을 보고 제어하는 Rex 폰 패널 (`rexphone`). MIT. |
 | [`benchmarks/androidworld`](benchmarks/androidworld) | 2026년 11월 9일 Lusor AndroidWorld 실행 근거 자료 (벤치마크 근거로 공개된 6개 AndroidWorld 테스트 앱 스킬 포함. Lusor 에이전트는 이를 로드하지 않습니다). MIT. |
 

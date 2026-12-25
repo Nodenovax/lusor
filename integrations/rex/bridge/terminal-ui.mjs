@@ -24,24 +24,59 @@ const MAX_TYPE_CHUNK = 8192;
 const DEFAULT_CELL_WIDTH = 8;
 const DEFAULT_CELL_HEIGHT = 16;
 
-export const TOOLBAR_BUTTONS = (() => {
-  const defs = [
-    { id: "back", label: "[Back]" },
-    { id: "home", label: "[Home]" },
-    { id: "recent", label: "[Recents]" },
-    { id: "screenshot", label: "[Shot]" },
-    { id: "reload", label: "[Reload]" },
-  ];
+const TOOLBAR_DEFS = [
+  { id: "back", label: "[Back]", priority: 2 },
+  { id: "home", label: "[Home]", priority: 3 },
+  { id: "recent", label: "[Recents]", priority: 6 },
+  { id: "screenshot", label: "[Shot]", priority: 5 },
+  { id: "reload", label: "[Reload]", priority: 4 },
+  { id: "phones", label: "[Phones]", priority: 1 },
+];
+
+export function computeToolbarLayout(columns) {
+  const cols = Math.max(1, Math.floor(Number(columns) || 80));
+  const phonesDef = TOOLBAR_DEFS.find((item) => item.id === "phones");
+  if (cols < phonesDef.label.length) {
+    const label = truncateText(phonesDef.label, cols);
+    return {
+      leftPlain: label,
+      buttons: [{ id: phonesDef.id, label, colStart: 1, colEnd: label.length }],
+    };
+  }
+  if (cols === phonesDef.label.length) {
+    return {
+      leftPlain: phonesDef.label,
+      buttons: [{ id: phonesDef.id, label: phonesDef.label, colStart: 1, colEnd: phonesDef.label.length }],
+    };
+  }
+  const byPriority = [...TOOLBAR_DEFS].sort((a, b) => a.priority - b.priority);
+  const chosen = new Set();
+  let used = 0;
+  for (const item of byPriority) {
+    const needed = 1 + item.label.length;
+    if (used + needed <= cols) {
+      chosen.add(item.id);
+      used += needed;
+    }
+  }
   let col = 2;
-  return defs.map((item) => {
+  const buttons = [];
+  const parts = [];
+  for (const item of TOOLBAR_DEFS) {
+    if (!chosen.has(item.id)) continue;
     const colStart = col;
     const colEnd = col + item.label.length - 1;
+    buttons.push({ id: item.id, label: item.label, colStart, colEnd });
+    parts.push(item.label);
     col = colEnd + 2;
-    return { ...item, colStart, colEnd };
-  });
-})();
+  }
+  return {
+    leftPlain: ` ${parts.join(" ")}`,
+    buttons,
+  };
+}
 
-const TOOLBAR_LEFT_TEXT = ` ${TOOLBAR_BUTTONS.map((b) => b.label).join(" ")}`;
+export const TOOLBAR_BUTTONS = computeToolbarLayout(80).buttons;
 
 export function computeImageLayout({
   columns,
@@ -114,7 +149,7 @@ function truncateText(text, maxWidth) {
 
 export function renderToolbarLine({ columns, label = "", statusText = "" }) {
   const cols = Math.max(1, Math.floor(Number(columns) || 80));
-  const leftPlain = truncateText(TOOLBAR_LEFT_TEXT, cols);
+  const { leftPlain } = computeToolbarLayout(cols);
   const rightRaw = [sanitizeInline(label), sanitizeInline(statusText)].filter(Boolean).join(" · ");
   const remaining = cols - leftPlain.length;
   let rightPlain = "";
@@ -135,7 +170,7 @@ export function renderFallbackBody({ columns, rows, title = "", status = "waitin
   if (title) lines.push(sanitizeInline(title));
   lines.push(sanitizeInline(message) || (status === "connecting" ? "Connecting to phone..." : "No phone frame yet."));
   if (status !== "live") {
-    lines.push("Click [Reload] or run rex block call switch_device to connect.");
+    lines.push("Click [Phones] (or press p) to choose a phone, or [Reload] to retry.");
   }
   const bodyRows = totalRows - 1;
   const startRow = 2 + Math.max(0, Math.floor((bodyRows - lines.length) / 2));
@@ -154,6 +189,124 @@ export function renderFallbackBody({ columns, rows, title = "", status = "waitin
   return out.join("");
 }
 
+export function renderPickerBody({ columns, rows, picker }) {
+  const cols = Math.max(1, Math.floor(Number(columns) || 80));
+  const totalRows = Math.max(2, Math.floor(Number(rows) || 24));
+  const maxWidth = Math.max(1, cols - 2);
+  const phones = Array.isArray(picker?.phones) ? picker.phones : [];
+  const loading = Boolean(picker?.loading);
+  const error = sanitizeInline(picker?.error || "");
+  const cloudError = sanitizeInline(picker?.cloudError || "");
+  const activeKey = picker?.activeKey || null;
+  const rowMap = new Map();
+  const out = [];
+
+  for (let r = 2; r <= totalRows; r++) {
+    out.push(`\x1b[${r};1H\x1b[2K`);
+  }
+
+  const headerRow = totalRows >= 8 ? 3 : 2;
+  const headerText = loading
+    ? "Phones · Discovering..."
+    : phones.length > 0
+      ? `Phones (${phones.length})`
+      : "Phones";
+  if (headerRow <= totalRows) {
+    out.push(`\x1b[${headerRow};2H\x1b[1;37m${truncateText(headerText, maxWidth)}\x1b[0m`);
+  }
+
+  const helpRow = headerRow + 1;
+  if (helpRow < totalRows) {
+    const helpText = "Up/Down move · Enter or click to switch · r refresh · Esc close";
+    out.push(`\x1b[${helpRow};2H\x1b[2;37m${truncateText(helpText, maxWidth)}\x1b[0m`);
+  }
+
+  const listStartRow = Math.min(totalRows, helpRow + (totalRows >= 10 ? 2 : 1));
+  let scrollOffset = Math.max(0, Math.floor(Number(picker?.scrollOffset) || 0));
+  const selectedIndex = phones.length > 0
+    ? Math.max(0, Math.min(phones.length - 1, Math.floor(Number(picker?.selectedIndex) || 0)))
+    : 0;
+
+  if (loading) {
+    if (listStartRow <= totalRows) {
+      out.push(
+        `\x1b[${listStartRow};2H\x1b[38;5;250m${truncateText("Discovering local Android, iPhone, and Lusor Cloud phones...", maxWidth)}\x1b[0m`,
+      );
+    }
+    return { output: out.join(""), rowMap, scrollOffset: 0 };
+  }
+
+  if (error) {
+    if (listStartRow <= totalRows) {
+      out.push(`\x1b[${listStartRow};2H\x1b[38;5;210m${truncateText(`Error: ${error}`, maxWidth)}\x1b[0m`);
+    }
+    if (listStartRow + 1 <= totalRows) {
+      out.push(`\x1b[${listStartRow + 1};2H\x1b[2;37m${truncateText("Press r to retry or Esc to close.", maxWidth)}\x1b[0m`);
+    }
+    return { output: out.join(""), rowMap, scrollOffset: 0 };
+  }
+
+  if (phones.length === 0) {
+    const emptyLines = [
+      ["\x1b[38;5;250m", "No phones found."],
+      ["\x1b[2;37m", "Android: USB adb, Wi-Fi (adb connect), or Android Emulator"],
+      ["\x1b[2;37m", "iPhone: USB (iproxy 8100 8100), tunnel WDA, or Simulator"],
+      ["\x1b[2;37m", "Cloud: export LUSOR_API_KEY or save ~/.rexphone/env (0600)"],
+    ];
+    for (let i = 0; i < emptyLines.length; i++) {
+      const r = listStartRow + i;
+      if (r > totalRows) break;
+      out.push(`\x1b[${r};2H${emptyLines[i][0]}${truncateText(emptyLines[i][1], maxWidth)}\x1b[0m`);
+    }
+    if (cloudError && totalRows > listStartRow + emptyLines.length) {
+      out.push(`\x1b[${totalRows};2H\x1b[38;5;214m${truncateText(`Cloud: ${cloudError}`, maxWidth)}\x1b[0m`);
+    }
+    return { output: out.join(""), rowMap, scrollOffset: 0 };
+  }
+
+  const reserveFooter = Boolean(cloudError) || phones.length > Math.max(1, totalRows - listStartRow + 1);
+  const listEndRow = Math.max(listStartRow, totalRows - (reserveFooter ? 1 : 0));
+  const visibleRows = Math.max(1, listEndRow - listStartRow + 1);
+  if (selectedIndex < scrollOffset) scrollOffset = selectedIndex;
+  if (selectedIndex >= scrollOffset + visibleRows) scrollOffset = selectedIndex - visibleRows + 1;
+  scrollOffset = Math.max(0, Math.min(scrollOffset, Math.max(0, phones.length - visibleRows)));
+
+  for (let offset = 0; offset < visibleRows && scrollOffset + offset < phones.length; offset++) {
+    const idx = scrollOffset + offset;
+    const row = listStartRow + offset;
+    const phone = phones[idx];
+    rowMap.set(row, idx);
+    const isSelected = idx === selectedIndex;
+    const isActive = Boolean(activeKey && phone.key === activeKey);
+    const pointer = isSelected ? "▸" : " ";
+    const activeMark = isActive ? "●" : " ";
+    const name = sanitizeInline(phone.name || phone.key);
+    const label = sanitizeInline(phone.label || "");
+    const state = sanitizeInline(phone.state || (phone.ready === false ? "Offline" : "Ready"));
+    const rawLine = ` ${pointer} ${activeMark} ${name}${label ? ` · ${label}` : ""} [${state}]`;
+    const clipped = truncateText(rawLine, cols);
+    if (isSelected) {
+      const padded = clipped.padEnd(cols, " ");
+      out.push(`\x1b[${row};1H\x1b[48;5;238m\x1b[1;37m${padded}\x1b[0m`);
+    } else {
+      const color = phone.ready === false ? "\x1b[2;37m" : "\x1b[38;5;252m";
+      out.push(`\x1b[${row};1H${color}${clipped}\x1b[0m`);
+    }
+  }
+
+  if (reserveFooter && totalRows > listEndRow) {
+    if (cloudError) {
+      out.push(`\x1b[${totalRows};2H\x1b[38;5;214m${truncateText(`Cloud: ${cloudError}`, maxWidth)}\x1b[0m`);
+    } else if (phones.length > visibleRows) {
+      const endShown = Math.min(phones.length, scrollOffset + visibleRows);
+      const paging = `Showing ${scrollOffset + 1}-${endShown} of ${phones.length}`;
+      out.push(`\x1b[${totalRows};2H\x1b[2;37m${truncateText(paging, maxWidth)}\x1b[0m`);
+    }
+  }
+
+  return { output: out.join(""), rowMap, scrollOffset };
+}
+
 function findSequenceEnd(str, start, prefixLen) {
   const st = str.indexOf("\x1b\\", start + prefixLen);
   return st === -1 ? -1 : st + 2;
@@ -164,6 +317,8 @@ export class TerminalPhoneUI {
     write,
     onAction,
     onToolbar,
+    onPickerSelect,
+    onPickerRefresh,
     now = () => Date.now(),
     escTimeoutMs = 25,
     coordMode = "auto",
@@ -171,6 +326,8 @@ export class TerminalPhoneUI {
     this.write = write;
     this.onAction = onAction;
     this.onToolbar = onToolbar;
+    this.onPickerSelect = onPickerSelect;
+    this.onPickerRefresh = onPickerRefresh;
     this.now = now;
     this.escTimeoutMs = escTimeoutMs;
     this.coordMode = coordMode;
@@ -190,6 +347,7 @@ export class TerminalPhoneUI {
     this.layout = null;
     this.hasRenderedImage = false;
     this.lastPlacementKey = "";
+    this.picker = null;
 
     this.drag = null;
     this.inputDecoder = new StringDecoder("utf8");
@@ -218,6 +376,7 @@ export class TerminalPhoneUI {
     this.closed = true;
     this.clearTimers();
     this.drag = null;
+    this.picker = null;
     this.inputDecoder = new StringDecoder("utf8");
     this.inputBuf = "";
     this.inPaste = false;
@@ -274,6 +433,89 @@ export class TerminalPhoneUI {
     }
   }
 
+  emitToolbarOnly() {
+    if (!this.opened || this.closed || !this.watched) return;
+    this.emit(`${SYNC_BEGIN}${HIDE_CURSOR}${this.toolbarOutput()}\x1b[1;1H${HIDE_CURSOR}${SYNC_END}`);
+  }
+
+  isPickerOpen() {
+    return Boolean(this.picker);
+  }
+
+  openPickerLoading({ activeKey = null } = {}) {
+    const prevSelectedKey = this.picker?.phones?.[this.picker.selectedIndex]?.key ?? null;
+    this.drag = null;
+    this.picker = {
+      loading: true,
+      phones: [],
+      selectedIndex: 0,
+      scrollOffset: 0,
+      activeKey: activeKey ?? this.picker?.activeKey ?? null,
+      preferredKey: prevSelectedKey,
+      error: null,
+      cloudStatus: null,
+      cloudError: null,
+      rowMap: new Map(),
+    };
+    if (this.opened && !this.closed && this.watched) {
+      this.redraw(true);
+    }
+  }
+
+  setPickerPhones({ phones = [], activeKey = null, error = null, cloudStatus = null, cloudError = null } = {}) {
+    if (!this.picker) return false;
+    const list = Array.isArray(phones) ? phones : [];
+    const targetKey = this.picker.preferredKey ?? activeKey ?? this.picker.activeKey ?? null;
+    let selectedIndex = 0;
+    if (targetKey) {
+      const idx = list.findIndex((p) => p.key === targetKey);
+      if (idx >= 0) selectedIndex = idx;
+    }
+    this.picker = {
+      loading: false,
+      phones: list,
+      selectedIndex,
+      scrollOffset: 0,
+      activeKey: activeKey ?? this.picker.activeKey ?? null,
+      preferredKey: null,
+      error: error ? String(error) : null,
+      cloudStatus: cloudStatus ?? null,
+      cloudError: cloudError ? String(cloudError) : null,
+      rowMap: new Map(),
+    };
+    if (this.opened && !this.closed && this.watched) {
+      this.redraw(true);
+    }
+    return true;
+  }
+
+  closePicker({ redraw = true } = {}) {
+    if (!this.picker) return false;
+    this.picker = null;
+    this.drag = null;
+    if (redraw && this.opened && !this.closed && this.watched) {
+      this.redraw(true);
+    }
+    return true;
+  }
+
+  movePickerSelection(delta) {
+    if (!this.picker || this.picker.loading || !this.picker.phones.length) return;
+    const next = Math.max(0, Math.min(this.picker.phones.length - 1, this.picker.selectedIndex + delta));
+    if (next === this.picker.selectedIndex) return;
+    this.picker.selectedIndex = next;
+    if (this.opened && !this.closed && this.watched) {
+      this.redraw(false);
+    }
+  }
+
+  confirmPickerSelection() {
+    if (!this.picker || this.picker.loading) return;
+    const picked = this.picker.phones[this.picker.selectedIndex];
+    if (!picked) return;
+    this.onPickerSelect?.(picked);
+  }
+
   setMeta({ title, status, message } = {}) {
     if (typeof title === "string" && title.trim()) this.title = title.trim();
     if (typeof status === "string" && status) this.status = status;
@@ -283,8 +525,12 @@ export class TerminalPhoneUI {
       this.latestFrameSize = null;
     }
     if (!this.opened || this.closed || !this.watched) return;
+    if (this.picker) {
+      this.emitToolbarOnly();
+      return;
+    }
     if (this.status === "live" && this.latestFrame) {
-      this.emit(`${SYNC_BEGIN}${this.toolbarOutput()}${SYNC_END}`);
+      this.emitToolbarOnly();
     } else {
       this.redraw(true);
     }
@@ -297,15 +543,11 @@ export class TerminalPhoneUI {
       this.toastTimer = setTimeout(() => {
         this.toastTimer = null;
         this.toast = "";
-        if (this.opened && !this.closed && this.watched) {
-          this.emit(`${SYNC_BEGIN}${this.toolbarOutput()}${SYNC_END}`);
-        }
+        this.emitToolbarOnly();
       }, durationMs);
       this.toastTimer.unref?.();
     }
-    if (this.opened && !this.closed && this.watched) {
-      this.emit(`${SYNC_BEGIN}${this.toolbarOutput()}${SYNC_END}`);
-    }
+    this.emitToolbarOnly();
   }
 
   pushFrame(frameBytes) {
@@ -313,7 +555,7 @@ export class TerminalPhoneUI {
       this.latestFrame = null;
       this.latestFrameSize = null;
       this.message = "Non-PNG frame received; waiting for PNG frame.";
-      if (this.opened && !this.closed && this.watched) {
+      if (this.opened && !this.closed && this.watched && !this.picker) {
         this.redraw(true);
       }
       return false;
@@ -325,20 +567,22 @@ export class TerminalPhoneUI {
     this.latestFrameSize = dims;
     this.status = "live";
     this.message = "";
-    if (!this.opened || this.closed || !this.watched) return true;
+    if (!this.opened || this.closed || !this.watched || this.picker) return true;
     this.redraw(prevStatus !== "live");
     return true;
   }
 
   toolbarOutput() {
     const statusText = this.toast
-      || (this.status === "live"
-        ? "Live"
-        : this.status === "connecting"
-          ? "Connecting"
-          : this.status === "error"
-            ? "Error"
-            : "Waiting");
+      || (this.picker
+        ? "Phones"
+        : this.status === "live"
+          ? "Live"
+          : this.status === "connecting"
+            ? "Connecting"
+            : this.status === "error"
+              ? "Error"
+              : "Waiting");
     return renderToolbarLine({
       columns: this.size.columns,
       label: this.title,
@@ -348,9 +592,24 @@ export class TerminalPhoneUI {
 
   redraw(clearBody = false) {
     if (!this.opened || this.closed || !this.watched) return;
-    const parts = [SYNC_BEGIN, this.toolbarOutput()];
+    const parts = [SYNC_BEGIN, HIDE_CURSOR, this.toolbarOutput()];
 
-    if (this.latestFrame && this.latestFrameSize) {
+    if (this.picker) {
+      if (this.hasRenderedImage || clearBody) {
+        parts.push(KITTY_DELETE);
+        this.hasRenderedImage = false;
+        this.lastPlacementKey = "";
+      }
+      this.layout = null;
+      const rendered = renderPickerBody({
+        columns: this.size.columns,
+        rows: this.size.rows,
+        picker: this.picker,
+      });
+      this.picker.rowMap = rendered.rowMap;
+      this.picker.scrollOffset = rendered.scrollOffset;
+      parts.push(rendered.output);
+    } else if (this.latestFrame && this.latestFrameSize) {
       const nextLayout = computeImageLayout({
         columns: this.size.columns,
         rows: this.size.rows,
@@ -387,7 +646,7 @@ export class TerminalPhoneUI {
       }));
     }
 
-    parts.push(SYNC_END);
+    parts.push("\x1b[1;1H", HIDE_CURSOR, SYNC_END);
     this.emit(parts.join(""));
   }
 
@@ -404,12 +663,15 @@ export class TerminalPhoneUI {
       const ch = this.size.cellHeight || DEFAULT_CELL_HEIGHT;
       const cw = this.size.cellWidth || DEFAULT_CELL_WIDTH;
       if (y < 1 || y > ch) return null;
+      if (x < 1 || x > this.size.columns * cw) return null;
       col = Math.floor((x - 1) / cw) + 1;
     } else {
       if (y !== 1) return null;
       col = x;
     }
-    return TOOLBAR_BUTTONS.find((btn) => col >= btn.colStart && col <= btn.colEnd) ?? null;
+    if (col < 1 || col > this.size.columns) return null;
+    const { buttons } = computeToolbarLayout(this.size.columns);
+    return buttons.find((btn) => col >= btn.colStart && col <= btn.colEnd) ?? null;
   }
 
   mapToNormalizedImage(x, y, clampInside = false) {
@@ -443,6 +705,46 @@ export class TerminalPhoneUI {
     const isMotion = (btn & 32) !== 0;
     const baseBtn = btn & 3;
 
+    if (kind === "M" && !isMotion && !isWheel && baseBtn === 0) {
+      const button = this.hitTestToolbar(x, y);
+      if (button) {
+        this.drag = null;
+        this.onToolbar?.(button.id);
+        return;
+      }
+    }
+
+    if (this.picker) {
+      if (isWheel && kind === "M") {
+        const scrollUp = (btn & 1) === 0;
+        this.movePickerSelection(scrollUp ? -1 : 1);
+        return;
+      }
+      if (kind === "M" && !isMotion && baseBtn === 0 && !this.picker.loading) {
+        const cols = this.size.columns;
+        let row;
+        if (this.usePixelCoords()) {
+          const cw = this.size.cellWidth || DEFAULT_CELL_WIDTH;
+          const ch = this.size.cellHeight || DEFAULT_CELL_HEIGHT;
+          const px = x - 1;
+          const py = y - 1;
+          if (px < 0 || px >= cols * cw || py < 0 || py >= this.size.rows * ch) return;
+          const col = Math.floor(px / cw) + 1;
+          if (col < 1 || col > cols) return;
+          row = Math.floor(py / ch) + 1;
+        } else {
+          if (x < 1 || x > cols || y < 1 || y > this.size.rows) return;
+          row = y;
+        }
+        const idx = this.picker.rowMap.get(row);
+        if (idx !== undefined && this.picker.phones[idx]) {
+          this.picker.selectedIndex = idx;
+          this.onPickerSelect?.(this.picker.phones[idx]);
+        }
+      }
+      return;
+    }
+
     if (isWheel && kind === "M") {
       const pt = this.mapToNormalizedImage(x, y, false);
       if (!pt) return;
@@ -463,12 +765,6 @@ export class TerminalPhoneUI {
     }
 
     if (kind === "M" && !isMotion && baseBtn === 0) {
-      const button = this.hitTestToolbar(x, y);
-      if (button) {
-        this.drag = null;
-        this.onToolbar?.(button.id);
-        return;
-      }
       const pt = this.mapToNormalizedImage(x, y, false);
       if (!pt) {
         this.drag = null;
@@ -535,6 +831,41 @@ export class TerminalPhoneUI {
     }
   }
 
+  handleKeyInput(key) {
+    if (this.picker) {
+      if (key === "ArrowUp") this.movePickerSelection(-1);
+      else if (key === "ArrowDown") this.movePickerSelection(1);
+      else if (key === "Enter") this.confirmPickerSelection();
+      else if (key === "Escape") this.closePicker();
+      return;
+    }
+    this.onAction?.({ type: "key", key });
+  }
+
+  handlePrintableInput(text) {
+    if (!text) return;
+    if (this.picker) {
+      for (const ch of text) {
+        if (ch === "r" || ch === "R") {
+          this.onPickerRefresh?.();
+        } else if (ch === "j") {
+          this.movePickerSelection(1);
+        } else if (ch === "k") {
+          this.movePickerSelection(-1);
+        } else if (ch === "q" || ch === "Q") {
+          this.closePicker();
+          break;
+        }
+      }
+      return;
+    }
+    if ((this.status === "waiting" || this.status === "error") && !this.latestFrame && (text === "p" || text === "P")) {
+      this.onToolbar?.("phones");
+      return;
+    }
+    this.emitType(text);
+  }
+
   flushBareEscape() {
     if (this.escTimer) {
       clearTimeout(this.escTimer);
@@ -542,7 +873,7 @@ export class TerminalPhoneUI {
     }
     if (this.inputBuf === "\x1b") {
       this.inputBuf = "";
-      this.onAction?.({ type: "key", key: "Escape" });
+      this.handleKeyInput("Escape");
     }
   }
 
@@ -568,7 +899,7 @@ export class TerminalPhoneUI {
       if (!printable) return;
       const out = printable;
       printable = "";
-      this.emitType(out);
+      this.handlePrintableInput(out);
     };
 
     let i = 0;
@@ -582,7 +913,7 @@ export class TerminalPhoneUI {
           this.pasteBuf = "";
           this.inPaste = false;
           i = endIdx + 6;
-          if (cleaned) this.emitType(cleaned);
+          if (cleaned && !this.picker) this.emitType(cleaned);
           continue;
         }
         const safeCut = Math.max(i, s.length - 5);
@@ -622,10 +953,10 @@ export class TerminalPhoneUI {
           if (i + 2 >= s.length) break;
           const key = s[i + 2];
           i += 3;
-          if (key === "A") this.onAction?.({ type: "key", key: "ArrowUp" });
-          else if (key === "B") this.onAction?.({ type: "key", key: "ArrowDown" });
-          else if (key === "C") this.onAction?.({ type: "key", key: "ArrowRight" });
-          else if (key === "D") this.onAction?.({ type: "key", key: "ArrowLeft" });
+          if (key === "A") this.handleKeyInput("ArrowUp");
+          else if (key === "B") this.handleKeyInput("ArrowDown");
+          else if (key === "C") this.handleKeyInput("ArrowRight");
+          else if (key === "D") this.handleKeyInput("ArrowLeft");
           continue;
         }
 
@@ -659,34 +990,34 @@ export class TerminalPhoneUI {
           }
 
           if (params === "" || params === "1") {
-            if (final === "A") this.onAction?.({ type: "key", key: "ArrowUp" });
-            else if (final === "B") this.onAction?.({ type: "key", key: "ArrowDown" });
-            else if (final === "C") this.onAction?.({ type: "key", key: "ArrowRight" });
-            else if (final === "D") this.onAction?.({ type: "key", key: "ArrowLeft" });
+            if (final === "A") this.handleKeyInput("ArrowUp");
+            else if (final === "B") this.handleKeyInput("ArrowDown");
+            else if (final === "C") this.handleKeyInput("ArrowRight");
+            else if (final === "D") this.handleKeyInput("ArrowLeft");
           }
           continue;
         }
 
-        this.onAction?.({ type: "key", key: "Escape" });
+        this.handleKeyInput("Escape");
         i += 1;
         continue;
       }
 
       if (code === 0x0d || code === 0x0a) {
         flushPrintable();
-        this.onAction?.({ type: "key", key: "Enter" });
+        this.handleKeyInput("Enter");
         i += 1;
         continue;
       }
       if (code === 0x7f || code === 0x08) {
         flushPrintable();
-        this.onAction?.({ type: "key", key: "Backspace" });
+        this.handleKeyInput("Backspace");
         i += 1;
         continue;
       }
       if (code === 0x09) {
         flushPrintable();
-        this.onAction?.({ type: "key", key: "Tab" });
+        this.handleKeyInput("Tab");
         i += 1;
         continue;
       }

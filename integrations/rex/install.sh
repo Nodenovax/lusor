@@ -25,7 +25,7 @@ appdir="$(resolve_abs "${APPDIR:-$HOME/Applications}")"
 prefix="$(resolve_abs "${PREFIX:-$HOME/.local}")"
 bindir="$prefix/bin"
 skilldir="$(resolve_abs "${SKILLDIR:-$HOME/.agents/skills}")"
-home_dir="${REXPHONE_HOME:-$HOME/.rexphone}"
+home_dir="$(resolve_abs "${REXPHONE_HOME:-$HOME/.rexphone}")"
 native_only=0
 skill_lang="${LUSOR_SKILL_LANG:-en}"
 
@@ -223,7 +223,7 @@ node -e '
 mkdir -p "$config_dir/rexphone"
 node -e '
   const fs = require("node:fs");
-  const [srcPath, dstPath, appdir, prefix, pluginBin] = process.argv.slice(1);
+  const [srcPath, dstPath, appdir, prefix, pluginBin, rexphoneHome] = process.argv.slice(1);
   const luaQuote = (val) => "\"" + val.replace(/[\\"\x00-\x1f\x7f]/g, (ch) => {
     if (ch === "\\") return "\\\\";
     if (ch === "\"") return "\\\"";
@@ -242,8 +242,11 @@ node -e '
   if (typeof pluginBin === "string" && pluginBin.length > 0 && out.includes("local PLUGIN_BIN = \"@PLUGIN_BIN@\"")) {
     out = out.replace("local PLUGIN_BIN = \"@PLUGIN_BIN@\"", () => `local PLUGIN_BIN = ${luaQuote(pluginBin)}`);
   }
+  if (typeof rexphoneHome === "string" && rexphoneHome.length > 0 && out.includes("local REXPHONE_HOME = \"@REXPHONE_HOME@\"")) {
+    out = out.replace("local REXPHONE_HOME = \"@REXPHONE_HOME@\"", () => `local REXPHONE_HOME = ${luaQuote(rexphoneHome)}`);
+  }
   fs.writeFileSync(dstPath, out);
-' -- "$here/lua/rexphone.lua" "$config_dir/rexphone/init.lua" "$appdir" "$prefix" "$plugin_bin"
+' -- "$here/lua/rexphone.lua" "$config_dir/rexphone/init.lua" "$appdir" "$prefix" "$plugin_bin" "$home_dir"
 
 line='require("rexphone").setup{}'
 if ! grep -Eqs "require[[:space:]]*\(?[\"']rexphone[\"']" "$config_file" 2>/dev/null; then

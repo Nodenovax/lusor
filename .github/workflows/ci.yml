@@ -82,6 +82,15 @@ jobs:
         working-directory: apps/shared-adb-lib
         run: cargo check --jobs 2
 
+      - name: Check and test Rust crates (lusor-format, lusor-drivers, lusor-cli)
+        working-directory: crates
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --jobs 2 -- -D warnings
+          cargo test --workspace --jobs 2
+          rustup target add wasm32-unknown-unknown
+          cargo check -p lusor-format --target wasm32-unknown-unknown --jobs 2
+
       - name: Check and test Rex phone panes
         working-directory: integrations/rex
         run: |

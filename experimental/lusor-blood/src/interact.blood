@@ -1,0 +1,875 @@
+namespace lusor_blood
+
+/// Screen point in device pixels or points.
+@derive(Copy, Eq, Show)
+pub struct Point {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// Element bounding rectangle in x, y, width, height form.
+@derive(Copy, Eq, Show)
+pub struct Frame {
+    pub x: i64,
+    pub y: i64,
+    pub width: i64,
+    pub height: i64,
+}
+
+/// One addressable UI element inside a SnapshotScreen.
+pub struct InteractElement {
+    pub ref_id: Option<str> = .None,
+    pub frame: Frame,
+    pub text: Option<str> = .None,
+    pub desc: Option<str> = .None,
+    pub id: Option<str> = .None,
+    pub class_name: str = "",
+    pub value: Option<str> = .None,
+    pub range: Option<NodeRange> = .None,
+}
+
+/// Converts a parsed StructuredNode into an InteractElement.
+pub fn InteractElement.from_structured_node(node: StructuredNode) -> InteractElement {
+    let w = node.bounds.right - node.bounds.left
+    let h = node.bounds.bottom - node.bounds.top
+    InteractElement {
+        ref_id: .None,
+        frame: Frame { x: node.bounds.left, y: node.bounds.top, width: w, height: h },
+        text: node.text.clone(),
+        desc: node.content_desc.clone(),
+        id: node.resource_id.clone(),
+        class_name: node.class_name.clone(),
+        value: .None,
+        range: node.range,
+    }
+}
+
+/// Returns true when class_name is an iOS PickerWheel.
+pub fn is_picker_wheel_class(class_name: str) -> bool {
+    class_name == "PickerWheel" || class_name == "XCUIElementTypePickerWheel"
+}
+
+/// Returns true when this element is a PickerWheel.
+pub fn InteractElement.is_picker_wheel(el: InteractElement) -> bool {
+    is_picker_wheel_class(el.class_name)
+}
+
+/// Returns true when this element behaves as a slider or seekbar.
+pub fn InteractElement.is_slider(el: InteractElement) -> bool {
+    let lower = std.text.ascii_lower_str(el.class_name)
+    if lower.contains("slider") || lower.contains("seekbar") {
+        return true
+    }
+    if el.range is .Some(r) {
+        return std.f64.is_finite(r.min) && std.f64.is_finite(r.max) && r.max > r.min
+    }
+    false
+}
+
+/// Returns a semantic label (text, else desc, else id), never a raw eN ref.
+pub fn InteractElement.semantic_label(el: InteractElement) -> Option<str> {
+    if el.text is .Some(t) {
+        let trimmed = trim_ecmascript(t)
+        if !trimmed.is_empty() {
+            return .Some(trimmed)
+        }
+    }
+    if el.desc is .Some(d) {
+        let trimmed = trim_ecmascript(d)
+        if !trimmed.is_empty() {
+            return .Some(trimmed)
+        }
+    }
+    if el.id is .Some(rid) {
+        let trimmed = trim_ecmascript(rid)
+        if !trimmed.is_empty() {
+            return .Some(trimmed)
+        }
+    }
+    .None
+}
+
+/// Returns the integer box center when frame has positive size and center is on screen.
+pub fn InteractElement.frame_center(el: InteractElement, screen: Option<ScreenSize>) -> Option<Point> {
+    let f = el.frame
+    if f.width <= 0 || f.height <= 0 {
+        return .None
+    }
+    let cx = f.x + f.width / 2
+    let cy = f.y + f.height / 2
+    if screen is .Some(sz) {
+        if sz.width > 0 && sz.height > 0 {
+            if cx < 0 || cy < 0 || cx > sz.width.to_i64() || cy > sz.height.to_i64() {
+                return .None
+            }
+        }
+    }
+    .Some(Point { x: cx, y: cy })
+}
+
+/// Unstamped screen capture returned by DeviceTransport.
+pub struct RawScreen {
+    pub size: Option<ScreenSize> = .None,
+    pub app: Option<str> = .None,
+    pub elements: Vec<InteractElement>,
+    pub formatted: Option<str> = .None,
+}
+
+/// Stamped snapshot carrying monotonic seq and generational e0..eN refs.
+pub struct SnapshotScreen {
+    pub seq: u64,
+    pub size: Option<ScreenSize> = .None,
+    pub app: Option<str> = .None,
+    pub elements: Vec<InteractElement>,
+    pub formatted: Option<str> = .None,
+}
+
+/// Transport error returned by a DeviceTransport effect layer.
+@derive(Eq, Show)
+pub struct TransportError {
+    pub message: str,
+}
+
+/// Blood typed effect for local device transports (ADB, loopback ios-wda, or test fakes).
+pub service DeviceTransport {
+    fn platform() -> Platform
+    fn read_screen() -> RawScreen fails { TransportError }
+    fn tap(point: Point) fails { TransportError }
+    fn type_text(text: str, clear: bool) fails { TransportError }
+    fn set_value(frame: Frame, value: str) fails { TransportError }
+    fn swipe(start: Point, end: Point, duration_ms: u32) fails { TransportError }
+    fn key(key_name: Option<str>, key_code: Option<u32>) fails { TransportError }
+    fn back() fails { TransportError }
+    fn home() fails { TransportError }
+    fn recent() fails { TransportError }
+    fn open_app(app: str, activity: Option<str>) fails { TransportError }
+}
+
+/// Declarative selector attribute.
+@derive(Copy, Eq, Show)
+pub enum SelectorKind {
+    Text,
+    Desc,
+    Res,
+}
+
+/// Returns wire key name for a SelectorKind.
+pub fn SelectorKind.as_str(k: SelectorKind) -> str {
+    match k {
+        SelectorKind.Text => "text",
+        SelectorKind.Desc => "desc",
+        SelectorKind.Res => "res",
+    }
+}
+
+/// 0-based declarative selector resolved live against a freshly captured screen.
+@derive(Eq)
+pub struct Selector {
+    pub kind: SelectorKind,
+    pub value: str,
+    pub index: Option<u64> = .None,
+    pub exact: bool = true,
+}
+
+/// Creates an exact text selector.
+pub fn Selector.text(value: str) -> Selector {
+    Selector { kind: SelectorKind.Text, value: value.clone(), index: .None, exact: true }
+}
+
+/// Creates an exact desc selector.
+pub fn Selector.desc(value: str) -> Selector {
+    Selector { kind: SelectorKind.Desc, value: value.clone(), index: .None, exact: true }
+}
+
+/// Creates a resource-id selector.
+pub fn Selector.res(value: str) -> Selector {
+    Selector { kind: SelectorKind.Res, value: value.clone(), index: .None, exact: true }
+}
+
+/// Sets a 0-based match index on a selector.
+pub fn Selector.with_index(move s: Selector, index: u64) -> Selector {
+    Selector { index: .Some(index), ..move s }
+}
+
+/// Sets exact vs substring matching on a selector.
+pub fn Selector.with_exact(move s: Selector, exact: bool) -> Selector {
+    Selector { exact, ..move s }
+}
+
+/// Target passed to InteractEngine.tap or InteractEngine.fill.
+@derive(Eq)
+pub enum Target {
+    Ref { ref_id: str, seq: Option<u64> },
+    Selector { selector: Selector },
+    Coords { point: Point },
+}
+
+/// Parsed canonical snapshot ref (eN) plus optional expected generation seq.
+@derive(Eq)
+pub struct ParsedSnapshotRef {
+    pub canonical_ref: str,
+    pub expected_seq: Option<u64>,
+}
+
+/// Errors returned by InteractEngine.
+pub enum InteractError {
+    StaleRef {
+        ref_id: str,
+        expected_seq: Option<u64>,
+        current_seq: u64,
+        screen: Option<SnapshotScreen>,
+        reason: str,
+    },
+    InvalidRef { message: str },
+    InvalidTarget { message: str },
+    NotFound { message: str },
+    AmbiguousMatch { selector: str, count: u64 },
+    InvalidFrame { message: str },
+    Unsupported { message: str },
+    Driver { message: str },
+}
+
+/// Formats an InteractError as a human-readable message.
+pub fn InteractError.message(err: InteractError) -> str {
+    match err {
+        InteractError.StaleRef { reason, .. } => "stale_ref: $reason; read the fresh snapshot and retry",
+        InteractError.InvalidRef { message } => "invalid snapshot ref: $message",
+        InteractError.InvalidTarget { message } => "invalid target: $message",
+        InteractError.NotFound { message } => "target not found: $message",
+        InteractError.AmbiguousMatch { selector, count } => "selector $selector matched $count elements; pass a 0-based index or use a snapshot ref",
+        InteractError.InvalidFrame { message } => "invalid element frame: $message",
+        InteractError.Unsupported { message } => "unsupported action: $message",
+        InteractError.Driver { message } => "driver error: $message",
+    }
+}
+
+/// Resolution output for a tap or fill target.
+pub struct ResolvedTarget {
+    pub point: Point,
+    pub element: Option<InteractElement>,
+    pub ref_id: Option<str>,
+    pub semantic_label: Option<str>,
+}
+
+/// How InteractEngine.fill dispatched the action.
+pub enum FillDispatch {
+    SetValue { resolved: ResolvedTarget, frame: Frame },
+    TapAndType { resolved: ResolvedTarget },
+}
+
+priv fn parse_canonical_non_neg_u64(digits: str) -> Option<u64> {
+    let n = digits.len()
+    if n == 0 {
+        return .None
+    }
+    if n > 1 && digits.byte(0) == '0' {
+        return .None
+    }
+    let i: u64 = 0
+    while i < n {
+        if !std.text.is_ascii_digit(digits.byte(i)) {
+            return .None
+        }
+        i += 1
+    }
+    let parsed = std.num.parse_u64(digits) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(parsed)
+}
+
+/// Parses a snapshot ref ("e0", "@e0", "s1:e0", "@s1:e0") and checks explicit seq consistency.
+pub fn parse_snapshot_ref(raw: str, explicit_seq: Option<u64>) -> ParsedSnapshotRef fails { InteractError } {
+    let trimmed = trim_ecmascript(raw)
+    let without_at = if trimmed.starts_with("@") {
+        trimmed[1..trimmed.len()].clone()
+    } else {
+        trimmed
+    }
+
+    let inline_seq: Option<u64> = .None
+    let ref_part = without_at.clone()
+
+    let colon_opt: Option<u64> = try { .Some(without_at.find(":")?) } catch { NotFound { .. } => .None }
+    if colon_opt is .Some(colon) {
+        let prefix = without_at[0..colon]
+        let rest = without_at[colon + 1..without_at.len()]
+        if !prefix.starts_with("s") {
+            fail InteractError.InvalidRef { message: "invalid snapshot ref \"$raw\": expected \"e0\", \"@e0\", or \"s<seq>:e0\"" }
+        }
+        let seq_digits = prefix[1..prefix.len()]
+        let .Some(parsed_seq) = parse_canonical_non_neg_u64(seq_digits) else {
+            fail InteractError.InvalidRef { message: "invalid snapshot seq in ref \"$raw\"" }
+        }
+        inline_seq = .Some(parsed_seq)
+        ref_part = rest.clone()
+    }
+
+    if !ref_part.starts_with("e") {
+        fail InteractError.InvalidRef { message: "invalid snapshot ref \"$raw\": expected \"e0\", \"@e0\", or \"s<seq>:e0\"" }
+    }
+    let ref_digits = ref_part[1..ref_part.len()]
+    if parse_canonical_non_neg_u64(ref_digits).is_none() {
+        fail InteractError.InvalidRef { message: "invalid snapshot ref \"$raw\": expected \"e0\", \"@e0\", or \"s<seq>:e0\"" }
+    }
+
+    let expected_seq: Option<u64> = match inline_seq {
+        .Some(inl) => match explicit_seq {
+            .Some(exp) => {
+                if inl != exp {
+                    fail InteractError.InvalidRef { message: "conflicting snapshot seq: ref \"$raw\" specifies $inl but seq is $exp" }
+                }
+                .Some(inl)
+            }
+            .None => .Some(inl),
+        },
+        .None => explicit_seq,
+    }
+
+    ParsedSnapshotRef { canonical_ref: ref_part, expected_seq }
+}
+
+priv fn normalize_words(raw: str) -> str {
+    let words = std.text.split_whitespace(raw)
+    std.text.lower(std.text.join(words, " "))
+}
+
+priv fn text_matches_norm(candidate: Option<str>, want: str, exact: bool) -> bool {
+    let .Some(raw) = candidate else { return false }
+    let norm = normalize_words(raw)
+    if norm.is_empty() {
+        return false
+    }
+    if exact {
+        norm == want
+    } else {
+        norm.contains(want)
+    }
+}
+
+/// Matches elements in a screen against a 0-based declarative Selector.
+pub fn match_elements(elements: Vec<InteractElement>, selector: Selector) -> Vec<InteractElement> {
+    let want = normalize_words(selector.value)
+    let out: Vec<InteractElement> = []
+    if want.is_empty() {
+        return out
+    }
+    match selector.kind {
+        SelectorKind.Text => {
+            for el in elements {
+                if text_matches_norm(el.text, want, selector.exact) {
+                    out.push(el.clone())
+                }
+            }
+            out
+        }
+        SelectorKind.Desc => {
+            for el in elements {
+                if text_matches_norm(el.desc, want, selector.exact) {
+                    out.push(el.clone())
+                }
+            }
+            if !out.is_empty() {
+                return out
+            }
+            for el in elements {
+                if text_matches_norm(el.text, want, selector.exact) {
+                    out.push(el.clone())
+                }
+            }
+            out
+        }
+        SelectorKind.Res => {
+            let id_suffix = ":id/$want"
+            let slash_suffix = "/$want"
+            for el in elements {
+                if el.id is .Some(raw_id) {
+                    let id = normalize_words(raw_id)
+                    if !id.is_empty() && (id == want || id.ends_with(id_suffix) || id.ends_with(slash_suffix)) {
+                        out.push(el.clone())
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Returns true when s contains a NUL byte (0x00).
+pub fn contains_nul_byte(s: str) -> bool {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        if s.byte(i) == 0 {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn opt_str_trimmed_eq(a: Option<str>, b: Option<str>) -> bool {
+    let sa = if a is .Some(x) { trim_ecmascript(x) } else { "" }
+    let sb = if b is .Some(y) { trim_ecmascript(y) } else { "" }
+    sa == sb
+}
+
+priv fn abs_diff_i64(a: i64, b: i64) -> i64 {
+    if a >= b { a - b } else { b - a }
+}
+
+priv fn frames_continuous(a: Frame, b: Frame) -> bool {
+    abs_diff_i64(a.x, b.x) <= 1
+        && abs_diff_i64(a.y, b.y) <= 1
+        && abs_diff_i64(a.width, b.width) <= 1
+        && abs_diff_i64(a.height, b.height) <= 1
+}
+
+priv fn ranges_continuous(a: Option<NodeRange>, b: Option<NodeRange>) -> bool {
+    match a {
+        .None => b.is_none(),
+        .Some(ra) => match b {
+            .None => false,
+            .Some(rb) => ra.current == rb.current && ra.min == rb.min && ra.max == rb.max,
+        },
+    }
+}
+
+priv fn elements_continuous(a: InteractElement, b: InteractElement) -> bool {
+    a.class_name == b.class_name
+        && a.text == b.text
+        && a.desc == b.desc
+        && a.id == b.id
+        && a.value == b.value
+        && ranges_continuous(a.range, b.range)
+        && frames_continuous(a.frame, b.frame)
+}
+
+priv fn is_snapshot_continuous(restored: SnapshotScreen, live: RawScreen) -> bool {
+    if !opt_str_trimmed_eq(restored.app, live.app) {
+        return false
+    }
+    if restored.size != live.size {
+        return false
+    }
+    if restored.elements.len() != live.elements.len() {
+        return false
+    }
+    let n = restored.elements.len()
+    let i: u64 = 0
+    while i < n {
+        if !elements_continuous(restored.elements[i], live.elements[i]) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+/// Deterministic local interaction engine powered by Blood typed effects.
+///
+/// INVARIANT: same-turn snapshot refs resolve directly from `active_snapshot` with 0 extra
+/// screen reads. Cross-turn restored snapshots set `restored_unverified_seq` and must pass
+/// live continuity verification (foreground app, screen size, and element/bounds continuity)
+/// before dispatching coordinates; any drift returns `StaleRef` with the fresh screen.
+/// Tier 2 declarative selectors ALWAYS capture a fresh live screen from `DeviceTransport.read_screen()`.
+pub struct InteractEngine {
+    pub seq: u64 = 0,
+    pub active_snapshot: Option<SnapshotScreen> = .None,
+    pub restored_unverified_seq: Option<u64> = .None,
+}
+
+/// Creates a fresh engine starting at seq = 0 with no active snapshot.
+pub fn InteractEngine.new() -> InteractEngine {
+    InteractEngine { seq: 0, active_snapshot: .None, restored_unverified_seq: .None }
+}
+
+/// Restores cross-turn persisted seq and optional active snapshot for Tier 1 ref resolution.
+pub fn InteractEngine.restore_persisted(
+    mut engine: InteractEngine,
+    seq: u64,
+    move snapshot: Option<SnapshotScreen>,
+) {
+    if seq > engine.seq {
+        engine.seq = seq
+    }
+    if snapshot is .Some(snap) {
+        let snap_seq = snap.seq
+        if snap_seq > engine.seq {
+            engine.seq = snap_seq
+        }
+        engine.active_snapshot = .Some(move snap)
+        engine.restored_unverified_seq = .Some(snap_seq)
+    } else {
+        engine.active_snapshot = .None
+        engine.restored_unverified_seq = .None
+    }
+}
+
+/// Invalidates the active snapshot without losing the monotonic seq floor.
+pub fn InteractEngine.invalidate(mut engine: InteractEngine) {
+    engine.active_snapshot = .None
+    engine.restored_unverified_seq = .None
+}
+
+priv fn adopt_raw_screen(mut engine: InteractEngine, move raw: RawScreen) -> SnapshotScreen {
+    engine.seq += 1
+    let stamped: Vec<InteractElement> = Vec.with_capacity(raw.elements.len())
+    let idx: u64 = 0
+    for el in move raw.elements {
+        stamped.push(InteractElement {
+            ref_id: .Some("e$idx"),
+            ..move el
+        })
+        idx += 1
+    }
+    let snap = SnapshotScreen {
+        seq: engine.seq,
+        size: raw.size,
+        app: raw.app,
+        elements: stamped,
+        formatted: raw.formatted,
+    }
+    engine.active_snapshot = .Some(snap.clone())
+    engine.restored_unverified_seq = .None
+    snap
+}
+
+/// Captures a live screen via DeviceTransport, advances seq, stamps e0..eN, and activates it.
+pub fn InteractEngine.state(mut engine: InteractEngine) -> SnapshotScreen needs { DeviceTransport } fails { InteractError } {
+    let raw = DeviceTransport.read_screen() catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+    adopt_raw_screen(mut engine, move raw)
+}
+
+/// Resolves a Tier 1 snapshot ref against active_snapshot.
+/// Same-turn snapshots resolve with 0 extra reads; restored cross-turn snapshots verify live
+/// screen continuity first and return StaleRef carrying the fresh screen if the screen changed.
+priv fn resolve_ref_target(
+    mut engine: InteractEngine,
+    raw_ref: str,
+    explicit_seq: Option<u64>,
+) -> ResolvedTarget needs { DeviceTransport } fails { InteractError } {
+    let parsed = parse_snapshot_ref(raw_ref, explicit_seq)?
+
+    let matched_el: Option<InteractElement> = .None
+    let matched_size: Option<ScreenSize> = .None
+    let matched_idx: u64 = 0
+    let had_active = false
+    let active_seq: u64 = 0
+    let active_count: u64 = 0
+    let active_snap_copy: Option<SnapshotScreen> = .None
+
+    if engine.active_snapshot is .Some(snap) {
+        had_active = true
+        active_seq = snap.seq
+        active_count = snap.elements.len()
+        let seq_ok = match parsed.expected_seq {
+            .Some(exp) => exp == snap.seq,
+            .None => true,
+        }
+        if seq_ok {
+            let i: u64 = 0
+            for el in snap.elements {
+                if el.ref_id is .Some(rid) {
+                    if rid == parsed.canonical_ref {
+                        matched_el = .Some(el.clone())
+                        matched_size = snap.size
+                        matched_idx = i
+                        active_snap_copy = .Some(snap.clone())
+                        break
+                    }
+                }
+                i += 1
+            }
+        }
+    }
+
+    let .Some(element) = matched_el else {
+        engine.restored_unverified_seq = .None
+        let fresh: Option<SnapshotScreen> = try {
+            .Some(engine.state()?)
+        } catch {
+            InteractError.Driver { .. }
+                | InteractError.StaleRef { .. }
+                | InteractError.InvalidRef { .. }
+                | InteractError.InvalidTarget { .. }
+                | InteractError.NotFound { .. }
+                | InteractError.AmbiguousMatch { .. }
+                | InteractError.InvalidFrame { .. }
+                | InteractError.Unsupported { .. } => .None,
+        }
+        let current_seq = if fresh is .Some(fs) { fs.seq } else { engine.seq }
+        let ref_tok = parsed.canonical_ref
+        let reason = if !had_active {
+            "snapshot ref \"$ref_tok\" is stale because the cached snapshot was invalidated (current snapshot seq is $current_seq)"
+        } else if parsed.expected_seq is .Some(exp) {
+            if exp != active_seq {
+                "snapshot ref \"$ref_tok\" belongs to snapshot seq $exp, but current snapshot seq is $current_seq"
+            } else {
+                "snapshot ref \"$ref_tok\" was not found on snapshot seq $current_seq (snapshot lists $active_count elements)"
+            }
+        } else {
+            "snapshot ref \"$ref_tok\" was not found on snapshot seq $current_seq (snapshot lists $active_count elements)"
+        }
+        fail InteractError.StaleRef {
+            ref_id: parsed.canonical_ref,
+            expected_seq: parsed.expected_seq,
+            current_seq,
+            screen: fresh,
+            reason,
+        }
+    }
+
+    let needs_continuity = if engine.restored_unverified_seq is .Some(unv) {
+        unv == active_seq
+    } else {
+        false
+    }
+    let target_element = element
+    let target_size = matched_size
+
+    if needs_continuity {
+        engine.restored_unverified_seq = .None
+        let live = DeviceTransport.read_screen() catch {
+            TransportError { message } => {
+                engine.invalidate()
+                fail InteractError.Driver { message }
+            }
+        }
+        let continuous = if active_snap_copy is .Some(restored_snap) {
+            is_snapshot_continuous(restored_snap, live)
+        } else {
+            false
+        }
+        if !continuous {
+            let fresh = adopt_raw_screen(mut engine, move live)
+            let current_seq = fresh.seq
+            let ref_tok = parsed.canonical_ref
+            fail InteractError.StaleRef {
+                ref_id: parsed.canonical_ref,
+                expected_seq: parsed.expected_seq,
+                current_seq,
+                screen: .Some(fresh),
+                reason: "snapshot ref \"$ref_tok\" is stale because the screen changed between turns (current snapshot seq is $current_seq)",
+            }
+        }
+        if live.elements.get_cloned(matched_idx) is .Some(live_el) {
+            target_element = live_el
+        }
+        target_size = live.size
+    }
+
+    let .Some(point) = target_element.frame_center(target_size) else {
+        let r = parsed.canonical_ref
+        fail InteractError.InvalidFrame { message: "snapshot ref \"$r\" has no valid on-screen frame" }
+    }
+    let semantic_label = target_element.semantic_label()
+    ResolvedTarget {
+        point,
+        element: .Some(target_element),
+        ref_id: .Some(parsed.canonical_ref),
+        semantic_label,
+    }
+}
+
+/// Resolves a Tier 2 declarative selector by ALWAYS capturing a fresh live screen.
+priv fn resolve_selector_target(
+    mut engine: InteractEngine,
+    selector: Selector,
+) -> ResolvedTarget needs { DeviceTransport } fails { InteractError } {
+    // INVARIANT: live declarative selectors never reuse restored/cached snapshot coordinates.
+    let screen = engine.state()?
+    let matches = match_elements(screen.elements, selector)
+    let kind_name = selector.kind.as_str()
+    let val = selector.value
+
+    let picked = if selector.index is .Some(idx) {
+        let .Some(el) = matches.get_cloned(idx) else {
+            let cnt = matches.len()
+            fail InteractError.NotFound { message: "selector $kind_name=\"$val\"[$idx] matched $cnt element(s)" }
+        }
+        el
+    } else {
+        let cnt = matches.len()
+        if cnt == 0 {
+            fail InteractError.NotFound { message: "selector $kind_name=\"$val\" was not found on the screen" }
+        }
+        if cnt > 1 {
+            fail InteractError.AmbiguousMatch { selector: "$kind_name=\"$val\"", count: cnt }
+        }
+        matches[0].clone()
+    }
+
+    let .Some(point) = picked.frame_center(screen.size) else {
+        fail InteractError.InvalidFrame { message: "selector $kind_name=\"$val\" matched an element with no usable bounds" }
+    }
+    let semantic_label = picked.semantic_label()
+    let ref_id = picked.ref_id.clone()
+    ResolvedTarget {
+        point,
+        element: .Some(picked),
+        ref_id,
+        semantic_label,
+    }
+}
+
+/// Resolves a Target into screen coordinates without dispatching an action.
+pub fn InteractEngine.resolve_target(
+    mut engine: InteractEngine,
+    target: Target,
+) -> ResolvedTarget needs { DeviceTransport } fails { InteractError } {
+    match target {
+        Target.Coords { point } => {
+            if point.x < 0 || point.y < 0 {
+                fail InteractError.InvalidTarget { message: "target coordinates must be 0 or greater" }
+            }
+            ResolvedTarget { point, element: .None, ref_id: .None, semantic_label: .None }
+        }
+        Target.Ref { ref_id, seq } => resolve_ref_target(mut engine, ref_id, seq)?,
+        Target.Selector { selector } => resolve_selector_target(mut engine, selector)?,
+    }
+}
+
+/// Resolves target, invalidates the active snapshot, and dispatches a tap at box center.
+pub fn InteractEngine.tap(
+    mut engine: InteractEngine,
+    target: Target,
+) -> ResolvedTarget needs { DeviceTransport } fails { InteractError } {
+    let resolved = engine.resolve_target(target)?
+    engine.invalidate()
+    DeviceTransport.tap(resolved.point) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+    resolved
+}
+
+/// Fills target with text. iOS PickerWheel dispatches set_value without tapping; Android taps and types.
+pub fn InteractEngine.fill(
+    mut engine: InteractEngine,
+    target: Target,
+    text: str,
+    clear: bool,
+) -> FillDispatch needs { DeviceTransport } fails { InteractError } {
+    if text.is_empty() {
+        fail InteractError.InvalidTarget { message: "fill text must not be empty" }
+    }
+    if contains_nul_byte(text) {
+        fail InteractError.InvalidTarget { message: "fill text must not contain NUL bytes" }
+    }
+    let resolved = engine.resolve_target(target)?
+    engine.invalidate()
+
+    // INVARIANT: only iOS PickerWheel targets bypass tap and call set_value.
+    if DeviceTransport.platform() == Platform.Ios {
+        if resolved.element is .Some(el) {
+            if el.is_picker_wheel() {
+                let frame = el.frame
+                DeviceTransport.set_value(frame, text) catch {
+                    TransportError { message } => fail InteractError.Driver { message },
+                }
+                return FillDispatch.SetValue { resolved, frame }
+            }
+        }
+    }
+
+    DeviceTransport.tap(resolved.point) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+    DeviceTransport.type_text(text, clear) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+    FillDispatch.TapAndType { resolved }
+}
+
+/// Dispatches a swipe and invalidates the active snapshot.
+pub fn InteractEngine.swipe(
+    mut engine: InteractEngine,
+    start: Point,
+    end: Point,
+    duration_ms: u32,
+) needs { DeviceTransport } fails { InteractError } {
+    if start.x < 0 || start.y < 0 || end.x < 0 || end.y < 0 || duration_ms == 0 {
+        fail InteractError.InvalidTarget { message: "swipe requires non-negative coordinates and positive durationMs" }
+    }
+    engine.invalidate()
+    DeviceTransport.swipe(start, end, duration_ms) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Types text into the currently focused field and invalidates the active snapshot.
+pub fn InteractEngine.type_text(
+    mut engine: InteractEngine,
+    text: str,
+    clear: bool,
+) needs { DeviceTransport } fails { InteractError } {
+    if text.is_empty() {
+        fail InteractError.InvalidTarget { message: "type text must not be empty" }
+    }
+    if contains_nul_byte(text) {
+        fail InteractError.InvalidTarget { message: "type text must not contain NUL bytes" }
+    }
+    engine.invalidate()
+    DeviceTransport.type_text(text, clear) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Sends a key or keycode and invalidates the active snapshot.
+pub fn InteractEngine.key(
+    mut engine: InteractEngine,
+    key_name: Option<str>,
+    key_code: Option<u32>,
+) needs { DeviceTransport } fails { InteractError } {
+    engine.invalidate()
+    DeviceTransport.key(key_name, key_code) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Navigates back and invalidates the active snapshot.
+pub fn InteractEngine.back(mut engine: InteractEngine) needs { DeviceTransport } fails { InteractError } {
+    engine.invalidate()
+    DeviceTransport.back() catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Navigates home and invalidates the active snapshot.
+pub fn InteractEngine.home(mut engine: InteractEngine) needs { DeviceTransport } fails { InteractError } {
+    engine.invalidate()
+    DeviceTransport.home() catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Opens recents and invalidates the active snapshot.
+pub fn InteractEngine.recent(mut engine: InteractEngine) needs { DeviceTransport } fails { InteractError } {
+    engine.invalidate()
+    DeviceTransport.recent() catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Launches an app and invalidates the active snapshot.
+pub fn InteractEngine.open_app(
+    mut engine: InteractEngine,
+    app: str,
+    activity: Option<str>,
+) needs { DeviceTransport } fails { InteractError } {
+    engine.invalidate()
+    DeviceTransport.open_app(app, activity) catch {
+        TransportError { message } => fail InteractError.Driver { message },
+    }
+}
+
+/// Waits for ms milliseconds via std.sys.Clock and invalidates the active snapshot.
+pub fn InteractEngine.wait(mut engine: InteractEngine, ms: u64) needs { std.sys.Clock } {
+    engine.invalidate()
+    if ms > 0 {
+        std.sys.Clock.sleep(std.time.millis(ms.to_i64()))
+    }
+}

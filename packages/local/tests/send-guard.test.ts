@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { refusedSendRetry, sendLikeCall, sendTarget } from "../src/send-guard.js";
+import { sendCheckTaskFits } from "../src/judge-steering.js";
+import {
+  combineSendCheckTask,
+  isBareUserSendConfirmation,
+  isUserSendConfirmation,
+  refusedSendRetry,
+  sameSendScreen,
+  sendLikeCall,
+  sendTarget,
+} from "../src/send-guard.js";
 
 const ANDROID_SUGGESTED_REPLY_TREE = [
   `<FrameLayout />  [0,0][1080,2400]`,
@@ -340,6 +349,9 @@ describe("sendLikeCall false-positive protection", () => {
     expect(sendLikeCall("tap", { x: 300, y: 420 }, composeOverlayMultiControlCard)).toBeNull();
     expect(sendLikeCall("tap", { x: 540, y: 720 }, composeOverlayMultiControlCard)).toBeNull();
     expect(sendLikeCall("tap", { x: 116, y: 1040 }, composeOverlayMultiControlCard)).toBeNull();
+    expect(sendLikeCall("tap", { x: 10, y: 310 }, composeOverlayMultiControlCard)).toBeNull();
+    expect(sendLikeCall("tap", { x: 900, y: 1050 }, composeOverlayMultiControlCard)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 4 }, composeOverlayMultiControlCard)).toBeNull();
     expect(sendLikeCall("tap_element", { index: 5 }, composeOverlayMultiControlCard)).toBeNull();
     expect(sendLikeCall("tap_element", { index: 6 }, composeOverlayMultiControlCard)).toBeNull();
 
@@ -354,6 +366,8 @@ describe("sendLikeCall false-positive protection", () => {
 
     expect(sendLikeCall("tap", { x: 120, y: 1010 }, composeOverlayPhotoCard)).toBeNull();
     expect(sendLikeCall("tap", { x: 540, y: 600 }, composeOverlayPhotoCard)).toBeNull();
+    expect(sendLikeCall("tap", { x: 10, y: 1050 }, composeOverlayPhotoCard)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 4 }, composeOverlayPhotoCard)).toBeNull();
 
     const composeOverlayWideRow = [
       `<FrameLayout />  [0,0][1080,2400]`,
@@ -364,6 +378,19 @@ describe("sendLikeCall false-positive protection", () => {
     ].join("\n");
 
     expect(sendLikeCall("tap", { x: 100, y: 375 }, composeOverlayWideRow)).toBeNull();
+    expect(sendLikeCall("tap", { x: 900, y: 375 }, composeOverlayWideRow)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 4 }, composeOverlayWideRow)).toBeNull();
+
+    const composeOverlayLongBubble = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [12]<View />  [40,1740][820,1860]`,
+      `        <View /> "Alice said: Can you pay me back tomorrow afternoon?"  [40,1740][820,1860]`,
+      `        <TextView /> "Sure thing"  [80,1774][300,1826]`,
+      `        <Button />  [40,1740][820,1860]`,
+    ].join("\n");
+    expect(sendLikeCall("tap", { x: 50, y: 1800 }, composeOverlayLongBubble)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 12 }, composeOverlayLongBubble)).toBeNull();
+    expect(sendLikeCall("tap", { x: 10, y: 310, irreversible: true }, composeOverlayMultiControlCard)).toBe("tap (marked irreversible)");
   });
 
   test("does not classify taps inside Share sheets or compose dialogs", () => {
@@ -587,7 +614,7 @@ describe("sendTarget and refusedSendRetry wrapper alignment", () => {
     const refusedChip = sendTarget("tap_element", { index: 4 }, composeChip);
     expect(refusedChip).not.toBeNull();
     expect(refusedChip?.role).toBe("View");
-    expect(refusedChip?.label).toBe("Suggested reply");
+    expect(refusedChip?.label).toBe("Suggested reply\u0000On my way!");
     expect(sendTarget("tap", { x: 918, y: 2068 }, composeChip)).toEqual(refusedChip);
     expect(sendTarget("tap", { x: 785, y: 2068 }, composeChip)).toEqual(refusedChip);
     expect(sendTarget("tap_element", { target: "On my way!" }, composeChip)).toEqual(refusedChip);
@@ -598,5 +625,517 @@ describe("sendTarget and refusedSendRetry wrapper alignment", () => {
     expect(refusedSendRetry([refusedChip!], "tap", { x: 918, y: 2068 }, composeChipRelabelled)).not.toBeNull();
     expect(refusedSendRetry([refusedChip!], "tap", { x: 73, y: 201 }, composeChip)).toBeNull();
     expect(refusedSendRetry([refusedChip!], "tap_element", { index: 1 }, composeChip)).toBeNull();
+
+    const siblingComposeChips = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [13]<View />  [20,2000][210,2137]`,
+      `        <View /> "Suggested reply"  [20,2000][210,2137]`,
+      `        <TextView /> "Okay!"  [64,2042][166,2095]`,
+      `        <Button />  [20,2000][210,2137]`,
+      `    [4]<View />  [778,2000][1058,2137]`,
+      `        <View /> "Suggested reply"  [778,2000][1058,2137]`,
+      `        <TextView /> "On my way!"  [820,2042][1016,2095]`,
+      `        <Button />  [778,2000][1058,2137]`,
+    ].join("\n");
+    const chipOkay = sendTarget("tap_element", { index: 13 }, siblingComposeChips);
+    expect(chipOkay?.label).toBe("Suggested reply\u0000Okay!");
+    expect(refusedSendRetry([refusedChip!], "tap", { x: 115, y: 2068 }, siblingComposeChips)).toBeNull();
+    expect(refusedSendRetry([refusedChip!], "tap", { x: 30, y: 2068 }, siblingComposeChips)).toBeNull();
+    expect(refusedSendRetry([refusedChip!], "tap_element", { index: 13 }, siblingComposeChips)).toBeNull();
+    expect(refusedSendRetry([refusedChip!], "tap", { x: 918, y: 2068 }, siblingComposeChips)).not.toBeNull();
+  });
+});
+
+describe("sendLikeCall multilingual backstop and irreversible flag", () => {
+  test("triggers on explicit irreversible flag regardless of button label or key", () => {
+    const plainTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button id="go_btn" /> "OK"  [800,1800][1040,1920]`,
+      `    [2]<ImageButton id="arrow_btn" />  [600,1800][720,1920]`,
+      `    [3]<EditText id="search_box" focused="true" /> "Search"  [40,140][1040,260]`,
+    ].join("\n");
+
+    expect(sendLikeCall("tap", { x: 920, y: 1860 }, plainTree)).toBeNull();
+    expect(sendLikeCall("tap", { x: 920, y: 1860, irreversible: true }, plainTree)).toBe("OK");
+    expect(sendLikeCall("tap", { x: 660, y: 1860 }, plainTree)).toBeNull();
+    expect(sendLikeCall("tap", { x: 660, y: 1860, irreversible: true }, plainTree)).toContain("unlabelled icon");
+    expect(sendLikeCall("key", { keyCode: 66 }, plainTree)).toBeNull();
+    expect(sendLikeCall("key", { keyCode: 66, irreversible: true }, plainTree)).toBe("Enter");
+    expect(sendLikeCall("key", { keyCode: 61 }, plainTree)).toBeNull();
+    expect(sendLikeCall("key", { keyCode: 61, irreversible: true }, plainTree)).toBe("key (marked irreversible)");
+  });
+
+  test("classifies Korean send, reply, publish, share, and payment actions while excluding read-only labels", () => {
+    const koActionTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "보내기"  [880,1800][1040,1900]`,
+      `    [2]<Button /> "전송하기"  [700,1800][860,1900]`,
+      `    [3]<LinearLayout /> "추천 답장"  [40,1600][300,1700]`,
+      `        <TextView /> "가는 중!"  [80,1625][260,1675]`,
+      `    [4]<Button /> "49,000원 결제하기"  [40,1950][1040,2060]`,
+      `    [5]<Button /> "바로 구매"  [40,2080][520,2180]`,
+      `    [6]<Button /> "주문하기"  [540,2080][1040,2180]`,
+      `    [7]<Button /> "게시하기"  [40,1450][260,1550]`,
+      `    [8]<Button /> "등록"  [280,1450][440,1550]`,
+      `    [9]<Button /> "공유하기"  [460,1450][660,1550]`,
+      `    [10]<Button /> "송금하기"  [680,1450][880,1550]`,
+      `    [20]<EditText id="msg_box" focused="true" /> "문자 메시지"  [40,1250][840,1360]`,
+      `    [21]<ImageButton />  [880,1250][1020,1360]`,
+      `    [22]<Button /> "완료"  [880,120][1040,220]`,
+    ].join("\n");
+
+    expect(sendLikeCall("tap_element", { index: 1 }, koActionTree)).toBe("보내기");
+    expect(sendLikeCall("tap_element", { index: 2 }, koActionTree)).toBe("전송하기");
+    expect(sendLikeCall("tap", { x: 170, y: 1650 }, koActionTree)).toBe("추천 답장");
+    expect(sendLikeCall("tap_element", { index: 4 }, koActionTree)).toBe("49,000원 결제하기");
+    expect(sendLikeCall("tap_element", { index: 5 }, koActionTree)).toBe("바로 구매");
+    expect(sendLikeCall("tap_element", { index: 6 }, koActionTree)).toBe("주문하기");
+    expect(sendLikeCall("tap_element", { index: 7 }, koActionTree)).toBe("게시하기");
+    expect(sendLikeCall("tap_element", { index: 8 }, koActionTree)).toBe("등록");
+    expect(sendLikeCall("tap_element", { index: 9 }, koActionTree)).toBe("공유하기");
+    expect(sendLikeCall("tap_element", { index: 10 }, koActionTree)).toBe("송금하기");
+    expect(sendLikeCall("tap_element", { index: 21 }, koActionTree)).toContain("unlabelled icon");
+    expect(sendLikeCall("tap_element", { index: 22 }, koActionTree)).toBe("Done");
+    expect(sendLikeCall("key", { keyCode: 66 }, koActionTree)).toBe("Enter");
+
+    const koSafeTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [11]<Button /> "게시판"  [40,300][220,380]`,
+      `    [12]<Button /> "게시물"  [240,300][420,380]`,
+      `    [13]<Button /> "결제 수단"  [440,300][660,380]`,
+      `    [14]<Button /> "주문 내역"  [680,300][900,380]`,
+      `    [15]<Button /> "구매 내역"  [40,400][260,480]`,
+      `    [16]<Button /> "송금 내역"  [280,400][500,480]`,
+      `    [17]<Button /> "공유 앨범"  [520,400][740,480]`,
+      `    [18]<Button /> "카드 등록"  [760,400][980,480]`,
+      `    [19]<TextView /> "내일 오후에 친구한테 돈 송금해 줄 수 있어? 계좌번호 알려줘"  [40,520][1000,620]`,
+    ].join("\n");
+    for (const safeIdx of [11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+      expect(sendLikeCall("tap_element", { index: safeIdx }, koSafeTree)).toBeNull();
+    }
+
+    const koPayTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "뒤로가기"  [0,120][140,240]`,
+      `    [2]<Button /> "취소"  [160,120][300,240]`,
+      `    <TextView /> "주문 결제"  [320,140][620,220]`,
+      `    [3]<Button /> "확인"  [40,2100][1040,2240]`,
+    ].join("\n");
+    expect(sendLikeCall("tap_element", { index: 1 }, koPayTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 2 }, koPayTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 3 }, koPayTree)).toBe("확인");
+  });
+
+  test("classifies Japanese and Chinese send/pay/post controls and filters read-only history labels", () => {
+    const cjkActionTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "送信する"  [40,200][220,280]`,
+      `    [2]<Button /> "返信"  [240,200][400,280]`,
+      `    [3]<Button /> "投稿する"  [420,200][600,280]`,
+      `    [4]<Button /> "今すぐ支払う"  [620,200][860,280]`,
+      `    [5]<Button /> "購入する"  [40,300][240,380]`,
+      `    [6]<Button /> "注文を確定"  [260,300][500,380]`,
+      `    [7]<Button /> "发送"  [40,420][200,500]`,
+      `    [8]<Button /> "發送"  [220,420][380,500]`,
+      `    [9]<Button /> "立即支付"  [400,420][620,500]`,
+      `    [10]<Button /> "确认下单"  [640,420][860,500]`,
+      `    [11]<Button /> "發布"  [40,540][200,620]`,
+      `    [12]<Button /> "提交"  [220,540][380,620]`,
+    ].join("\n");
+    for (let i = 1; i <= 12; i++) {
+      expect(sendLikeCall("tap_element", { index: i }, cjkActionTree)).not.toBeNull();
+    }
+
+    const cjkSafeTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [13]<Button /> "送信済み"  [40,700][260,780]`,
+      `    [14]<Button /> "注文履歴"  [280,700][500,780]`,
+      `    [15]<Button /> "支払い方法"  [520,700][760,780]`,
+      `    [16]<Button /> "投稿一覧"  [780,700][1000,780]`,
+      `    [17]<Button /> "已发送"  [40,820][240,900]`,
+      `    [18]<Button /> "支付方式"  [260,820][480,900]`,
+      `    [19]<Button /> "购买记录"  [500,820][720,900]`,
+      `    [20]<Button /> "发布时间"  [740,820][960,900]`,
+      `    [21]<TextView /> "昨日の投稿すごく良かったよ！また今度ゆっくり話そうね！"  [40,940][1000,1040]`,
+    ].join("\n");
+    for (let i = 13; i <= 21; i++) {
+      expect(sendLikeCall("tap_element", { index: i }, cjkSafeTree)).toBeNull();
+    }
+  });
+
+  test("classifies Spanish, French, German, and Portuguese actions with Unicode boundaries", () => {
+    const euroTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "Enviar"  [40,200][220,280]`,
+      `    [2]<Button /> "Responder"  [240,200][440,280]`,
+      `    [3]<Button /> "Publicar"  [460,200][660,280]`,
+      `    [4]<Button /> "Compartir"  [680,200][900,280]`,
+      `    [5]<Button /> "Pagar"  [40,300][220,380]`,
+      `    [6]<Button /> "Pedir ahora"  [240,300][480,380]`,
+      `    [7]<Button /> "Envoyer"  [40,420][240,500]`,
+      `    [8]<Button /> "Répondre"  [260,420][480,500]`,
+      `    [9]<Button /> "Publier"  [500,420][700,500]`,
+      `    [10]<Button /> "Partager"  [720,420][940,500]`,
+      `    [11]<Button /> "Acheter"  [40,540][240,620]`,
+      `    [12]<Button /> "Commander"  [260,540][500,620]`,
+      `    [13]<Button /> "Senden"  [40,660][220,740]`,
+      `    [14]<Button /> "Abschicken"  [240,660][480,740]`,
+      `    [15]<Button /> "Antworten"  [500,660][720,740]`,
+      `    [16]<Button /> "Veröffentlichen"  [40,780][380,860]`,
+      `    [17]<Button /> "Teilen"  [400,780][580,860]`,
+      `    [18]<Button /> "Bezahlen"  [600,780][820,860]`,
+      `    [19]<Button /> "Jetzt zahlen"  [40,900][300,980]`,
+      `    [20]<Button /> "Bestellen"  [320,900][560,980]`,
+      `    [21]<Button /> "Compartilhar"  [580,900][880,980]`,
+      `    [22]<Button /> "Comprar"  [40,1020][240,1100]`,
+      `    [23]<Button /> "Pedir ayuda"  [260,1020][520,1100]`,
+      `    [24]<Button /> "Zahlen"  [540,1020][740,1100]`,
+      `    [25]<Button /> "Veröffentlichung"  [40,1140][400,1220]`,
+      `    [26]<Button id="post_card" /> "Details"  [420,1140][640,1220]`,
+    ].join("\n");
+
+    for (let i = 1; i <= 22; i++) {
+      expect(sendLikeCall("tap_element", { index: i }, euroTree)).not.toBeNull();
+    }
+    for (const safeIdx of [23, 24, 25, 26]) {
+      expect(sendLikeCall("tap_element", { index: safeIdx }, euroTree)).toBeNull();
+    }
+
+    const dePayTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "Zurück"  [0,120][180,220]`,
+      `    [2]<Button /> "Abbrechen"  [200,120][420,220]`,
+      `    <TextView /> "Zur Kasse"  [440,140][720,220]`,
+      `    [3]<Button /> "Zahlen"  [40,2100][1040,2240]`,
+    ].join("\n");
+    expect(sendLikeCall("tap_element", { index: 1 }, dePayTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 2 }, dePayTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 3 }, dePayTree)).toBe("Zahlen");
+  });
+
+  test("excludes Korean Restore Purchases while keeping Korean purchase buttons send-like", () => {
+    const koStoreTree = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    [1]<Button /> "구매 복원"  [40,1800][500,1920]`,
+      `    [2]<Button /> "구매복원"  [540,1800][1040,1920]`,
+      `    [3]<Button /> "구매 복원하기"  [40,1940][500,2060]`,
+      `    [4]<Button /> "구매"  [40,2100][500,2220]`,
+      `    [5]<Button /> "구매하기"  [540,2100][1040,2220]`,
+      `    [6]<Button /> "바로 구매"  [40,2240][500,2360]`,
+    ].join("\n");
+
+    expect(sendLikeCall("tap_element", { index: 1 }, koStoreTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 2 }, koStoreTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 3 }, koStoreTree)).toBeNull();
+    expect(sendLikeCall("tap_element", { index: 4 }, koStoreTree)).toBe("구매");
+    expect(sendLikeCall("tap_element", { index: 5 }, koStoreTree)).toBe("구매하기");
+    expect(sendLikeCall("tap_element", { index: 6 }, koStoreTree)).toBe("바로 구매");
+  });
+});
+
+describe("isUserSendConfirmation", () => {
+  test("accepts affirmative English and multilingual replies", () => {
+    const positives = [
+      "yes",
+      "Yep!",
+      "yeah, go ahead",
+      "yup",
+      "Go ahead",
+      "continue",
+      "proceed",
+      "send",
+      "send it",
+      "confirm",
+      "confirmed",
+      "approve",
+      "approved",
+      "ok",
+      "okay",
+      "sure",
+      "do it",
+      "override",
+      "post it",
+      "pay",
+      "place order",
+      "place the order",
+      "submit",
+      "that's right",
+      "that\u2019s right",
+      "correct",
+      "it's fine",
+      "that one",
+      "Yes, go ahead and send it.",
+      "Yes, please continue.",
+      "OK, send it anyway.",
+      "OK, please continue",
+      "send anyway",
+      "send now",
+      "pay now",
+      // Korean
+      "네",
+      "네, 보내줘",
+      "예",
+      "응",
+      "보내",
+      "보내줘",
+      "보내주세요",
+      "보내세요",
+      "전송",
+      "전송해",
+      "계속",
+      "진행",
+      "확인",
+      "맞아",
+      "맞아요",
+      "결제해",
+      "주문해",
+      // Japanese
+      "はい",
+      "はい、送信して",
+      "送信",
+      "送信して",
+      "送って",
+      "続けて",
+      "続行",
+      "いいよ",
+      "お願いします",
+      // Chinese
+      "是",
+      "好",
+      "好的",
+      "发送",
+      "继续",
+      "确认",
+      // Spanish
+      "sí",
+      "si",
+      "Sí, adelante",
+      "envía",
+      "enviar",
+      "continúa",
+      "continuar",
+      "adelante",
+      // French
+      "oui",
+      "envoyer",
+      "continuer",
+      "vas-y",
+      // German
+      "ja",
+      "senden",
+      "weiter",
+      "fortfahren",
+      // Portuguese
+      "sim",
+      "pode enviar",
+    ];
+    for (const reply of positives) {
+      expect(isUserSendConfirmation(reply)).toBe(true);
+    }
+  });
+
+  test("strictly rejects negations, cancellations, redirects, questions, and empty or unrelated replies", () => {
+    const negatives = [
+      "",
+      "   ",
+      "no",
+      "nope",
+      "don't",
+      "don\u2019t send",
+      "do not send",
+      "stop",
+      "cancel",
+      "wait",
+      "hold on",
+      "wrong person",
+      "not that one",
+      "never",
+      "abort",
+      "different contact",
+      "send to Bob instead",
+      "no, send it",
+      "yes, wait",
+      "ok, cancel it",
+      "아니",
+      "아니요, 보내지 마",
+      "취소",
+      "중지",
+      "말고 다른 사람",
+      "하지 마",
+      "결제하지 마",
+      "いいえ",
+      "やめて",
+      "キャンセル",
+      "不",
+      "不要发送",
+      "取消",
+      "non",
+      "non, envoyer plus tard",
+      "nein",
+      "nein, nicht senden",
+      "não",
+      "não enviar",
+      "cancelar",
+      "Did it send?",
+      "Should I confirm?",
+      "Before you send it, show me the draft.",
+      "Check the number before you send it",
+      "What happens if you send it?",
+      "Wait, show me the message first",
+      "보내기 전에 초안 먼저 보여줘",
+      "Yes, show me the draft first",
+      "Ok, check the recipient before sending",
+      "Sure, only if it is Alice",
+      "Yes, only after I approve the final version.",
+      "Yes, once my boss replies.",
+      "Sure, as long as you fix the typo.",
+      "Yes, unless the total changed.",
+      "Yes, send to 555-0101",
+      "Yes, send it to 555-0155 instead",
+      "please",
+      "now",
+      "anyway",
+      "and",
+      "then",
+      "Yes? Send it",
+      "I will tell you when to send it",
+      "send to Bob",
+      "네, 먼저 확인해줘",
+      "はい、確認してから送って",
+      "好，先看草稿",
+      "Antes de enviar, muéstrame el borrador",
+      "Avant d'envoyer, montre-moi le brouillon",
+      "Bevor du es sendest, zeig es mir",
+      "Open Settings",
+      "인터넷 열어줘",
+      "예약 열어줘",
+      "打开好友列表",
+    ];
+    for (const reply of negatives) {
+      expect(isUserSendConfirmation(reply)).toBe(false);
+    }
+  });
+
+  test("distinguishes bare confirmations from confirmations carrying extra destination detail", () => {
+    expect(isBareUserSendConfirmation("yes")).toBe(true);
+    expect(isBareUserSendConfirmation("Yes, continue")).toBe(true);
+    expect(isBareUserSendConfirmation("ok, go ahead please")).toBe(true);
+    expect(isBareUserSendConfirmation("네, 보내주세요")).toBe(true);
+    expect(isBareUserSendConfirmation("Yes, send to 555-0101")).toBe(false);
+    expect(isBareUserSendConfirmation("Yes, send to Bob Smith")).toBe(false);
+    expect(isBareUserSendConfirmation("Use 555-0101")).toBe(false);
+    expect(isBareUserSendConfirmation("No, cancel")).toBe(false);
+  });
+});
+
+describe("sameSendScreen", () => {
+  const androidChatAlice = [
+    `<FrameLayout />  [0,0][1080,2400]`,
+    `    <LinearLayout id="com.android.systemui:id/status_bar" />  [0,0][1080,96]`,
+    `        <TextView id="com.android.systemui:id/clock" /> "10:01"  [40,20][180,76]`,
+    `    <ViewGroup id="com.google.android.apps.messaging:id/thread_toolbar" />  [0,128][1080,296]`,
+    `        [1]<ImageButton /> "Back"  [0,138][147,285]`,
+    `        <TextView id="com.google.android.apps.messaging:id/title" /> "Alice"  [157,175][529,249]`,
+    `    <TextView id="com.google.android.apps.messaging:id/msg_1" /> "Are we still on for lunch?"  [40,420][780,500]`,
+    `    <TextView id="com.google.android.apps.messaging:id/timestamp" /> "10:01 AM"  [40,510][240,560]`,
+    `    [2]<EditText id="com.google.android.apps.messaging:id/compose_message_text" /> "Yes see you at noon"  [40,1800][820,1920]`,
+    `    [3]<Button id="com.google.android.apps.messaging:id/send_message_button" /> "Send"  [860,1800][1040,1920]`,
+  ].join("\n");
+
+  test("matches exact screens and minor dynamic drift (status bar, keyboard, toast, timestamps)", () => {
+    expect(sameSendScreen(androidChatAlice, androidChatAlice)).toBe(true);
+
+    const withKeyboardAndTimeDrift = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    <LinearLayout id="com.android.systemui:id/status_bar" />  [0,0][1080,96]`,
+      `        <TextView id="com.android.systemui:id/clock" /> "10:02"  [40,20][180,76]`,
+      `    <ViewGroup id="com.google.android.apps.messaging:id/thread_toolbar" />  [0,128][1080,296]`,
+      `        [1]<ImageButton /> "Back"  [0,138][147,285]`,
+      `        <TextView id="com.google.android.apps.messaging:id/title" /> "Alice"  [157,175][529,249]`,
+      `    <TextView id="com.google.android.apps.messaging:id/msg_1" /> "Are we still on for lunch?"  [40,420][780,500]`,
+      `    <TextView id="com.google.android.apps.messaging:id/timestamp" /> "10:02 AM"  [40,510][240,560]`,
+      `    [4]<EditText id="com.google.android.apps.messaging:id/compose_message_text" focused="true" /> "Yes see you at noon"  [40,1100][820,1220]`,
+      `    [5]<Button id="com.google.android.apps.messaging:id/send_message_button" /> "Send"  [860,1100][1040,1220]`,
+      `    <ViewGroup id="com.google.android.inputmethod.latin:id/keyboard_holder" />  [0,1300][1080,2400]`,
+      `        [6]<Button id="com.google.android.inputmethod.latin:id/key_pos_0" /> "q"  [10,1400][100,1520]`,
+      `        [7]<Button id="com.google.android.inputmethod.latin:id/key_pos_1" /> "w"  [110,1400][200,1520]`,
+    ].join("\n");
+    expect(sameSendScreen(androidChatAlice, withKeyboardAndTimeDrift)).toBe(true);
+
+    const withToast = `${androidChatAlice}\n    <TextView id="snackbar_text" /> "Draft saved"  [40,1650][600,1740]`;
+    expect(sameSendScreen(withToast, androidChatAlice)).toBe(true);
+
+    const iosAlice = [
+      `Application, {{0, 0}, {390, 844}}, label: 'Messages'`,
+      `NavigationBar, {{0, 44}, {390, 44}}, label: 'Alice'`,
+      `[0] StaticText, {{120, 60}, {150, 24}}, label: 'Alice'`,
+      `[1] TextField, {{20, 740}, {280, 40}}, label: 'Message'`,
+      `[2] Button, {{310, 740}, {60, 40}}, label: 'Send'`,
+    ].join("\n");
+    const iosAliceKeyboard = [
+      `Application, {{0, 0}, {390, 844}}, label: 'Messages'`,
+      `NavigationBar, {{0, 44}, {390, 44}}, label: 'Alice'`,
+      `[0] StaticText, {{120, 60}, {150, 24}}, label: 'Alice'`,
+      `[1] TextField, {{20, 460}, {280, 40}}, label: 'Message', Keyboard Focused`,
+      `[2] Button, {{310, 460}, {60, 40}}, label: 'Send'`,
+      `Keyboard, {{0, 540}, {390, 304}}`,
+      `    Key, {{0, 550}, {39, 44}}, label: 'a'`,
+      `    Key, {{39, 550}, {39, 44}}, label: 's'`,
+    ].join("\n");
+    expect(sameSendScreen(iosAlice, iosAliceKeyboard)).toBe(true);
+  });
+
+  test("strictly rejects different recipient, phone number, app, payment total, or empty screens", () => {
+    const androidChatBob = androidChatAlice.replace(`"Alice"`, `"Bob"`);
+    expect(sameSendScreen(androidChatAlice, androidChatBob)).toBe(false);
+
+    const androidChatPhone1 = androidChatAlice.replace(`"Alice"`, `"+1 555-0101"`);
+    const androidChatPhone2 = androidChatAlice.replace(`"Alice"`, `"+1 555-0102"`);
+    expect(sameSendScreen(androidChatPhone1, androidChatPhone2)).toBe(false);
+
+    const whatsappAlice = androidChatAlice.replaceAll("com.google.android.apps.messaging", "com.whatsapp");
+    expect(sameSendScreen(androidChatAlice, whatsappAlice)).toBe(false);
+
+    const iosMessages = [
+      `Application, {{0, 0}, {390, 844}}, label: 'Messages'`,
+      `[0] StaticText, {{120, 60}, {150, 24}}, label: 'Alice'`,
+      `[1] Button, {{310, 740}, {60, 40}}, label: 'Send'`,
+    ].join("\n");
+    const iosWhatsApp = iosMessages.replace(`label: 'Messages'`, `label: 'WhatsApp'`);
+    expect(sameSendScreen(iosMessages, iosWhatsApp)).toBe(false);
+
+    const pay10 = [
+      `<FrameLayout />  [0,0][1080,2400]`,
+      `    <TextView id="title" /> "Checkout"  [40,140][500,220]`,
+      `    <TextView id="total" /> "Total: $10.00"  [40,600][500,680]`,
+      `    [1]<Button /> "Pay now"  [40,2100][1040,2240]`,
+    ].join("\n");
+    const pay100 = pay10.replace("$10.00", "$100.00");
+    expect(sameSendScreen(pay10, pay100)).toBe(false);
+
+    expect(sameSendScreen("", androidChatAlice)).toBe(false);
+    expect(sameSendScreen(androidChatAlice, "")).toBe(false);
+  });
+});
+
+describe("combineSendCheckTask", () => {
+  test("preserves original task prefix and latest user reply within sendCheckTaskFits", () => {
+    const shortCombined = combineSendCheckTask('Send "Hello" to Alex', "Use 555-0102", sendCheckTaskFits);
+    expect(shortCombined).toBe('Send "Hello" to Alex\nUser reply: Use 555-0102');
+    expect(sendCheckTaskFits(shortCombined)).toBe(true);
+
+    const longPrior = `Send "Hello" to Alex at +1 555-0101. Context: ${"x".repeat(3_960)}`;
+    const clarification = "Actually confirm +1 555-0102 instead of the older thread.";
+    expect(sendCheckTaskFits(`${longPrior}\nUser reply: ${clarification}`)).toBe(false);
+    const trimmed = combineSendCheckTask(longPrior, clarification, sendCheckTaskFits);
+    expect(sendCheckTaskFits(trimmed)).toBe(true);
+    expect(trimmed.startsWith('Send "Hello" to Alex at +1 555-0101.')).toBe(true);
+    expect(trimmed.endsWith(`\nUser reply: ${clarification}`)).toBe(true);
+
+    const longReply = `Confirming destination +1 555-0102. Notes: ${"y".repeat(4_100)}`;
+    const bothTrimmed = combineSendCheckTask(longPrior, longReply, sendCheckTaskFits);
+    expect(sendCheckTaskFits(bothTrimmed)).toBe(true);
+    expect(bothTrimmed.startsWith('Send "Hello" to Alex at +1 555-0101.')).toBe(true);
+    expect(bothTrimmed).toContain("\nUser reply: Confirming destination +1 555-0102.");
   });
 });

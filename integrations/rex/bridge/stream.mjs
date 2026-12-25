@@ -7,6 +7,7 @@ import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { imageSize, mapEmulatorTouchPoint } from "./device.mjs";
+import { sanitizedChildEnv } from "./lusor.mjs";
 
 const FRAME_MAX_BYTES = 32 * 1024 * 1024;
 const MAX_DECODER_BACKLOG = 2 * 1024 * 1024;
@@ -595,7 +596,7 @@ export class FrameProducer {
       execFile(
         this.target.adb,
         ["-s", this.target.serial, "exec-out", "screencap", "-p"],
-        { encoding: "buffer", maxBuffer: FRAME_MAX_BYTES, timeout: SHOT_MS },
+        { encoding: "buffer", maxBuffer: FRAME_MAX_BYTES, timeout: SHOT_MS, env: sanitizedChildEnv() },
         (error, stdout) => resolve(!error && isPng(stdout) ? stdout : null),
       );
     });
@@ -776,7 +777,10 @@ export class FrameProducer {
 
   async h264Preview(port, silentMs) {
     const host = new URL(this.target.url).hostname.replace(/^\[|\]$/g, "");
-    const child = spawn("ffmpeg", decoderArgs(this.preferPng), { stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn("ffmpeg", decoderArgs(this.preferPng), {
+      stdio: ["pipe", "pipe", "ignore"],
+      env: sanitizedChildEnv(),
+    });
     this.decoder = child;
     const abort = new AbortController();
     let streamed = false;

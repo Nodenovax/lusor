@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -7,7 +8,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 import {
   adbTextArgs,
@@ -22,20 +23,24 @@ import {
 } from "../bridge/device.mjs";
 import {
   LusorRefusal,
+  PRODUCTION_API,
   fetchPngBuffer,
   readBoundedBytes,
   resolveApiOrigin,
+  sanitizedChildEnv,
   tagAppUrl,
 } from "../bridge/lusor.mjs";
 import {
   androidLink,
   discoverAll,
+  discoverAndroid,
   matchPhone,
   normalizeWdaUrl,
   parseAndroidDevices,
+  parseDiscoveryCredentialsStdin,
   parseWdaStatus,
 } from "../bridge/phones.mjs";
-import { createBridgeServer, encodeWsFrame, resolveCliTarget } from "../bridge/server.mjs";
+import { createBridgeServer, encodeWsFrame, parseCredentialsStdin, resolveCliTarget } from "../bridge/server.mjs";
 import {
   createH264PacketParser,
   createJpegFrameParser,
@@ -1338,18 +1343,18 @@ test("resolveCliTarget and discoverAll with --local-only reject bare cloud IDs e
   process.env.LUSOR_API_URL = `http://127.0.0.1:${mockApi.address().port}`;
   process.env.LUSOR_API_KEY = "test-cloud-key";
 
-  const localDiscovery = await discoverAll({ includeCloud: false });
+  const localDiscovery = await discoverAll({ includeCloud: false, adbPath: null });
   assert.equal(localDiscovery.cloud.status, "skipped");
   assert.equal(localDiscovery.phones.some((p) => p.route === "cloud"), false);
   assert.equal(cloudRequests, 0);
 
   await assert.rejects(
-    () => resolveCliTarget(["--device", "dev-cloud-only-99", "--local-only"]),
+    () => resolveCliTarget(["--device", "dev-cloud-only-99", "--local-only"], { adbPath: null }),
     /no local phone matched "dev-cloud-only-99"/,
   );
   assert.equal(cloudRequests, 0, "--local-only must never query cloud devices");
 
-  const resolvedWithCloud = await resolveCliTarget(["--device", "dev-cloud-only-99"]);
+  const resolvedWithCloud = await resolveCliTarget(["--device", "dev-cloud-only-99"], { adbPath: null });
   assert.equal(resolvedWithCloud.target.id, "dev-cloud-only-99");
   assert.equal(resolvedWithCloud.target.route, "cloud");
   assert.equal(cloudRequests, 1);
@@ -2021,4 +2026,214 @@ test("sendEmulatorTouchTap handles confirmed non-delivery fallback and best-effo
     assert.equal(serverSessions.size - sessionsBefore, 1);
     assert.deepEqual(seen.map((e) => e.touches[0].pressure), [1, 0]);
   }
+});
+
+test("parseCredentialsStdin validates JSON bundles without mutating env and sanitizedChildEnv strips Lusor vars", () => {
+  assert.deepEqual(parseCredentialsStdin(""), { apiKey: null, apiUrl: PRODUCTION_API });
+  assert.deepEqual(parseCredentialsStdin(JSON.stringify({ apiKey: "sk_1" })), {
+    apiKey: "sk_1",
+    apiUrl: PRODUCTION_API,
+  });
+  assert.deepEqual(
+    parseCredentialsStdin(JSON.stringify({ apiKey: "sk_1", apiUrl: "http://127.0.0.1:41999/" })),
+    { apiKey: "sk_1", apiUrl: "http://127.0.0.1:41999" },
+  );
+  assert.deepEqual(
+    parseCredentialsStdin(JSON.stringify({ apiKey: null, apiUrl: "http://127.0.0.1:41999" })),
+    { apiKey: null, apiUrl: "http://127.0.0.1:41999" },
+  );
+
+  assert.throws(() => parseCredentialsStdin("not-json"), /invalid credentials JSON/);
+  assert.throws(() => parseCredentialsStdin("[]"), /must be an object/);
+  assert.throws(() => parseCredentialsStdin(JSON.stringify({ apiKey: "bad\nkey" })), /invalid apiKey/);
+  assert.throws(() => parseCredentialsStdin(JSON.stringify({ apiUrl: "http://example.com" })), LusorRefusal);
+
+  const cleaned = sanitizedChildEnv({
+    PATH: "/usr/bin",
+    LUSOR_API_KEY: "secret",
+    LUSOR_API_URL: "https://api.lusor.ai",
+    REXPHONE_ENV_FILE: "/tmp/.env.abc123",
+  });
+  assert.deepEqual(cleaned, { PATH: "/usr/bin" });
+});
+
+test("parseDiscoveryCredentialsStdin trims surrounding CR/LF on NUL-delimited fields while rejecting embedded CR/LF", () => {
+  assert.deepEqual(
+    parseDiscoveryCredentialsStdin("sk_trailing_lf\n\0https://api.lusor.ai\n"),
+    { apiKey: "sk_trailing_lf", apiUrl: "https://api.lusor.ai" },
+  );
+  assert.deepEqual(
+    parseDiscoveryCredentialsStdin("sk_trailing_crlf\r\n\0https://api.lusor.ai\r\n"),
+    { apiKey: "sk_trailing_crlf", apiUrl: "https://api.lusor.ai" },
+  );
+  assert.deepEqual(
+    parseDiscoveryCredentialsStdin("  \r\nsk_padded\r\n  \0  \r\n  "),
+    { apiKey: "sk_padded", apiUrl: PRODUCTION_API },
+  );
+
+  assert.throws(
+    () => parseDiscoveryCredentialsStdin("sk_bad\nline\0https://api.lusor.ai"),
+    /invalid control characters/,
+  );
+  assert.throws(
+    () => parseDiscoveryCredentialsStdin("sk_bad\rline\0https://api.lusor.ai"),
+    /invalid control characters/,
+  );
+  assert.throws(
+    () => parseDiscoveryCredentialsStdin("sk_ok\0https://api.lusor.ai\n/v1"),
+    /invalid control characters/,
+  );
+  assert.throws(
+    () => parseDiscoveryCredentialsStdin("sk_ok\0https://api.lusor.ai\r/v1"),
+    /invalid control characters/,
+  );
+});
+
+test("discoverAndroid resolves on child exit without hanging on a grandchild holding stdio open, and adbPath: null skips host adb", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rexphone-adb-daemon-"));
+  const pidFiles = [];
+  const killRecordedPid = (pidFile) => {
+    if (!fs.existsSync(pidFile)) return;
+    const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  };
+  const isAlive = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  t.after(() => {
+    for (const pidFile of pidFiles) killRecordedPid(pidFile);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const prevPath = process.env.PATH;
+  const prevAndroidHome = process.env.ANDROID_HOME;
+  const prevAndroidSdkRoot = process.env.ANDROID_SDK_ROOT;
+  t.after(() => {
+    if (prevPath === undefined) delete process.env.PATH;
+    else process.env.PATH = prevPath;
+    if (prevAndroidHome === undefined) delete process.env.ANDROID_HOME;
+    else process.env.ANDROID_HOME = prevAndroidHome;
+    if (prevAndroidSdkRoot === undefined) delete process.env.ANDROID_SDK_ROOT;
+    else process.env.ANDROID_SDK_ROOT = prevAndroidSdkRoot;
+  });
+
+  const trapBin = path.join(tmpDir, "trap-bin");
+  const trapSdk = path.join(tmpDir, "trap-sdk");
+  const trapPlatformTools = path.join(trapSdk, "platform-tools");
+  const trapHitFile = path.join(tmpDir, "trap-adb-hit");
+  fs.mkdirSync(trapBin, { recursive: true });
+  fs.mkdirSync(trapPlatformTools, { recursive: true });
+  const trapScript = `#!/bin/sh\nprintf 'hit\\n' >> ${JSON.stringify(trapHitFile)}\nexit 99\n`;
+  fs.writeFileSync(path.join(trapBin, "adb"), trapScript, { mode: 0o755 });
+  fs.writeFileSync(path.join(trapPlatformTools, "adb"), trapScript, { mode: 0o755 });
+
+  process.env.PATH = `${trapBin}${path.delimiter}${prevPath ?? ""}`;
+  process.env.ANDROID_HOME = trapSdk;
+  process.env.ANDROID_SDK_ROOT = trapSdk;
+
+  const skipped = await discoverAll({ includeCloud: false, adbPath: null });
+  assert.equal(skipped.adb, null);
+  assert.deepEqual(skipped.phones.filter((p) => p.route === "adb"), []);
+  await assert.rejects(
+    () => resolveCliTarget(["--device", "nonexistent-local-id", "--local-only"], { adbPath: null }),
+    /no local phone matched "nonexistent-local-id"/,
+  );
+  assert.equal(fs.existsSync(trapHitFile), false, "adbPath: null must never invoke host adb from PATH or ANDROID_HOME");
+
+  const writeLeakyAdb = (scriptPath, pidFile) => {
+    pidFiles.push(pidFile);
+    fs.writeFileSync(
+      scriptPath,
+      [
+        "#!/bin/sh",
+        "sleep 30 &",
+        `printf '%s\\n' "$!" > ${JSON.stringify(pidFile)}`,
+        "printf 'List of devices attached\\n'",
+        "printf 'emulator-5554\\tdevice product:sdk_gphone64_arm64 model:Pixel_Test device:emu64a\\n'",
+        "exit 0",
+      ].join("\n") + "\n",
+      { mode: 0o755 },
+    );
+  };
+
+  const fakeAdb1 = path.join(tmpDir, "fake-adb-1");
+  const pidFile1 = path.join(tmpDir, "daemon-1.pid");
+  writeLeakyAdb(fakeAdb1, pidFile1);
+
+  const startedDirect = Date.now();
+  const discovered = await discoverAndroid(fakeAdb1);
+  const directElapsedMs = Date.now() - startedDirect;
+  assert.ok(directElapsedMs < 2_000, `discoverAndroid took too long (${directElapsedMs}ms)`);
+  assert.equal(discovered.adb, fakeAdb1);
+  assert.equal(discovered.phones.length, 1);
+  assert.equal(discovered.phones[0].key, "adb:emulator-5554");
+  assert.equal(discovered.phones[0].serial, "emulator-5554");
+  assert.equal(discovered.phones[0].link, "emulator");
+  assert.equal(discovered.phones[0].name, "Pixel Test");
+  assert.equal(discovered.phones[0].ready, true);
+  const daemonPid1 = Number(fs.readFileSync(pidFile1, "utf8").trim());
+  assert.ok(Number.isInteger(daemonPid1) && daemonPid1 > 0);
+  assert.equal(isAlive(daemonPid1), true, "grandchild should still be sleeping when discoverAndroid resolves");
+  killRecordedPid(pidFile1);
+
+  const fakeAdb2 = path.join(tmpDir, "fake-adb-2");
+  const pidFile2 = path.join(tmpDir, "daemon-2.pid");
+  writeLeakyAdb(fakeAdb2, pidFile2);
+
+  const phonesModuleUrl = pathToFileURL(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bridge/phones.mjs"),
+  ).href;
+  const childTestPath = path.join(tmpDir, "grandchild-exit.test.mjs");
+  fs.writeFileSync(
+    childTestPath,
+    [
+      'import assert from "node:assert/strict";',
+      'import test from "node:test";',
+      `import { discoverAndroid } from ${JSON.stringify(phonesModuleUrl)};`,
+      'test("discoverAndroid exits cleanly despite grandchild holding stdio", async () => {',
+      `  const res = await discoverAndroid(${JSON.stringify(fakeAdb2)});`,
+      '  assert.equal(res.phones.length, 1);',
+      '  assert.equal(res.phones[0].serial, "emulator-5554");',
+      "});",
+    ].join("\n") + "\n",
+  );
+
+  const childEnv = { ...process.env };
+  delete childEnv.NODE_TEST_CONTEXT;
+  const startedChild = Date.now();
+  const childRes = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--test", childTestPath], {
+      env: childEnv,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => { stdout += d; });
+    child.stderr.on("data", (d) => { stderr += d; });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`standalone node --test hung past 3s:\n${stdout}\n${stderr}`));
+    }, 3_000);
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      resolve({ status: code, signal, stdout, stderr, elapsedMs: Date.now() - startedChild });
+    });
+  });
+
+  assert.equal(childRes.status, 0, `${childRes.stdout}\n${childRes.stderr}`);
+  assert.match(childRes.stdout, /# pass 1/);
+  assert.ok(childRes.elapsedMs < 3_000, `standalone node --test took ${childRes.elapsedMs}ms`);
+  const daemonPid2 = Number(fs.readFileSync(pidFile2, "utf8").trim());
+  assert.ok(Number.isInteger(daemonPid2) && daemonPid2 > 0);
+  assert.equal(isAlive(daemonPid2), true, "node --test must exit without waiting for grandchild daemon");
+  killRecordedPid(pidFile2);
 });

@@ -20,7 +20,7 @@ describe("Pi Roam plugin contract and packaging", () => {
     const manifest = readJson(ROAM_ROOT, "plugin.json");
     assert.equal(manifest.$schema, "https://pi.dev/schemas/pi-roam-plugin.schema.json");
     assert.equal(manifest.name, "lusor.phone-use");
-    assert.equal(manifest.version, "0.5.0");
+    assert.equal(manifest.version, "0.5.1");
     assert.equal(manifest.title, "Lusor Phone Use");
     assert.equal(typeof manifest.description, "string");
     assert.ok((manifest.description as string).length > 10);
