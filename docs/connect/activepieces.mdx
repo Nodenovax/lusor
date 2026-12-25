@@ -3,7 +3,7 @@ title: "Activepieces"
 description: "Connect Activepieces Cloud or self-hosted flows to Lusor today using the built-in HTTP, Delay, Code and MCP Client pieces."
 ---
 
-Automate real iPhone and Android apps inside Activepieces Cloud and self-hosted flows today with zero custom package installs. Use Activepieces's built-in **HTTP**, **Delay**, **Code**, and **MCP Client** pieces to call every Lusor `/v1` endpoint and all 26 API-key MCP tools.
+Automate real iPhone and Android apps inside Activepieces Cloud and self-hosted flows today with zero custom package installs. Use Activepieces's built-in **HTTP**, **Delay**, **Code**, and **MCP Client** pieces to call every Lusor `/v1` endpoint and all 27 API-key MCP tools.
 
 <Note>
 A dedicated Lusor piece is not yet published in Activepieces's public piece catalog or on npm. Use Activepieces's built-in **HTTP**, **Delay**, **Code**, and **MCP Client** pieces today; they work on both Activepieces Cloud and self-hosted deployments.
@@ -65,7 +65,7 @@ Activepieces ships a built-in **MCP Client** piece (`Call Tool`) that calls exte
 2. Create a new **MCP Client** connection:
    - **Transport**: `Streamable HTTP`
    - **Server URL**: `https://mcp.lusor.ai/mcp`
-   - **Authentication**: `Bearer Token` with your `lusor_...` workspace API key (sends `Authorization: Bearer <key>`, which exposes all **26 tools**; OAuth connections on remote MCP expose **19 tools**).
+   - **Authentication**: `Bearer Token` with your `lusor_...` workspace API key (sends `Authorization: Bearer <key>`, which exposes all **27 tools**; OAuth connections on remote MCP expose **20 tools**).
 3. Select **Tool**: `lusor_list_phones` with empty inputs (`{}`), then test the step. You can also call `lusor_check_connection` for a read-only readiness check. Both spend zero Lusor credits.
 4. Add additional **MCP Client > Call Tool** steps for `lusor_scrape`, `lusor_map`, `lusor_interact`, or `lusor_agent`.
 
@@ -152,6 +152,6 @@ Legacy 1-based bare `index` targeting is not supported. Always keep `redirect: "
     Run multi-turn prompt, code, or 0-based direct actions on real phones.
   </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools and 26 API-key tools on the Lusor MCP server.
+    Review all 20 OAuth tools and 27 API-key tools on the Lusor MCP server.
   </Card>
 </CardGroup>

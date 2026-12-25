@@ -589,6 +589,7 @@ export const LiveFrameMetaSchema = obj({
   height: int({ min: 1 }),
   byteLength: int({ min: 1 }),
   updatedAt: num(),
+  geometrySeq: union([int({ min: 1 }), nul()]),
 });
 
 export const LiveFramePayloadSchema = obj({
@@ -599,10 +600,12 @@ export const LiveFramePayloadSchema = obj({
   width: int({ min: 1 }),
   height: int({ min: 1 }),
   bytes: bytes({ max: MAX_LIVE_FRAME_BYTES }),
+  geometrySeq: union([int({ min: 1 }), nul()]),
 });
 
 export const LiveViewStateSchema = obj({
   canControl: bool(),
+  cloudTapReady: bool(),
   devices: arr(LiveDeviceSchema),
   cloudError: union([str(), nul()]),
   localError: union([str(), nul()]),
@@ -630,12 +633,15 @@ export const LusorLiveView = lusorPlugin.remote(
       readFrame: method(obj({ seq: int({ min: 0 }), epoch: int({ min: 0 }) }), union([LiveFramePayloadSchema, nul()])),
       startStream: method(obj({ deviceId: str({ min: 1, max: 512 }) }), LiveViewStateSchema),
       stopStream: method(obj({}), LiveViewStateSchema),
+      refreshScreenshot: method(obj({ deviceId: str({ min: 1, max: 512 }) }), LiveViewStateSchema),
       tap: method(
         obj({
           deviceId: str({ min: 1, max: 512 }),
           epoch: int({ min: 0 }),
           x: num({ min: 0, max: 1 }),
           y: num({ min: 0, max: 1 }),
+          frameSeq: opt(int({ min: 0 })),
+          geometrySeq: opt(int({ min: 1 })),
         }),
         obj({ ok: bool() }),
       ),
@@ -650,7 +656,7 @@ export const LusorLiveView = lusorPlugin.remote(
       stopTask: method(obj({ taskId: str({ min: 1, max: 255 }) }), obj({ ok: bool(), status: str() })),
     },
     ticks: {
-      control: { gives: ["startStream", "stopStream", "tap", "key", "stopTask"] },
+      control: { gives: ["startStream", "stopStream", "refreshScreenshot", "tap", "key", "stopTask"] },
     },
   },
   { linger: false },

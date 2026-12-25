@@ -1,0 +1,127 @@
+---
+title: "언어 및 기기 ID"
+description: "Lusor Phone의 시스템 언어, 앱이 읽는 기기 ID, 광고 ID를 변경합니다."
+---
+
+이 라우트는 Lusor Phone이 앱에 자신을 표시하는 방식을 변경합니다. Lusor Phone에서만 동작합니다. 다른 휴대폰은 `409 not_managed_phone`을 반환합니다.
+
+API 키는 자신의 워크스페이스에서 이러한 변경을 수행할 수 있습니다. 앱에서는 관리자와 멤버가 수행할 수 있습니다.
+
+## 변경 적용 방식
+
+여기의 모든 변경은 동일한 방식으로 동작합니다:
+
+1. `PUT` 또는 `POST`는 즉시 `202`와 함께 `state: "pending"`을 응답합니다.
+2. `state`가 `applied` 또는 `failed`가 될 때까지 해당 `GET`을 조회합니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `state` | 변경이 적용되는 동안 `pending`, 이후 `applied`, `failed` 또는 `unknown`입니다. 변경이 한 번도 없었다면 `null`입니다. |
+| `error` | 변경이 적용되지 않은 이유입니다. `phone_not_ready`, `phone_offline`, `task_failed`, `device_busy`는 실패했고 아무것도 변경되지 않았다는 뜻이므로, 다시 보내 재시도하세요. `task_unconfirmed`와 `dispatch_unconfirmed`는 `unknown`과 함께 나타납니다. |
+| `inProgress` | 하나가 아직 적용 중이면 `language`, `identity` 또는 `ad_id_reset`, 그렇지 않으면 `null`입니다. |
+
+한 번에 하나의 변경만 실행됩니다. 다른 변경은 현재 변경이 정리될 때까지 `409 phone_busy`로 거부됩니다.
+
+`unknown`은 휴대폰이 변경을 받아들였을 수도, 받아들이지 않았을 수도 있다는 뜻입니다. 지원팀이 해결할 때까지 추가 변경은 `phone_busy`로 거부되므로, 되돌릴 수 없는 광고 ID 재설정이 실수로 반복되는 일은 없습니다. 이 상태가 보이면 지원팀에 문의하세요.
+
+`GET` 라우트가 보고하는 값은 휴대폰에 실제로 적용된 값입니다. `failed` 또는 `unknown` 변경은 이 값을 바꾸지 않습니다.
+
+## 언어
+
+`PUT …/language`는 휴대폰의 시스템 언어와 선택적으로 지역을 설정합니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `language` | ISO 639 언어 코드, 예: `de`. 필수입니다. |
+| `country` | ISO 3166-1 두 글자 지역, 예: `DE`. 선택 사항입니다. |
+
+<CodeGroup>
+
+```bash cURL
+curl -X PUT https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/language \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "language": "de", "country": "DE" }'
+```
+
+```python Python
+import os, time, requests
+
+BASE = f"https://api.lusor.ai/v1/workspaces/{os.environ['WS']}/devices/{os.environ['DEVICE']}"
+H = {"X-Api-Key": os.environ["LUSOR_API_KEY"]}
+
+requests.put(f"{BASE}/language", headers=H, json={"language": "de", "country": "DE"})
+while True:
+    lang = requests.get(f"{BASE}/language", headers=H).json()["data"]
+    if lang["state"] != "pending":
+        break
+    time.sleep(5)
+print(lang)
+```
+
+```javascript Node.js
+const BASE = `https://api.lusor.ai/v1/workspaces/${process.env.WS}/devices/${process.env.DEVICE}`;
+const H = { "X-Api-Key": process.env.LUSOR_API_KEY, "Content-Type": "application/json" };
+
+await fetch(`${BASE}/language`, {
+  method: "PUT", headers: H, body: JSON.stringify({ language: "de", country: "DE" }),
+});
+let lang;
+do {
+  await new Promise((r) => setTimeout(r, 5000));
+  lang = (await (await fetch(`${BASE}/language`, { headers: H })).json()).data;
+} while (lang.state === "pending");
+console.log(lang);
+```
+
+</CodeGroup>
+
+적용을 위해 휴대폰이 재시작될 수 있습니다. `GET …/language`는 마지막으로 설정된 `language`와 `country`를 반환하며, 설정된 적이 없으면 `null`을 반환합니다.
+
+세션 또는 라이브 뷰어가 휴대폰을 사용 중인 동안에는 언어 변경이 `409 phone_busy`로 거부됩니다.
+
+## 기기 ID
+
+`PUT …/identity`는 앱이 읽는 기기 ID를 설정합니다. 변경하려는 필드만 보내세요. 최소 하나는 필요합니다.
+
+| 필드 | 의미 | 예시 |
+| --- | --- | --- |
+| `brand` | 브랜드 | `google` |
+| `manufacturer` | 제조사 | `Google` |
+| `model` | 모델 이름 | `Pixel 8` |
+| `device` | 기기 코드명 | `shiba` |
+| `name` | 제품 이름 | `shiba` |
+| `fingerprint` | 빌드 지문, `brand/name/device:release/id/incremental:type/tags`, 최대 200자 | |
+| `androidId` | Android ID, 16자리 16진수 | |
+
+텍스트 필드는 1~64자의 문자, 숫자, 공백 또는 `. _ + -`입니다. 원시 Android 시스템 속성처럼 다른 키를 보내면 `400 identity_prop_refused`를 반환합니다.
+
+<Warning>
+값이 기록되면(`state: "applied"`, `restartQueued: true`) 적용을 위해 **휴대폰이 재시작됩니다**. 몇 분 정도 걸립니다.
+</Warning>
+
+값은 재시작과 초기화를 거쳐도 유지됩니다. 변경을 되돌리려면 이전 값을 다시 설정하세요.
+
+`GET …/identity`는 설정한 각 필드의 최신 값을 반환합니다. 설정한 적 없는 필드는 휴대폰 자체 값을 유지하며 응답에 포함되지 않습니다.
+
+## 광고 ID
+
+`POST …/advertising-id/reset`는 휴대폰에 새 Google 광고 ID를 부여합니다. 본문은 필요 없습니다.
+
+<Warning>
+이 작업은 되돌릴 수 없습니다. 이전 ID는 복원할 수 없습니다.
+</Warning>
+
+`GET …/advertising-id`는 마지막 재설정이 어떻게 끝났는지 보고합니다. ID 자체는 반환되지 않습니다.
+
+## 오류
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `language_invalid`, `identity_invalid` | 값이 유효하지 않습니다. |
+| `400` | `identity_prop_refused` | 기기 ID 필드가 아닌 키입니다. |
+| `402` | `billing_required` | 활성 유료 플랜이 적용되지 않는 Lusor Phone에서 광고 ID를 재설정하는 경우입니다. |
+| `409` | `not_managed_phone` | Lusor Phone이 아닙니다. |
+| `409` | `phone_busy` | 세션, 라이브 뷰어, 재시작 또는 초기화, 또는 다른 변경이 휴대폰을 점유하고 있습니다. 아무것도 변경되지 않았습니다. |
+| `409` | `phone_not_ready` | 휴대폰이 아직 설정되지 않았거나 제거되었습니다. |
+| `502` | `change_outcome_unknown` | 요청이 시간 초과되었고 변경이 여전히 적용될 수 있습니다. 재시도하기 전에 설정 값을 조회하세요. |

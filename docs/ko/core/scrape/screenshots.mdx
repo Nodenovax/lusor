@@ -1,0 +1,39 @@
+---
+title: "스크린샷"
+description: "스크레이프가 도달한 화면의 이미지를 가져오거나, 읽은 각 화면마다 이미지 하나를 가져옵니다."
+---
+
+`formats`에 `"screenshot"`을 요청하면 주소가 도달한 화면의 이미지를 가져옵니다. `{ "type": "screenshot", "fullPage": true }`를 요청하면 스크레이프가 읽은 각 화면마다 이미지 하나를 가져옵니다.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/scrape \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "app://settings/general/about",
+    "formats": ["markdown", { "type": "screenshot", "fullPage": true }]
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const doc = await lusor.scrape("app://settings/general/about", {
+  formats: ["markdown", { type: "screenshot", fullPage: true }],
+});
+console.log(doc.screenshot, doc.screenshots?.length);
+```
+
+</CodeGroup>
+
+## 반환되는 내용
+
+`screenshot`은 페이지가 스크롤되기 전에 촬영된, 주소가 도달한 화면의 PNG입니다. `fullPage: true`를 사용하면 `screenshots`에 읽은 각 화면마다 PNG 하나가 담깁니다. 이들은 하나로 이어 붙인 이미지가 아니라 별개의 이미지입니다.
+
+각 이미지는 보통 `https` 링크이며, 읽은 시점부터 24시간 동안 유효하고 결과가 플랜의 기록에서 삭제되는 시점을 넘기지 않습니다. 새 링크가 필요하면 작업을 다시 읽으세요. 저장할 수 없었던 이미지는 `data:image/png;base64,…` URL 형태로 인라인으로 반환됩니다.
+
+`screenshot`만 요청하는 스크레이프는 화면 하나를 읽고 스크롤하지 않습니다.

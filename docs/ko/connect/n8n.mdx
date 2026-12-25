@@ -1,0 +1,227 @@
+---
+title: "n8n"
+description: "셀프 호스팅 n8n에 n8n-nodes-lusor(액션 및 Lusor Trigger 웹훅)를 설치하거나, n8n Cloud에서 HTTP Request 또는 Streamable HTTP 기반 MCP Client로 연결합니다."
+---
+
+n8n 워크플로와 AI Agent를 Lusor에 연결하는 방법은 세 가지입니다:
+
+- **셀프 호스팅 n8n**: [`n8n-nodes-lusor`](https://www.npmjs.com/package/n8n-nodes-lusor)(npm에 `0.2.0` 게시, 런타임 의존성 없음, SLSA v1 provenance)를 설치해 **Lusor** 액션 노드(AI Agent용 `usableAsTool: true`, 내장 폴링, 선택적 `callbackUrl`)와 네이티브 **Lusor Trigger** 서명 웹훅 노드를 사용합니다.
+- **n8n Cloud 및 설치 없는 구성**: n8n 내장 **HTTP Request** 노드로 Lusor REST API(`https://api.lusor.ai/v1`)를 호출하거나(제한된 폴링 또는 [서명 웹훅](/ko/core/webhooks)), n8n 내장 **MCP Client** 노드에서 HTTP Streamable로 Lusor의 27개 원격 MCP 도구를 호출합니다.
+
+세 방법 모두 n8n의 암호화된 자격 증명 저장소에 보관된 워크스페이스 API 키로 인증합니다. API 키를 워크플로 JSON, 정적 헤더 필드, 표현식 문자열에 넣지 마세요.
+
+## 사전 준비
+
+- **셀프 호스팅 n8n**(`n8n-nodes-lusor` 또는 내장 노드용) 또는 **n8n Cloud**(내장 **HTTP Request**, **Wait**, **If**, **MCP Client** 노드용).
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성합니다. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [인증](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** 본인의 iPhone 또는 Android 휴대폰을 페어링하거나, **Phones**에서 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)(Cloud Android 또는 Cloud iPhone)을 추가합니다. 휴대폰이 하나뿐인 워크스페이스는 `device`를 생략하면 그 휴대폰을 사용합니다. 워크스페이스에 휴대폰이 두 개 이상이면 `GET /v1/devices`, Lusor 노드의 **Device: List** 작업, 또는 `lusor_list_phones`에서 id를 읽고 모든 작업 요청에 `device`를 포함하세요.
+
+## 옵션 1: 커뮤니티 노드 (`n8n-nodes-lusor`, 셀프 호스팅 n8n)
+
+<Note>
+`n8n-nodes-lusor`(npm에 `0.2.0` 게시, 소스는 [`github.com/lusor-ai/lusor`](https://github.com/lusor-ai/lusor/tree/main/integrations/n8n))는 **셀프 호스팅 n8n**용 커뮤니티 노드로 게시되었으며, 아직 n8n Cloud의 Verified Community Node로 등록되지 않았습니다. **n8n Cloud** 또는 설치 없는 구성에서는 [옵션 2(HTTP Request)](#옵션-2-내장-http-request-노드-n8n-cloud-및-설치-없는-구성)와 [웹훅](/ko/core/webhooks), 또는 [옵션 3(MCP Client)](#옵션-3-내장-mcp-client-노드-http-streamable)을 사용하세요.
+</Note>
+
+### 1. `n8n-nodes-lusor` 설치
+
+1. 셀프 호스팅 n8n 인스턴스에서 **Settings**, **Community Nodes**, **Install**을 차례로 엽니다.
+2. npm 패키지 이름을 입력합니다:
+
+```text
+n8n-nodes-lusor
+```
+
+3. 커뮤니티 노드 안내를 확인하고 **Install**을 선택합니다.
+
+`n8n-nodes-lusor`는 런타임 의존성이 없으며 n8n의 인증된 HTTP 헬퍼를 사용합니다.
+
+### 2. Lusor API 자격 증명 생성
+
+1. n8n에서 **Credentials**를 열고 **Add credential**을 선택한 다음 **Lusor API**(`lusorApi`)를 선택합니다.
+2. 자격 증명 필드를 채웁니다:
+   - **API Key**: [app.lusor.ai](https://app.lusor.ai)의 **Settings**, **API Keys**에서 발급한 `lusor_...` 워크스페이스 API 키입니다. 요청은 이 키를 `X-Api-Key` 헤더로 전송합니다.
+   - **Base URL**: 기본값은 `https://api.lusor.ai`입니다. HTTPS를 사용해야 하며, 로컬 테스트용으로만 루프백 HTTP(`http://127.0.0.1` 또는 `http://localhost`)를 사용할 수 있습니다.
+3. 자격 증명을 저장합니다. n8n이 `GET /v1/me`로 이를 테스트합니다.
+
+### 3. 리소스 및 AI Agent 도구 모드
+
+Lusor 노드는 7개 리소스를 제공하며, 비동기 작업에 내장 **Wait for Completion** 폴링을 사용합니다(**Wait for Completion**을 비활성화하면 접수된 작업 `id`를 즉시 반환합니다):
+
+| 리소스 | 작업 | 참고 |
+| --- | --- | --- |
+| **Scrape** | Scrape Page, Get Status | `app://` 경로(예: 영어 iPhone의 `app://settings/general/about`), `app://clipboard`, `app://notifications`, 또는 Android HTTPS URL을 열어 Markdown, JSON Schema 필드, 스크린샷, 또는 비디오를 반환합니다. **Additional Fields**에서 선택적 HTTPS **Callback URL**(`callbackUrl`)을 지원합니다. 폴링을 건너뛰고 접수된 작업 `id`를 즉시 반환하려는 경우에만 **Wait for Completion**을 비활성화하세요. |
+| **Search** | Search Videos, Get Status | 활성화된 워크스페이스에서 실제 모바일 앱 내부의 TikTok, Instagram, 또는 YouTube를 검색하고 비디오 요약, 캡션, 스크립트를 반환합니다. **Additional Fields**에서 선택적 HTTPS **Callback URL**(`callbackUrl`)을 지원합니다. 폴링을 건너뛰고 접수된 작업 `id`를 즉시 반환하려는 경우에만 **Wait for Completion**을 비활성화하세요. |
+| **Crawl** | Crawl App, Get Status, Get Errors | 깊이 제한, 경로 포함/제외 필터, `continueFrom` 재개 핸들로 여러 화면을 순회합니다. **Additional Fields**에서 선택적 HTTPS **Callback URL**(`callbackUrl`)을 지원합니다. 폴링을 건너뛰고 접수된 작업 `id`를 즉시 반환하려는 경우에만 **Wait for Completion**을 비활성화하세요. |
+| **Map** | Map App Screens | 휴대폰을 건드리지 않고 알려진 `app://` 화면 주소를 동기적으로 나열합니다. |
+| **Interact** | Start Turn, Continue Turn, Get State, Stop | 0 기반 주소 지정만 사용해 `prompt`, `code`, 또는 `direct` 턴을 실행합니다: 스냅샷 참조(`e0..eN`, 선택적 `seq`), 0 기반 선언적 선택자(`text`, `desc`, 또는 선택적 `index`가 있는 `res`), `code` 모드의 시각적 설명(`page.getByDescription`), `{ x, y }` 좌표. 레거시 1 기반 단독 `index`는 지원되지 않습니다. **Interact**는 `callbackUrl`을 받지 않으며 실행 웹훅을 내보내지 않습니다. |
+| **Agent** | Run, Get Status, Stop | 실제 iPhone 또는 Android 휴대폰에서 자율 작업을 실행하며, 선택적 JSON Schema 출력과 `maxCredits` 지출 상한을 지원합니다. **Additional Fields**에서 선택적 HTTPS **Callback URL**(`callbackUrl`)을 지원합니다. 폴링을 건너뛰고 접수된 작업 `id`를 즉시 반환하려는 경우에만 **Wait for Completion**을 비활성화하세요. |
+| **Device** | List, Get | 워크스페이스 휴대폰을 나열하거나 기기 ID로 휴대폰 하나를 조회합니다. |
+
+노드가 `usableAsTool: true`를 설정하므로 Lusor를 n8n **AI Agent** 노드에 직접 연결할 수 있습니다: **AI Agent** 노드를 열고 **Add Tool**을 선택한 다음 **Lusor**를 선택하고 하나 이상의 작업(예: **Scrape**, **Interact**, **Agent**)을 연결합니다.
+
+### 4. Lusor Trigger (네이티브 서명 웹훅 노드)
+
+`n8n-nodes-lusor`(`0.2.0`)에는 셀프 호스팅 n8n 워크플로가 활성화되거나 비활성화될 때 `/v1/webhooks` 구독을 자동으로 관리하는 네이티브 **Lusor Trigger**(`lusorTrigger`) 웹훅 노드가 포함되어 있습니다:
+
+- **자동 구독 수명 주기**: 워크플로가 활성화되면 선택한 **Run Kinds**(`agent`, `crawl`, `scrape`, `search`) 전반에 걸쳐 **Events**(`run.completed`, `run.failed`)를 구독하고, 설정이 변경되면 구독을 갱신하거나 다시 생성하며, 워크플로가 비활성화되면 구독을 삭제합니다.
+- **공개 HTTPS 요구 사항**: n8n 인스턴스가 공개 `https://` `WEBHOOK_URL`을 노출해야 합니다. Lusor는 비 HTTPS 웹훅 대상을 거부합니다.
+- **필수 서명 검증(비활성화 불가)**: **Lusor Trigger**는 JSON 파싱 전에 원시 요청 본문을 읽고, `${timestamp}.${rawBody}`에 대해 HMAC-SHA256으로 `lusor-signature`(`v1=<hex>`, 24시간 시크릿 로테이션 겹침 기간에는 쉼표로 구분된 서명 포함)와 `lusor-timestamp`(300초 이내)를 검증합니다. 원시 본문 누락, 서명 시크릿 누락, 잘못된 서명, 만료된 타임스탬프는 HTTP `401`로 fail closed 처리됩니다. 서명 검증에 성공한 뒤 JSON이 잘못된 경우 HTTP `400`을 반환합니다. 일반적인 워크플로 비활성화는 `/v1/webhooks` 구독을 삭제하고 캐시된 `seenEventIds`를 지우므로, 워크플로를 비활성화했다가 다시 활성화하면 새 서명 시크릿과 초기화된 중복 제거 이력을 가진 새 구독이 생성됩니다. **Lusor Trigger**가 이미 활성 상태인 일치 구독을 재사용할 때(예: 캐시된 서명 시크릿이 누락된 경우, 동일 URL, 이벤트, 종류)에만 `POST /v1/webhooks/{id}/rotate-secret`(24시간 겹침)로 서명 시크릿을 제자리에서 로테이션하며 `seenEventIds`를 보존합니다.
+- **서명된 본문 중복 제거**: **Lusor Trigger**는 검증된 JSON 본문의 최상위 `id`(`$json.id`)만 사용해 재시도를 엄격히 중복 제거하며, 서명되지 않은 `lusor-event-id` 헤더는 절대 사용하지 않습니다(`lusor-event-id`는 HMAC 입력 밖에 있으며, HMAC은 `lusor-timestamp`와 원시 본문만 서명합니다). 완료된 중복 전달은 워크플로를 다시 트리거하지 않고 HTTP `200`(`{ "ok": true, "duplicate": true }`)을 반환합니다. 단일 n8n 웹훅 프로세스 내에서 동일 이벤트 ID의 전달이 겹치면 재시도 가능한 HTTP `503`을 반환해 Lusor가 안전하게 재시도합니다. 이 진행 중 겹침 가드는 프로세스 로컬 메모리 기반이며, 큐 모드에서 로드 밸런싱된 여러 n8n 웹훅 프로세서 간의 교차 프로세스 중복 제거를 제공하지 않습니다. 첫 시도가 `$json.id`를 기록하기 전에 실패하면(예: 전체 결과 조회가 예외를 던지는 경우) 노드는 ID를 기록하지 않고 진행 중 마커를 지우므로 Lusor의 다음 재시도가 이벤트를 정상적으로 처리할 수 있습니다. 중복 제거는 워크플로 정적 데이터에 트리거 모드별로 `500`개 ID의 제한된 최근 ID 윈도우를 유지합니다.
+- **옵션(`additionalOptions`)**:
+  - **Fetch Full Result**(`fetchFullResult`): `run.truncated`가 `true`인 경우(256 KB 초과 페이로드), 검증된 허용 목록 `run.kind`(`agent`, `crawl`, `scrape`, 또는 `search`)와 인코딩된 `run.id`를 사용해 고정된 `/v1/{kind}/{id}` 경로에서 전체 상태 레코드를 조회하고 `fullResult`(`$json.fullResult`) 아래에 첨부합니다.
+  - **Include Test Events**(`includeTestEvents`): 합성 `webhook.test` 전달은 수동 **Listen for Test Event** 실행 중 항상 노드를 트리거합니다. 활성 워크플로에서는 **Include Test Events**가 활성화되지 않은 한 `webhook.test` 이벤트를 HTTP `200`(`{ "ok": true, "ignored": true }`)으로 응답하고 무시합니다.
+  - **Workspace ID**(`workspaceId`): 여러 워크스페이스에 접근할 수 있는 API 키용 선택적 워크스페이스 UUID입니다.
+
+실행별 `callbackUrl` 사용법, 워크스페이스 서명 시크릿 초기화(`POST /v1/webhooks/signing-secret/rotate`), 페이로드 잘림 규칙, 일반 HTTP 수신기 검증은 [웹훅](/ko/core/webhooks)을 참고하세요. **n8n Cloud**(`Lusor Trigger`를 사용할 수 없음)에서는 Lusor 콜백을 검증하는 HTTPS 수신기로 라우팅해, 정확한 원시 요청 본문에 대해 HMAC-SHA256으로 `lusor-timestamp`와 `lusor-signature`를 검증한 뒤 표준 n8n **Webhook** 노드로 전달하세요. 표준 n8n **Webhook** 노드는 기본값이 **Authentication: None**이므로 URL이 검증되지 않은 직접 호출에 열려 있습니다. 따라서 검증 수신기만 보유한 별도 자격 증명(예: 전용 공유 시크릿을 사용하는 n8n **Header Auth**)으로 다운스트림 **Webhook** 노드를 인증하고, **Authentication**을 **None**으로 두지 마세요.
+
+### 5. 시작용 워크플로 템플릿
+
+가져올 수 있는 JSON 워크플로 템플릿 6개가 [`github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates`](https://github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates)에 있습니다:
+
+1. `01-tiktok-instagram-research-to-sheets.json`: TikTok과 Instagram 비디오를 검색하고 정규화된 행을 Google Sheets에 추가합니다.
+2. `02-mobile-app-price-monitor-to-slack.json`: 매시간 스케줄로 모바일 상품 화면을 스크레이핑하고 JSON Schema로 추출하며 가격 하락 시 Slack에 알립니다.
+3. `03-firecrawl-lusor-mobile-enrichment.json`: Firecrawl 웹 스크레이핑과 Lusor 모바일 앱 스크레이핑 및 스크린샷을 결합합니다.
+4. `04-ai-agent-with-lusor-phone-tools.json`: n8n AI Agent에 Lusor Scrape, Agent, Interact 도구를 연결합니다.
+5. `05-multi-screen-app-crawl-to-webhook.json`: 알려진 앱 화면을 매핑하고 여러 페이지를 크롤링해 Markdown 다이제스트를 작성한 뒤 웹훅으로 전송합니다.
+6. `06-lusor-webhook-trigger-to-slack.json`: **Lusor Trigger**로 서명된 Lusor `run.completed` 및 `run.failed` 웹훅을 트리거하고 완료 요약 또는 실패 알림을 Slack으로 라우팅합니다.
+
+템플릿 파일을 다운로드하고 셀프 호스팅 n8n 워크플로 메뉴에서 **Import from File**을 연 다음, 저장해 둔 **Lusor API** 자격 증명을 지정하세요.
+
+## 옵션 2: 내장 HTTP Request 노드 (n8n Cloud 및 설치 없는 구성)
+
+접수된 비동기 작업 시작(`POST /v1/scrape`, `POST /v1/search`, `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/interact`)은 작업 `id`와 함께 HTTP `202`를 반환합니다(동기 경로인 `POST /v1/map`과 `POST /v1/interact/{id}/stop`은 HTTP `200`을 반환하고, 거부된 시작은 `4xx`를 반환합니다). 그 `id`를 보관하고 제한된 간격으로 대기한 뒤, `status`가 실행 상태를 벗어날 때까지 일치하는 `GET` 상태 경로를 읽습니다.
+
+각 휴대폰은 한 번에 하나의 작업을 실행하며, 추가 `scrape`, `search`, `agent`, `crawl`, 주소 시작 `interact` 작업을 휴대폰별로 최대 15분까지 큐에 넣습니다(`processing`, 크롤의 경우 `scraping`). 만료되면 비용 없이 `queue_expired`로 종료됩니다. 일시 중지된 휴대폰은 큐에 넣지 않으며 `409 device_paused`를 응답합니다.
+
+### 1. Header Auth 자격 증명 저장
+
+키가 암호화된 상태로 유지되고 노드 파라미터에 중복되지 않도록 n8n에 재사용 가능한 자격 증명 하나를 만듭니다:
+
+1. **HTTP Request** 노드를 열거나 **Credentials**, **Add credential**로 이동합니다.
+2. **Authentication**을 **Generic Credential Type**으로 설정한 다음, **Generic Auth Type**을 **Header Auth**로 설정합니다.
+3. 새 **Header Auth** 자격 증명을 만듭니다:
+   - **Name**: `X-Api-Key`
+   - **Value**: `lusor_...` 워크스페이스 API 키
+4. 자격 증명을 저장하고(예: `Lusor API Key`) 시작(`POST`) 및 상태(`GET`) HTTP Request 노드 모두에서 선택합니다.
+
+### 2. 작업 하나를 한 번만 시작(`POST`)
+
+이 루프는 한 번에 하나의 아이템에서 실행하세요. 이전 노드가 여러 아이템을 내보내면 루프마다 아이템 하나씩 실행하세요(예: 작업별 하위 워크플로 사용). 그래야 `$('Start Scrape').first().json.id`와 폴링 노드의 `$runIndex`가 하나의 작업을 추적합니다.
+
+`Start Scrape`라는 이름의 **HTTP Request** 노드를 추가합니다:
+
+- **Method**: `POST`
+- **URL**: `https://api.lusor.ai/v1/scrape`
+- **Authentication**: **Generic Credential Type**, **Header Auth**, `Lusor API Key`
+- **Send Body**: 활성화, **Body Content Type**: `JSON`, **Specify Body**: `Using JSON`
+
+아래 샘플 경로 `app://settings/general/about`은 영어 iPhone에서 Settings를 엽니다. 리터럴 `app://` 경로는 해당 휴대폰의 플랫폼과 언어에서 보이는 화면 제목과 일치하므로, Android 또는 다른 언어에서는 휴대폰에 보이는 경로로 바꾸세요(예: Android Settings에 "About phone"이 표시되는 경우 `app://settings/about-phone`).
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+워크스페이스에 휴대폰이 두 개 이상이면 `"device": "<phone-id>"`를 포함하세요. 선택 사항: 보존 기간 내 실수로 인한 중복 `POST` 시작을 중복 제거하는 데 도움이 되도록 `Idempotency-Key` 헤더(최대 256자)를 보낼 수 있습니다. 영구적인 멱등성을 가정하지 말고, 폴링 중에 다시 POST하기 위해 `Idempotency-Key`에 의존하지 마세요.
+
+접수된 `POST /v1/scrape`는 작업 `id`와 함께 HTTP `202`를 응답합니다(녹화 중이고 사용 가능한 경우 `liveViewUrl` 포함):
+
+```json
+{
+  "id": "3f6c1e0a-...",
+  "liveViewUrl": "https://..."
+}
+```
+
+### 3. 제한된 Wait, GET, 전용 If 루프 추가
+
+각 `GET` 상태 응답은 현재 아이템의 `$json`을 대체하므로 `$json`에 루프 카운터를 저장하지 마세요. 대신 `Start Scrape`를 단일 아이템 루프에 연결해 `Start Scrape`에서 `id`를 읽고, 전용 **If** 노드의 0 기반 [`$runIndex`](https://docs.n8n.io/code/builtin/n8n-metadata/)로 재시도를 제한합니다:
+
+1. **Wait 노드**: **Resume**을 **After Time Interval**로, **Amount**를 `5`로, **Unit**을 `Seconds`로 설정합니다.
+2. **HTTP Request 노드(`Get Scrape Status`)**:
+   - **Method**: `GET`
+   - **URL**(Expression 모드): `{{ "https://api.lusor.ai/v1/scrape/" + $('Start Scrape').first().json.id }}`
+   - **Authentication**: **Generic Credential Type**, **Header Auth**, `Lusor API Key`
+   - 시작 엔드포인트와 일치하는 상태 경로를 사용합니다:
+
+| 시작 요청 | 일치하는 상태 경로 | 실행 중 상태 | 완료 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search`(비디오 검색, 활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact`(`prompt`, `code`, 또는 `direct` 포함) | `GET /v1/interact/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data`(`formats` 포함), `recordingUrl`, `error` |
+
+3. **전용 If 노드(`Should Keep Polling`)**:
+   - 이 **If** 노드는 이 폴링 루프에만 사용하세요. Expression 모드에서 다음을 확인합니다:
+     - `/v1/scrape/{id}`, `/v1/search/{id}`, `/v1/agent/{id}`, 또는 `/v1/interact/{id}`의 경우 `{{ $json.status === 'processing' && $runIndex < 23 }}`
+     - `/v1/crawl/{id}`의 경우 `{{ $json.status === 'scraping' && $runIndex < 23 }}`
+   - `$runIndex`가 `0`에서 시작하므로 **true** 분기는 실행 `0`부터 `22`까지 **Wait**로 되돌아가고 실행 `23`에서 종료됩니다(최대 **24회 상태 호출**, 요청 지연과 휴대폰 큐잉이 시간을 더하므로 엄격한 2분 벽시계 타임아웃은 아닙니다).
+   - **True 분기**: **Wait** 노드로만 되돌아가게 연결하고, `Start Scrape`에는 절대 연결하지 마세요.
+   - **False 분기**: `{{ $json.status }}`에 대한 **Switch** 노드로 연결해 `completed`, `failed`, `cancelled`, `awaiting_human`(`/v1/agent/{id}` 및 `/v1/interact/{id}`용), 폴링 소진(실행 `23`에서 여전히 `processing` 또는 `scraping` 반환)을 각각 처리합니다.
+
+`status`가 `completed`이면 첫 번째 `completed` 응답이 전체 문서(`markdown`, `json`, `screenshot`, `videos`, 또는 `data`)를 담고 있습니다. `status`가 `failed`이면 `error`를 읽고(`:`로 분리해 `step_failed`, `app_not_installed`, `queue_expired` 같은 머신 코드 확인) 자동으로 `POST`를 다시 실행하지 말고 알림 또는 오류 분기로 라우팅하세요. 폴링이 소진되면 나중에 `GET`으로 확인할 수 있도록 `$('Start Scrape').first().json.id`를 보관하고, 폴링을 위해 다시 POST하지 마세요.
+
+<Note>
+`GET /v1/scrape/{id}`, `GET /v1/search/{id}`, 또는 `GET /v1/agent/{id}`가 `result_unavailable`과 함께 HTTP `503`을 반환하면 해당 실행의 종료성 읽기 오류로 처리하고, 새 작업을 시작하기 전에 로그를 확인하세요.
+</Note>
+
+## 옵션 3: 내장 MCP Client 노드 (HTTP Streamable)
+
+n8n 내장 **MCP Client** 노드(`n8n-nodes-langchain.mcpclient`)를 사용해 **HTTP Streamable**로 Lusor 도구를 워크플로 단계로 호출합니다.
+
+1. 워크플로에 **MCP Client** 노드를 추가합니다.
+2. **Server Transport**를 **HTTP Streamable**로 설정합니다.
+3. **MCP Endpoint URL**을 다음으로 설정합니다:
+
+```text
+https://mcp.lusor.ai/mcp
+```
+
+4. **Authentication**을 **Bearer Auth**로 설정하고, **Bearer Token**에 `lusor_...` 워크스페이스 API 키를 넣은 저장된 **Bearer Auth** 자격 증명을 만듭니다. n8n은 `Authorization: Bearer <token>`을 전송하며, 이는 27개 워크스페이스 API 키 도구를 모두 노출합니다.
+5. 읽기 전용 첫 확인을 위해 **Tool**을 `lusor_list_phones`로 설정합니다.
+6. **Input Mode**를 인수 없이 **Manual**로 유지하거나(또는 **JSON**으로 전환해 `{}` 전달), 그대로 두세요.
+7. **Options**에서 `lusor_scrape` 또는 `lusor_agent`처럼 오래 실행되는 도구를 호출하기 전에 **Timeout**(밀리초)을 늘립니다.
+
+### 예상되는 첫 확인 결과
+
+`lusor_list_phones`를 `{}`로 실행하면 구조화된 `phones` 목록(각 휴대폰의 id, 이름, 온라인 상태 포함)과 `hint` 필드를 반환합니다. 휴대폰 동작을 수행하지 않고, 앱을 열지 않으며, Lusor 크레딧을 0 소비합니다.
+
+원격 MCP 도구 입력은 REST `/v1` JSON 스키마와 다릅니다: 예를 들어 `lusor_agent`는 `phone_id`, `prompt`, `schema`, `wait_seconds`, `max_duration_seconds`(런타임 상한일 뿐 REST의 `maxCredits`가 아님)를 받으며, `lusor_agent_status`는 진행 상황과 `awaiting_human` 질문을 확인합니다. 파라미터를 연결하기 전에 n8n에서 선택한 각 도구의 스키마를 확인하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| n8n Cloud에서 `n8n-nodes-lusor`를 설치할 수 없음 | `n8n-nodes-lusor`는 셀프 호스팅 n8n용으로 npm에 게시되었으며 아직 n8n Cloud의 Verified Community Node가 아님 | n8n Cloud에서는 옵션 2(내장 **HTTP Request**) 또는 옵션 3(내장 **MCP Client**)을 사용하거나, 셀프 호스팅 n8n에 `n8n-nodes-lusor`를 설치하세요. |
+| **Lusor API** 자격 증명 테스트(`GET /v1/me`) 실패 | 잘못되었거나 폐기된 API 키, 또는 루프백 외의 비 HTTPS Base URL | **Settings**, **API Keys**에서 `lusor_...` 키를 확인하고 **Base URL**을 `https://api.lusor.ai`로 유지하세요(로컬 테스트용으로는 `http://127.0.0.1` / `http://localhost`). |
+| `401 unauthenticated` 또는 `invalid_api_key` | 자격 증명 헤더 누락, 폐기, 또는 이름 오류 | **Lusor API** 또는 **Header Auth** 자격 증명이 `X-Api-Key`를 사용하는지, 또는 **Bearer Auth** 자격 증명에 유효한 `lusor_...` 워크스페이스 키가 있는지 확인하세요. |
+| `400 device_required`, `no_device`, 또는 `unknown_device` | 워크스페이스에 휴대폰이 여러 개인데 `device`가 없거나, 휴대폰이 없거나, 잘못된 휴대폰 id를 받음 | 먼저 `GET /v1/devices` 또는 `lusor_list_phones`를 호출하고 `"device"`에 유효한 휴대폰 id를 전달하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지되어 작업을 큐에 넣지 않음 | 작업을 시작하기 전에 Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`를 보내 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 비디오 검색이 활성화되지 않았거나 `format`이 `video`가 아님 | 워크스페이스에 호스팅 비디오 검색이 활성화되어 있는지 확인하고, `app`을 `tiktok`, `instagram`, 또는 `youtube`로 설정해 `"format": "video"`를 보내세요. |
+| 중복 실행 또는 추가 크레딧 소비 | 폴링 루프가 `Start Scrape`를 다시 트리거했거나 폴링 소진 후 다시 POST함 | **If** true 분기를 **Wait**에만 연결하고, `$runIndex < 23`으로 상태 확인을 제한하며, 소진 시 다시 POST하지 말고 `$('Start Scrape').first().json.id`를 보관하세요. |
+| **Lusor Trigger** 활성화 실패 또는 HTTP `401` 반환 | 비 HTTPS `WEBHOOK_URL`(활성화 실패), 또는 원시 요청 본문 누락, 캐시된 서명 시크릿 누락, 만료된 `lusor-timestamp`(300초 초과), 또는 잘못된 `lusor-signature`(HTTP `401` 반환) | n8n이 공개 `https://` `WEBHOOK_URL`을 노출하는지 확인하고, 역방향 프록시를 거쳐도 원시 요청 본문을 수정하지 않으며, 워크플로를 비활성화했다가 다시 활성화해 새 서명 시크릿을 가진 새 구독을 만드세요. 비활성화는 캐시된 `seenEventIds`를 지웁니다. `seenEventIds`를 보존하는 `POST /v1/webhooks/{id}/rotate-secret`을 통한 제자리 시크릿 로테이션은 **Lusor Trigger**가 이미 활성 상태인 일치 구독을 재사용할 때만 실행됩니다. |
+| **Lusor Trigger**가 전달 시 HTTP `503` 반환 | 첫 전달이 아직 진행 중인 동안(예: 전체 결과 조회 중) 동일한 검증된 이벤트 ID(`$json.id`)의 겹치는 재시도가 같은 n8n 웹훅 프로세스에 도착함 | 조치가 필요 없습니다. HTTP `503`은 재시도 가능하며 단일 n8n 웹훅 프로세스 내 겹치는 전달을 보호합니다(프로세스 로컬이며, 큐 모드에서 로드 밸런싱된 여러 웹훅 프로세서 간의 교차 프로세스 중복 제거는 아님). 첫 시도가 완료되어 `$json.id`를 확인된 것으로 기록하면 Lusor의 다음 재시도는 워크플로를 다시 트리거하지 않고 HTTP `200`(`{ "ok": true, "duplicate": true }`)을 받습니다. 첫 시도가 `$json.id`를 기록하기 전에 실패하면(예: 전체 결과 조회가 예외를 던지는 경우) 노드는 ID를 기록하지 않고 진행 중 마커를 지우므로 Lusor의 다음 재시도가 이벤트를 정상적으로 처리할 수 있습니다. |
+| MCP Client 연결 실패 | 잘못된 전송 방식 또는 엔드포인트 URL | **Server Transport**를 **HTTP Streamable**로, URL을 `https://mcp.lusor.ai/mcp`로, **Authentication**을 **Bearer Auth**로 설정하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="인증" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 및 워크스페이스 범위 지정 규칙을 검토합니다.
+  </Card>
+  <Card title="웹훅" icon="webhook" href="/ko/core/webhooks">
+    서명된 실행별 callbackUrl 전달, /v1/webhooks 구독, 시크릿 로테이션을 구성합니다.
+  </Card>
+  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
+    앱 화면을 Markdown, 페이지 검증된 JSON 필드, 스크린샷으로 읽습니다.
+  </Card>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    27개 API 키 MCP 도구와 OAuth 대 API 키 권한을 모두 검토합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    휴대폰 안전 경계, 사람 승인, REST 지출 상한을 검토합니다.
+  </Card>
+</CardGroup>

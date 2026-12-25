@@ -1,0 +1,1672 @@
+namespace lusor_blood
+
+/// CLI version string printed by lusor-blood --version.
+pub const VERSION: str = "0.1.0"
+
+/// Standard CLI exit codes matching lusor-cli.
+pub const EXIT_OK: u8 = 0
+pub const EXIT_RUNTIME_ERROR: u8 = 1
+pub const EXIT_BAD_REQUEST: u8 = 2
+
+priv const DEFAULT_WDA_URL: str = "http://127.0.0.1:8100"
+priv const WDA_PROBE_TIMEOUT_MS: u64 = 1500
+priv const DEFAULT_SWIPE_DURATION_MS: u32 = 300
+priv const MAX_WAIT_MS: u64 = 30_000
+priv const MAX_SWIPE_MS: u32 = 60_000
+priv const MAX_DIRECT_ACTIONS: u64 = 100
+
+priv const USAGE: str = "lusor-blood 0.1.0 (experimental): pure Blood port of deterministic Lusor Local core.\n\nUsage:\n  lusor-blood --version | -V\n  lusor-blood devices [--wda-url <url>]\n  lusor-blood doctor [--wda-url <url>]\n  lusor-blood format [--file <path>] [--format default|compact|full|markdown|json]\n                     [--only all|clickable|focused|editable] [--width <px>] [--height <px>]\n                     [--seq <n>] [--bench-iters <n>] [--parity-json]\n  lusor-blood interact --direct <json> [--device <serial>] [--wda-url <url>] [--id <session>]\n  lusor-blood interact --id <session> --stop\n\nAndroid phones connect over Wi-Fi (adb connect or Wireless Debugging), USB adb, or Android Emulators.\niPhones connect through a Lusor WebDriverAgent runner over a loopback http:// tunnel (--wda-url), USB iproxy, or iOS Simulators.\nNote: Experimental pre-alpha Blood port. Blood TLS/crypto are not used; use @lusor/cli (TypeScript) or lusor-cli (Rust) for production.\n"
+
+/// Structured CLI error with exit code.
+@derive(Eq, Show)
+pub struct CliError {
+    pub code: str,
+    pub detail: str,
+    pub exit_code: u8,
+}
+
+priv fn bad_req(code: str, detail: str) -> CliError {
+    CliError { code: code.clone(), detail: detail.clone(), exit_code: EXIT_BAD_REQUEST }
+}
+
+priv fn write_stdout_line(text: str) needs { std.sys.Stdio } {
+    let line = "$text\n"
+    std.sys.Stdio.write_out(line) catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("lusor-blood: stdout write failed: ${kind.message()}"),
+    }
+}
+
+priv fn write_stdout_raw(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(text) catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("lusor-blood: stdout write failed: ${kind.message()}"),
+    }
+}
+
+priv fn print_json_pretty(raw: str) needs { std.sys.Stdio } {
+    let pretty = std.json.format_pretty(raw) catch { std.json.Bad { .. } => raw.clone() }
+    write_stdout_line(pretty)
+}
+
+priv fn print_cli_error(err: CliError) needs { std.sys.Stdio } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("success", false)
+    w.field_str("code", err.code)
+    w.field_str("error", "${err.code}: ${err.detail}")
+    w.end_object()
+    print_json_pretty(w.finish())
+}
+
+priv fn take_opt_value(args: Vec<str>, mut idx: u64, flag: str) -> str fails { CliError } {
+    let cur = args[idx]
+    let eq_prefix = "$flag="
+    if cur.starts_with(eq_prefix) {
+        let val = cur[eq_prefix.len()..cur.len()]
+        if val.trim().is_empty() {
+            fail bad_req("bad_request", "$flag needs a value")
+        }
+        idx += 1
+        return val.clone()
+    }
+    if idx + 1 >= args.len() {
+        fail bad_req("bad_request", "$flag needs a value")
+    }
+    let next = args[idx + 1]
+    if next.trim().is_empty() {
+        fail bad_req("bad_request", "$flag needs a value")
+    }
+    idx += 2
+    next.clone()
+}
+
+priv fn probe_wda_ready(url: ParsedWdaUrl) -> Option<WdaStatus> needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let st = wda_status(url, WDA_PROBE_TIMEOUT_MS) catch { TransportError { .. } => return .None }
+    if st.ready { .Some(st) } else { .None }
+}
+
+priv fn write_adb_device_json(mut w: std.json.Writer, dev: AdbDevice) {
+    w.begin_object()
+    w.field_str("serial", dev.serial)
+    w.field_str("state", dev.state.as_str())
+    w.field_str("platform", "android")
+    w.field_str("connection", dev.connection.as_str())
+    if dev.model is .Some(m) {
+        w.field_str("model", m)
+    }
+    if dev.product is .Some(p) {
+        w.field_str("product", p)
+    }
+    if dev.device is .Some(d) {
+        w.field_str("device", d)
+    }
+    if !dev.state.is_authorized() {
+        w.field_str("recoveryHint", adb_recovery_hint(dev.state))
+    }
+    w.end_object()
+}
+
+priv fn write_wda_device_json(mut w: std.json.Writer, url: ParsedWdaUrl, st: WdaStatus) {
+    w.begin_object()
+    w.field_str("serial", url.normalized)
+    w.field_str("state", "device")
+    w.field_str("platform", "ios")
+    if st.model is .Some(m) {
+        w.field_str("model", m)
+    }
+    w.field_str("wdaUrl", url.normalized)
+    if st.udid is .Some(u) {
+        w.field_str("udid", u)
+    }
+    if st.ios_version is .Some(v) {
+        w.field_str("iosVersion", v)
+    }
+    w.end_object()
+}
+
+priv fn run_devices(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env } {
+    let wda_flag: Option<str> = .None
+    let idx: u64 = 0
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "-h" || a == "--help" {
+            write_stdout_raw("Usage: lusor-blood devices [--wda-url <url>]\n")
+            return EXIT_OK
+        }
+        if a == "--wda-url" || a.starts_with("--wda-url=") {
+            if wda_flag.is_some() {
+                print_cli_error(bad_req("bad_request", "--wda-url is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let val = take_opt_value(args, mut idx, "--wda-url") catch {
+                e => {
+                    print_cli_error(e)
+                    return e.exit_code
+                }
+            }
+            wda_flag = .Some(move val)
+            continue
+        }
+        print_cli_error(bad_req("bad_request", "unexpected argument \"$a\""))
+        return EXIT_BAD_REQUEST
+    }
+
+    if wda_flag is .Some(raw_wda) {
+        let parsed = parse_loopback_wda_url(raw_wda) catch {
+            TransportError { message } => {
+                print_cli_error(bad_req("bad_request", message))
+                return EXIT_BAD_REQUEST
+            }
+        }
+        let w = std.json.Writer.new()
+        w.begin_array()
+        if probe_wda_ready(parsed) is .Some(st) {
+            write_wda_device_json(mut w, parsed, st)
+        }
+        w.end_array()
+        print_json_pretty(w.finish())
+        return EXIT_OK
+    }
+
+    let env_wda_str: str = if std.sys.Env.var("LUSOR_WDA_URL") is .Some(v) {
+        let t = v.trim()
+        if !t.is_empty() { t } else { DEFAULT_WDA_URL }
+    } else {
+        DEFAULT_WDA_URL
+    }
+    let wda_url = parse_loopback_wda_url(env_wda_str) catch {
+        TransportError { message } => {
+            print_cli_error(bad_req("bad_request", "LUSOR_WDA_URL: $message"))
+            return EXIT_BAD_REQUEST
+        }
+    }
+
+    let adb_ok = true
+    let adb_err_msg: str = ""
+    let adb_devs: Vec<AdbDevice> = adb_list_devices() catch {
+        TransportError { message } => {
+            adb_ok = false
+            adb_err_msg = message
+            []
+        }
+    }
+    let wda_opt = probe_wda_ready(wda_url)
+
+    if !adb_ok && wda_opt.is_none() {
+        print_cli_error(bad_req("device_route_unavailable", "$adb_err_msg and no loopback WebDriverAgent answered"))
+        return EXIT_BAD_REQUEST
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_array()
+    for dev in adb_devs {
+        write_adb_device_json(mut w, dev)
+    }
+    if wda_opt is .Some(st) {
+        write_wda_device_json(mut w, wda_url, st)
+    }
+    w.end_array()
+    print_json_pretty(w.finish())
+    EXIT_OK
+}
+
+priv fn host_os_name() -> str {
+    if std.os.linux() {
+        "linux"
+    } else if std.os.macos() {
+        "macos"
+    } else if std.os.windows() {
+        "windows"
+    } else {
+        "unknown"
+    }
+}
+
+priv fn run_doctor(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let wda_flag: Option<str> = .None
+    let idx: u64 = 0
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "-h" || a == "--help" {
+            write_stdout_raw("Usage: lusor-blood doctor [--wda-url <url>]\n")
+            return EXIT_OK
+        }
+        if a == "--wda-url" || a.starts_with("--wda-url=") {
+            if wda_flag.is_some() {
+                print_cli_error(bad_req("bad_request", "--wda-url is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let val = take_opt_value(args, mut idx, "--wda-url") catch {
+                e => {
+                    print_cli_error(e)
+                    return e.exit_code
+                }
+            }
+            wda_flag = .Some(move val)
+            continue
+        }
+        print_cli_error(bad_req("bad_request", "unexpected argument \"$a\""))
+        return EXIT_BAD_REQUEST
+    }
+
+    let explicit_wda = wda_flag.is_some()
+    let target_wda_raw: str = if wda_flag is .Some(v) {
+        v
+    } else if std.sys.Env.var("LUSOR_WDA_URL") is .Some(ev) {
+        let t = ev.trim()
+        if !t.is_empty() { t } else { DEFAULT_WDA_URL }
+    } else {
+        DEFAULT_WDA_URL
+    }
+    let wda_url = parse_loopback_wda_url(target_wda_raw) catch {
+        TransportError { message } => {
+            print_cli_error(bad_req("bad_request", "--wda-url: $message"))
+            return EXIT_BAD_REQUEST
+        }
+    }
+
+    let adb_available = true
+    let adb_err_msg: str = ""
+    let adb_devs: Vec<AdbDevice> = adb_list_devices() catch {
+        TransportError { message } => {
+            adb_available = false
+            adb_err_msg = message
+            []
+        }
+    }
+    let auth_count: u64 = 0
+    for d in adb_devs {
+        if d.state.is_authorized() {
+            auth_count += 1
+        }
+    }
+    let adb_status = if auth_count > 0 { "ok" } else { "warn" }
+    let adb_detail = if !adb_available {
+        adb_err_msg
+    } else if auth_count > 0 {
+        "$auth_count authorized Android device(s) connected"
+    } else if !adb_devs.is_empty() {
+        "${adb_devs.len()} Android device(s) found, none authorized"
+    } else {
+        "adb installed, no Android devices connected"
+    }
+
+    let iproxy_avail = std.sys.which("iproxy", std.sys.WhichMode.BinaryOnly).is_some()
+    let wda_opt = probe_wda_ready(wda_url)
+    let wda_ready = wda_opt.is_some()
+    let wda_status = if wda_ready { "ok" } else if explicit_wda { "fail" } else { "warn" }
+    let iproxy_note = if iproxy_avail { "iproxy available" } else { "iproxy not found" }
+    let wda_detail = if wda_ready {
+        "WebDriverAgent ready at ${wda_url.normalized} ($iproxy_note)"
+    } else {
+        "No WebDriverAgent runner answered at ${wda_url.normalized} ($iproxy_note)"
+    }
+
+    let ffmpeg_avail = std.sys.which("ffmpeg", std.sys.WhichMode.BinaryOnly).is_some()
+    let ffmpeg_status = if ffmpeg_avail { "ok" } else { "warn" }
+    let ffmpeg_detail = if ffmpeg_avail { "ffmpeg available" } else { "ffmpeg not found on PATH (optional)" }
+
+    let local_ready = auth_count > 0 || wda_ready
+    let summary = if local_ready {
+        "Ready for deterministic local phone control (experimental Blood runtime)."
+    } else {
+        "No local phone ready: connect Android over Wi-Fi/USB/emulator or start a loopback iPhone WDA runner."
+    }
+
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", local_ready)
+    w.field_bool("experimental", true)
+    w.field_str("version", VERSION)
+    w.field_str("runtime", "blood")
+    w.field_str("platform", host_os_name())
+    w.field_str("summary", summary)
+    w.key("checks")
+    w.begin_array()
+
+    w.begin_object()
+    w.field_str("id", "runtime")
+    w.field_str("label", "Runtime")
+    w.field_str("status", "ok")
+    w.field_str("detail", "lusor-blood $VERSION (experimental Blood native binary, zero Unsafe, zero FFI, zero Blood TLS)")
+    w.end_object()
+
+    w.begin_object()
+    w.field_str("id", "adb")
+    w.field_str("label", "Android (adb)")
+    w.field_str("status", adb_status)
+    w.field_str("detail", adb_detail)
+    let recovery = adb_recovery_steps(adb_devs)
+    if !recovery.is_empty() {
+        w.field_str("fix", "${std.text.join(recovery, ". ")}.")
+    }
+    w.key("authorizedCount")
+    w.u64(auth_count)
+    w.key("totalCount")
+    w.u64(adb_devs.len())
+    w.end_object()
+
+    w.begin_object()
+    w.field_str("id", "ios_wda")
+    w.field_str("label", "iPhone (WebDriverAgent loopback)")
+    w.field_str("status", wda_status)
+    w.field_str("detail", wda_detail)
+    w.field_str("url", wda_url.normalized)
+    w.field_bool("reachable", wda_ready)
+    w.field_bool("iproxyAvailable", iproxy_avail)
+    w.end_object()
+
+    w.begin_object()
+    w.field_str("id", "ffmpeg")
+    w.field_str("label", "ffmpeg (optional)")
+    w.field_str("status", ffmpeg_status)
+    w.field_str("detail", ffmpeg_detail)
+    w.end_object()
+
+    w.end_array()
+    w.end_object()
+    print_json_pretty(w.finish())
+    if local_ready { EXIT_OK } else { EXIT_RUNTIME_ERROR }
+}
+
+priv fn json_to_structured_node(v: std.json.Value) -> StructuredNode {
+    let stable_id = if v.get_view("stable_id") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let class_name = if v.get_view("class_name") is .Some(x) { x.as_str() ?? "" } else { "" }
+    let resource_id: Option<str> = if v.get_view("resource_id") is .Some(x) { x.as_str() } else { .None }
+    let text: Option<str> = if v.get_view("text") is .Some(x) { x.as_str() } else { .None }
+    let content_desc: Option<str> = if v.get_view("content_desc") is .Some(x) { x.as_str() } else { .None }
+
+    let left: i64 = 0
+    let top: i64 = 0
+    let right: i64 = 0
+    let bottom: i64 = 0
+    if v.get_view("bounds") is .Some(b) {
+        if b.get_view("left") is .Some(x) { left = x.as_i64() ?? 0 }
+        if b.get_view("top") is .Some(x) { top = x.as_i64() ?? 0 }
+        if b.get_view("right") is .Some(x) { right = x.as_i64() ?? 0 }
+        if b.get_view("bottom") is .Some(x) { bottom = x.as_i64() ?? 0 }
+    }
+    let depth = if v.get_view("depth") is .Some(x) { x.as_u64() ?? 0 } else { 0 }
+    let visibility_pct = if v.get_view("visibility_pct") is .Some(x) { x.as_f64() ?? 100.0 } else { 100.0 }
+
+    let clickable = false
+    let focusable = false
+    let checkable = false
+    let scrollable = false
+    let long_clickable = false
+    let focused = false
+    let enabled = false
+    let checked: Option<bool> = .None
+    let selected: Option<bool> = .None
+    let password: Option<bool> = .None
+
+    if v.get_view("flags") is .Some(f) {
+        if f.get_view("clickable") is .Some(x) { clickable = x.as_bool() ?? false }
+        if f.get_view("focusable") is .Some(x) { focusable = x.as_bool() ?? false }
+        if f.get_view("checkable") is .Some(x) { checkable = x.as_bool() ?? false }
+        if f.get_view("scrollable") is .Some(x) { scrollable = x.as_bool() ?? false }
+        if f.get_view("long_clickable") is .Some(x) { long_clickable = x.as_bool() ?? false }
+        if f.get_view("focused") is .Some(x) { focused = x.as_bool() ?? false }
+        if f.get_view("enabled") is .Some(x) { enabled = x.as_bool() ?? false }
+        if f.get_view("checked") is .Some(x) { checked = x.as_bool() }
+        if f.get_view("selected") is .Some(x) { selected = x.as_bool() }
+        if f.get_view("password") is .Some(x) { password = x.as_bool() }
+    }
+
+    let range: Option<NodeRange> = .None
+    if v.get_view("range") is .Some(r) {
+        if !r.is_null() {
+            let cur = if r.get_view("current") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+            let mn = if r.get_view("min") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+            let mx = if r.get_view("max") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+            range = .Some(NodeRange { current: cur, min: mn, max: mx })
+        }
+    }
+
+    StructuredNode {
+        stable_id,
+        class_name,
+        resource_id,
+        text,
+        content_desc,
+        bounds: Bounds { left, top, right, bottom },
+        depth,
+        visibility_pct,
+        flags: NodeFlags {
+            clickable,
+            focusable,
+            checkable,
+            scrollable,
+            long_clickable,
+            focused,
+            enabled,
+            checked,
+            selected,
+            password,
+        },
+        range,
+    }
+}
+
+priv fn json_to_nodes(arr: std.json.Value) -> Vec<StructuredNode> {
+    let n = arr.len()
+    let out: Vec<StructuredNode> = Vec.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if arr.at_view(i) is .Some(item) {
+            out.push(json_to_structured_node(item.to_owned()))
+        }
+        i += 1
+    }
+    out
+}
+
+priv fn parse_verbosity_str(s: str) -> Verbosity {
+    match s {
+        "compact" => Verbosity.Compact,
+        "full" => Verbosity.Full,
+        _ => Verbosity.Default,
+    }
+}
+
+priv fn parse_only_str(s: str) -> OnlyFilter {
+    match s {
+        "clickable" => OnlyFilter.Clickable,
+        "focused" => OnlyFilter.Focused,
+        "editable" => OnlyFilter.Editable,
+        _ => OnlyFilter.All,
+    }
+}
+
+priv fn write_interactive_json(mut w: std.json.Writer, items: Vec<InteractiveElement>) {
+    w.begin_array()
+    for it in items {
+        w.begin_object()
+        w.field_u64("index", it.index)
+        w.key("bounds")
+        w.begin_object()
+        w.field_i64("left", it.bounds.left)
+        w.field_i64("top", it.bounds.top)
+        w.field_i64("right", it.bounds.right)
+        w.field_i64("bottom", it.bounds.bottom)
+        w.end_object()
+        w.field_str("stable_id", it.stable_id)
+        w.end_object()
+    }
+    w.end_array()
+}
+
+priv fn run_parity_json(input: str) -> u8 needs { std.sys.Stdio } {
+    let root = std.json.Value.parse(input) catch {
+        std.json.Bad { .. } => {
+            print_cli_error(bad_req("bad_request", "invalid JSON input for --parity-json"))
+            return EXIT_BAD_REQUEST
+        }
+    }
+    let w = std.json.Writer.new()
+    w.begin_array()
+    let count = root.len()
+    let i: u64 = 0
+    while i < count {
+        if root.at_view(i) is .Some(req_v) {
+            let req = req_v.to_owned()
+            let op = if req.get_view("op") is .Some(o) { o.as_str() ?? "" } else { "" }
+            if op == "format" {
+                let nodes = if req.get_view("nodes") is .Some(nv) { json_to_nodes(nv.to_owned()) } else { [] }
+                let verbosity = Verbosity.Default
+                let only = OnlyFilter.All
+                if req.get_view("opts") is .Some(ov) {
+                    if ov.get_view("verbosity") is .Some(vv) {
+                        if vv.as_str() is .Some(vs) { verbosity = parse_verbosity_str(vs) }
+                    }
+                    if ov.get_view("only") is .Some(fv) {
+                        if fv.as_str() is .Some(fs) { only = parse_only_str(fs) }
+                    }
+                }
+                let res = format_elements(nodes, FormatOptions { verbosity, only })
+                w.begin_object()
+                w.field_str("elements", res.elements)
+                w.field_u64("element_count", res.element_count)
+                w.key("interactive")
+                write_interactive_json(mut w, res.interactive)
+                w.end_object()
+            } else if op == "filter" {
+                let nodes = if req.get_view("nodes") is .Some(nv) { json_to_nodes(nv.to_owned()) } else { [] }
+                let only_s = if req.get_view("only") is .Some(fv) { fv.as_str() ?? "all" } else { "all" }
+                let filtered = filter_by_type(nodes, parse_only_str(only_s))
+                w.begin_array()
+                for n in filtered {
+                    w.str(n.stable_id)
+                }
+                w.end_array()
+            } else if op == "predicates" {
+                let node = if req.get_view("node") is .Some(nv) { json_to_structured_node(nv.to_owned()) } else { StructuredNode {} }
+                w.begin_object()
+                w.field_bool("is_interactive", is_interactive(node))
+                w.field_bool("is_actionable", is_actionable(node))
+                w.field_bool("is_editable", is_editable(node))
+                w.end_object()
+            } else if op == "sanitize" {
+                let inp = if req.get_view("input") is .Some(iv) { iv.as_str() ?? "" } else { "" }
+                w.str(sanitize_prompt_text(inp))
+            } else if op == "is_valid_app_id" {
+                let val = if req.get_view("value") is .Some(iv) { iv.as_str() ?? "" } else { "" }
+                w.bool(is_valid_app_id(val))
+            } else if op == "app_id_for" {
+                let host = if req.get_view("host") is .Some(hv) { hv.as_str() ?? "" } else { "" }
+                let plat_s = if req.get_view("platform") is .Some(pv) { pv.as_str() ?? "android" } else { "android" }
+                let plat = if plat_s == "ios" { Platform.Ios } else { Platform.Android }
+                if resolve_app_name(host, plat) is .Some(resolved) {
+                    w.str(resolved)
+                } else {
+                    w.null()
+                }
+            } else if op == "constants" {
+                w.begin_object()
+                w.field_str("state_markers_source", STATE_MARKERS_SOURCE)
+                w.field_u64("app_id_max_len", APP_ID_MAX_LEN)
+                w.key("press_keys")
+                w.begin_array()
+                for k in press_key_names() {
+                    w.str(k)
+                }
+                w.end_array()
+                w.key("app_names")
+                w.begin_array()
+                for entry in app_names_table() {
+                    w.begin_array()
+                    w.str(entry.name)
+                    w.str(entry.android)
+                    w.str(entry.ios)
+                    w.end_array()
+                }
+                w.end_array()
+                w.end_object()
+            } else if op == "js_number" {
+                let n = if req.get_view("value") is .Some(vv) { vv.as_f64() ?? 0.0 } else { 0.0 }
+                w.str(format_js_number(n))
+            } else {
+                w.null()
+            }
+        }
+        i += 1
+    }
+    w.end_array()
+    write_stdout_line(w.finish())
+    EXIT_OK
+}
+
+priv fn run_format(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
+    let file_path: Option<str> = .None
+    let fmt_mode = "default"
+    let only_mode = "all"
+    let width: u32 = 1080
+    let height: u32 = 2400
+    let seq_opt: Option<u64> = .None
+    let bench_iters: u64 = 0
+    let parity_json = false
+
+    let idx: u64 = 0
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "-h" || a == "--help" {
+            write_stdout_raw("Usage: lusor-blood format [--file <path>] [--format default|compact|full|markdown|json] [--only all|clickable|focused|editable] [--width <px>] [--height <px>] [--seq <n>] [--bench-iters <n>] [--parity-json]\n")
+            return EXIT_OK
+        }
+        if a == "--parity-json" {
+            parity_json = true
+            idx += 1
+            continue
+        }
+        if a == "--file" || a.starts_with("--file=") {
+            let v = take_opt_value(args, mut idx, "--file") catch { e => { print_cli_error(e); return e.exit_code } }
+            file_path = .Some(move v)
+            continue
+        }
+        if a == "--format" || a.starts_with("--format=") {
+            let v = take_opt_value(args, mut idx, "--format") catch { e => { print_cli_error(e); return e.exit_code } }
+            if v != "default" && v != "compact" && v != "full" && v != "markdown" && v != "json" {
+                print_cli_error(bad_req("bad_request", "unknown --format \"$v\" (expected default, compact, full, markdown, or json)"))
+                return EXIT_BAD_REQUEST
+            }
+            fmt_mode = move v
+            continue
+        }
+        if a == "--only" || a.starts_with("--only=") {
+            let v = take_opt_value(args, mut idx, "--only") catch { e => { print_cli_error(e); return e.exit_code } }
+            if v != "all" && v != "clickable" && v != "focused" && v != "editable" {
+                print_cli_error(bad_req("bad_request", "unknown --only \"$v\" (expected all, clickable, focused, or editable)"))
+                return EXIT_BAD_REQUEST
+            }
+            only_mode = move v
+            continue
+        }
+        if a == "--width" || a.starts_with("--width=") {
+            let v = take_opt_value(args, mut idx, "--width") catch { e => { print_cli_error(e); return e.exit_code } }
+            width = std.num.parse_u32(v) catch {
+                std.Malformed { .. } => { print_cli_error(bad_req("bad_request", "invalid --width \"$v\"")); return EXIT_BAD_REQUEST }
+                std.Overflow { .. } => { print_cli_error(bad_req("bad_request", "invalid --width \"$v\"")); return EXIT_BAD_REQUEST }
+            }
+            continue
+        }
+        if a == "--height" || a.starts_with("--height=") {
+            let v = take_opt_value(args, mut idx, "--height") catch { e => { print_cli_error(e); return e.exit_code } }
+            height = std.num.parse_u32(v) catch {
+                std.Malformed { .. } => { print_cli_error(bad_req("bad_request", "invalid --height \"$v\"")); return EXIT_BAD_REQUEST }
+                std.Overflow { .. } => { print_cli_error(bad_req("bad_request", "invalid --height \"$v\"")); return EXIT_BAD_REQUEST }
+            }
+            continue
+        }
+        if a == "--seq" || a.starts_with("--seq=") {
+            let v = take_opt_value(args, mut idx, "--seq") catch { e => { print_cli_error(e); return e.exit_code } }
+            let parsed_seq = std.num.parse_u64(v) catch {
+                std.Malformed { .. } => { print_cli_error(bad_req("bad_request", "invalid --seq \"$v\"")); return EXIT_BAD_REQUEST }
+                std.Overflow { .. } => { print_cli_error(bad_req("bad_request", "invalid --seq \"$v\"")); return EXIT_BAD_REQUEST }
+            }
+            seq_opt = .Some(parsed_seq)
+            continue
+        }
+        if a == "--bench-iters" || a.starts_with("--bench-iters=") {
+            let v = take_opt_value(args, mut idx, "--bench-iters") catch { e => { print_cli_error(e); return e.exit_code } }
+            bench_iters = std.num.parse_u64(v) catch {
+                std.Malformed { .. } => { print_cli_error(bad_req("bad_request", "invalid --bench-iters \"$v\"")); return EXIT_BAD_REQUEST }
+                std.Overflow { .. } => { print_cli_error(bad_req("bad_request", "invalid --bench-iters \"$v\"")); return EXIT_BAD_REQUEST }
+            }
+            continue
+        }
+        print_cli_error(bad_req("bad_request", "unexpected argument \"$a\""))
+        return EXIT_BAD_REQUEST
+    }
+
+    let raw_input: str = if file_path is .Some(p) {
+        std.sys.Fs.read_text(p) catch {
+            std.sys.IoError { kind, path } => {
+                print_cli_error(CliError { code: "io_error", detail: "failed to read $path: ${kind.message()}", exit_code: EXIT_RUNTIME_ERROR })
+                return EXIT_RUNTIME_ERROR
+            }
+            std.Malformed { .. } => {
+                print_cli_error(bad_req("bad_request", "input file is not valid UTF-8"))
+                return EXIT_BAD_REQUEST
+            }
+        }
+    } else {
+        let bytes = std.sys.Stdio.read_all_bytes(67_108_864) catch {
+            std.sys.IoError { kind, .. } => {
+                print_cli_error(CliError { code: "io_error", detail: "failed to read stdin: ${kind.message()}", exit_code: EXIT_RUNTIME_ERROR })
+                return EXIT_RUNTIME_ERROR
+            }
+        }
+        bytes.to_str() catch {
+            std.Malformed { .. } => {
+                print_cli_error(bad_req("bad_request", "stdin is not valid UTF-8"))
+                return EXIT_BAD_REQUEST
+            }
+        }
+    }
+
+    if parity_json {
+        return run_parity_json(raw_input)
+    }
+
+    let screen = ScreenSize { width, height }
+    let only = parse_only_str(only_mode)
+    let verbosity = parse_verbosity_str(fmt_mode)
+    let opts = FormatOptions { verbosity, only }
+
+    if bench_iters > 0 {
+        let w_i: u64 = 0
+        while w_i < 3 {
+            let n0 = parse_uiautomator_xml(raw_input, screen)
+            let _ = format_elements(n0, opts)
+            w_i += 1
+        }
+        let timer = std.time.Timer.start()
+        let last_nodes: u64 = 0
+        let last_interactive: u64 = 0
+        let last_bytes: u64 = 0
+        let total_bytes: u64 = 0
+        let iter: u64 = 0
+        while iter < bench_iters {
+            let nodes = parse_uiautomator_xml(raw_input, screen)
+            last_nodes = nodes.len()
+            let res = format_elements(nodes, opts)
+            last_interactive = res.element_count
+            last_bytes = res.elements.len()
+            total_bytes += last_bytes
+            iter += 1
+        }
+        let elapsed_ns = timer.elapsed_ns()
+        let per_iter_us = elapsed_ns.to_f64() / (bench_iters.to_f64() * 1000.0)
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_u64("iterations", bench_iters)
+        w.field_u64("elapsed_ns", elapsed_ns)
+        w.field_f64("per_iter_us", per_iter_us)
+        w.field_u64("node_count", last_nodes)
+        w.field_u64("element_count", last_interactive)
+        w.field_u64("output_bytes", last_bytes)
+        w.field_u64("total_bytes", total_bytes)
+        w.end_object()
+        write_stdout_line(w.finish())
+        return EXIT_OK
+    }
+
+    let nodes = parse_uiautomator_xml(raw_input, screen)
+
+    if fmt_mode == "markdown" {
+        let pkg = uiautomator_package(raw_input, screen)
+        write_stdout_raw(format_screen_markdown(nodes, pkg, .Some(screen), seq_opt))
+        return EXIT_OK
+    }
+    if fmt_mode == "json" {
+        let pkg = uiautomator_package(raw_input, screen)
+        let res = format_elements(nodes, FormatOptions { verbosity: Verbosity.Default, only })
+        let w = std.json.Writer.new()
+        w.begin_object()
+        if pkg is .Some(p) {
+            w.field_str("app", p)
+        }
+        w.key("size")
+        w.begin_object()
+        w.field_u64("width", width.to_u64())
+        w.field_u64("height", height.to_u64())
+        w.end_object()
+        w.field_u64("nodeCount", nodes.len())
+        w.field_u64("elementCount", res.element_count)
+        w.field_str("elements", res.elements)
+        w.key("interactive")
+        write_interactive_json(mut w, res.interactive)
+        w.end_object()
+        print_json_pretty(w.finish())
+        return EXIT_OK
+    }
+
+    let res = if fmt_mode == "compact" && only_mode == "all" {
+        format_screen_compact(nodes)
+    } else {
+        format_screen_elements(nodes, opts)
+    }
+    write_stdout_line(res.elements)
+    EXIT_OK
+}
+
+priv enum DirectAction {
+    State,
+    Tap { target: Target },
+    Fill { target: Target, text: str, clear: bool },
+    Swipe { start: Point, end: Point, duration_ms: u32 },
+    Type { text: str, clear: bool },
+    Key { key_name: Option<str>, key_code: Option<u32> },
+    Back,
+    Home,
+    Recent,
+    OpenApp { app: str, activity: Option<str> },
+    Wait { ms: u64 },
+}
+
+priv fn DirectAction.kind_name(a: DirectAction) -> str {
+    match a {
+        DirectAction.State => "state",
+        DirectAction.Tap { .. } => "tap",
+        DirectAction.Fill { .. } => "fill",
+        DirectAction.Swipe { .. } => "swipe",
+        DirectAction.Type { .. } => "type",
+        DirectAction.Key { .. } => "key",
+        DirectAction.Back => "back",
+        DirectAction.Home => "home",
+        DirectAction.Recent => "recent",
+        DirectAction.OpenApp { .. } => "openApp",
+        DirectAction.Wait { .. } => "wait",
+    }
+}
+
+priv fn parse_non_neg_coord(obj: std.json.Value, name: str) -> i64 fails { CliError } {
+    let .Some(v) = obj.get_view(name) else {
+        fail bad_req("bad_request", "missing $name")
+    }
+    let .Some(f) = v.as_f64() else {
+        fail bad_req("bad_request", "$name must be a non-negative number")
+    }
+    if !std.f64.is_finite(f) || f < 0.0 {
+        fail bad_req("bad_request", "$name must be a non-negative number")
+    }
+    std.f64.round(f).to_i64()
+}
+
+priv fn parse_selector_value(obj: std.json.Value, label: str) -> Selector fails { CliError } {
+    let has_text = obj.get_view("text").is_some()
+    let has_desc = obj.get_view("desc").is_some()
+    let has_res = obj.get_view("res").is_some()
+    let modes: u64 = (if has_text { 1 } else { 0 }) + (if has_desc { 1 } else { 0 }) + (if has_res { 1 } else { 0 })
+    if modes != 1 {
+        fail bad_req("bad_request", "$label takes exactly one of text, desc, or res")
+    }
+    let kind_key = if has_text { "text" } else if has_desc { "desc" } else { "res" }
+    let .Some(val_v) = obj.get_view(kind_key) else {
+        fail bad_req("bad_request", "$label missing $kind_key")
+    }
+    let .Some(val_s) = val_v.as_str() else {
+        fail bad_req("bad_request", "$label $kind_key must be a non-empty string")
+    }
+    if val_s.trim().is_empty() {
+        fail bad_req("bad_request", "$label $kind_key must be a non-empty string")
+    }
+    let sel = if has_text {
+        Selector.text(val_s)
+    } else if has_desc {
+        Selector.desc(val_s)
+    } else {
+        Selector.res(val_s)
+    }
+    if obj.get_view("index") is .Some(iv) {
+        let .Some(idx) = iv.as_u64() else {
+            fail bad_req("bad_request", "$label index must be a non-negative integer")
+        }
+        sel = sel.with_index(idx)
+    }
+    sel
+}
+
+priv fn parse_one_direct_action(val: std.json.Value) -> DirectAction fails { CliError } {
+    if !val.is_object() {
+        fail bad_req("bad_request", "each direct action must be a JSON object")
+    }
+    let .Some(tv) = val.get_view("type") else {
+        fail bad_req("bad_request", "action is missing string \"type\"")
+    }
+    let .Some(kind) = tv.as_str() else {
+        fail bad_req("bad_request", "action is missing string \"type\"")
+    }
+
+    if kind == "state" { return DirectAction.State }
+    if kind == "back" { return DirectAction.Back }
+    if kind == "home" { return DirectAction.Home }
+    if kind == "recent" { return DirectAction.Recent }
+
+    if kind == "tap" {
+        let has_coords = val.get_view("x").is_some() || val.get_view("y").is_some()
+        let has_ref = val.get_view("ref").is_some()
+        let has_seq = val.get_view("seq").is_some()
+        let has_sel = val.get_view("text").is_some() || val.get_view("desc").is_some() || val.get_view("res").is_some()
+        if has_seq && !has_ref {
+            fail bad_req("bad_request", "(tap) seq requires ref")
+        }
+        if val.get_view("index").is_some() && !has_sel {
+            fail bad_req("bad_request", "(tap) index requires text, desc, or res")
+        }
+        let modes: u64 = (if has_coords { 1 } else { 0 }) + (if has_ref { 1 } else { 0 }) + (if has_sel { 1 } else { 0 })
+        if modes != 1 {
+            fail bad_req("bad_request", "(tap) takes exactly one target: x and y, ref, or one of text, desc, or res")
+        }
+        if has_coords {
+            let x = parse_non_neg_coord(val, "x")?
+            let y = parse_non_neg_coord(val, "y")?
+            return DirectAction.Tap { target: Target.Coords { point: Point { x, y } } }
+        }
+        if has_ref {
+            let .Some(rv) = val.get_view("ref") else { fail bad_req("bad_request", "(tap) ref must be a string") }
+            let .Some(rs) = rv.as_str() else { fail bad_req("bad_request", "(tap) ref must be a string") }
+            let seq: Option<u64> = if val.get_view("seq") is .Some(sv) {
+                let .Some(sn) = sv.as_u64() else { fail bad_req("bad_request", "(tap) seq must be a non-negative integer") }
+                .Some(sn)
+            } else {
+                .None
+            }
+            return DirectAction.Tap { target: Target.Ref { ref_id: rs, seq } }
+        }
+        let selector = parse_selector_value(val, "(tap)")?
+        return DirectAction.Tap { target: Target.Selector { selector } }
+    }
+
+    if kind == "fill" {
+        let .Some(txv) = val.get_view("text") else { fail bad_req("bad_request", "(fill) text must be a non-empty string") }
+        let .Some(text) = txv.as_str() else { fail bad_req("bad_request", "(fill) text must be a non-empty string") }
+        if text.is_empty() {
+            fail bad_req("bad_request", "(fill) text must be a non-empty string")
+        }
+        if contains_nul_byte(text) {
+            fail bad_req("bad_request", "(fill) text must not contain NUL bytes")
+        }
+        let clear = if val.get_view("clear") is .Some(cv) {
+            let .Some(cb) = cv.as_bool() else { fail bad_req("bad_request", "(fill) clear must be true or false") }
+            cb
+        } else {
+            true
+        }
+        let has_ref = val.get_view("ref").is_some()
+        let has_seq = val.get_view("seq").is_some()
+        let has_sel = val.get_view("selector").is_some()
+        if has_seq && !has_ref {
+            fail bad_req("bad_request", "(fill) seq requires ref")
+        }
+        if has_ref == has_sel {
+            fail bad_req("bad_request", "(fill) takes exactly one of ref or selector")
+        }
+        let target = if has_ref {
+            let .Some(rv) = val.get_view("ref") else { fail bad_req("bad_request", "(fill) ref must be a string") }
+            let .Some(rs) = rv.as_str() else { fail bad_req("bad_request", "(fill) ref must be a string") }
+            let seq: Option<u64> = if val.get_view("seq") is .Some(sv) {
+                let .Some(sn) = sv.as_u64() else { fail bad_req("bad_request", "(fill) seq must be a non-negative integer") }
+                .Some(sn)
+            } else {
+                .None
+            }
+            Target.Ref { ref_id: rs, seq }
+        } else {
+            let .Some(selv) = val.get_view("selector") else { fail bad_req("bad_request", "(fill) selector must be an object") }
+            if !selv.is_object() {
+                fail bad_req("bad_request", "(fill) selector must be an object")
+            }
+            let selector = parse_selector_value(selv.to_owned(), "(fill) selector")?
+            Target.Selector { selector }
+        }
+        return DirectAction.Fill { target, text, clear }
+    }
+
+    if kind == "swipe" {
+        let sx = parse_non_neg_coord(val, "startX")?
+        let sy = parse_non_neg_coord(val, "startY")?
+        let ex = parse_non_neg_coord(val, "endX")?
+        let ey = parse_non_neg_coord(val, "endY")?
+        let dur: u32 = if val.get_view("durationMs") is .Some(dv) {
+            let .Some(dn) = dv.as_u64() else { fail bad_req("bad_request", "(swipe) durationMs must be an integer from 1 to $MAX_SWIPE_MS") }
+            if dn < 1 || dn > MAX_SWIPE_MS.to_u64() {
+                fail bad_req("bad_request", "(swipe) durationMs must be an integer from 1 to $MAX_SWIPE_MS")
+            }
+            dn.to_u32()
+        } else {
+            DEFAULT_SWIPE_DURATION_MS
+        }
+        return DirectAction.Swipe { start: Point { x: sx, y: sy }, end: Point { x: ex, y: ey }, duration_ms: dur }
+    }
+
+    if kind == "type" {
+        let .Some(txv) = val.get_view("text") else { fail bad_req("bad_request", "(type) text must be a non-empty string") }
+        let .Some(text) = txv.as_str() else { fail bad_req("bad_request", "(type) text must be a non-empty string") }
+        if text.is_empty() {
+            fail bad_req("bad_request", "(type) text must be a non-empty string")
+        }
+        if contains_nul_byte(text) {
+            fail bad_req("bad_request", "(type) text must not contain NUL bytes")
+        }
+        let clear = if val.get_view("clear") is .Some(cv) {
+            let .Some(cb) = cv.as_bool() else { fail bad_req("bad_request", "(type) clear must be true or false") }
+            cb
+        } else {
+            false
+        }
+        return DirectAction.Type { text, clear }
+    }
+
+    if kind == "key" {
+        let has_key = val.get_view("key").is_some()
+        let has_code = val.get_view("keyCode").is_some()
+        if has_key == has_code {
+            fail bad_req("bad_request", "(key) takes exactly one of key or keyCode")
+        }
+        if has_key {
+            let .Some(kv) = val.get_view("key") else { fail bad_req("bad_request", "(key) key must be a string") }
+            let .Some(ks) = kv.as_str() else { fail bad_req("bad_request", "(key) key must be a string") }
+            let .Some(norm_k) = normalize_key(ks) else {
+                fail bad_req("bad_request", "(key) unknown key \"$ks\"")
+            }
+            return DirectAction.Key { key_name: .Some(norm_k), key_code: .None }
+        }
+        let .Some(cv) = val.get_view("keyCode") else { fail bad_req("bad_request", "(key) keyCode must be an integer from 0 to 2000") }
+        let .Some(cn) = cv.as_u64() else { fail bad_req("bad_request", "(key) keyCode must be an integer from 0 to 2000") }
+        if cn > 2000 {
+            fail bad_req("bad_request", "(key) keyCode must be an integer from 0 to 2000")
+        }
+        return DirectAction.Key { key_name: .None, key_code: .Some(cn.to_u32()) }
+    }
+
+    if kind == "openApp" {
+        let .Some(av) = val.get_view("app") else { fail bad_req("bad_request", "(openApp) app must be a package or bundle id") }
+        let .Some(app) = av.as_str() else { fail bad_req("bad_request", "(openApp) app must be a package or bundle id") }
+        if !is_valid_app_id(app) {
+            fail bad_req("bad_request", "(openApp) app must be a package or bundle id such as com.example.app")
+        }
+        let activity: Option<str> = if val.get_view("activity") is .Some(acv) {
+            let .Some(acs) = acv.as_str() else { fail bad_req("bad_request", "(openApp) activity must be a non-empty string") }
+            if acs.is_empty() {
+                fail bad_req("bad_request", "(openApp) activity must be a non-empty string")
+            }
+            .Some(acs)
+        } else {
+            .None
+        }
+        return DirectAction.OpenApp { app, activity }
+    }
+
+    if kind == "wait" {
+        let .Some(mv) = val.get_view("ms") else { fail bad_req("bad_request", "(wait) ms must be an integer from 1 to $MAX_WAIT_MS") }
+        let .Some(ms) = mv.as_u64() else { fail bad_req("bad_request", "(wait) ms must be an integer from 1 to $MAX_WAIT_MS") }
+        if ms < 1 || ms > MAX_WAIT_MS {
+            fail bad_req("bad_request", "(wait) ms must be an integer from 1 to $MAX_WAIT_MS")
+        }
+        return DirectAction.Wait { ms }
+    }
+
+    fail bad_req("bad_request", "unknown direct action type \"$kind\"")
+}
+
+priv fn parse_direct_actions(raw: str) -> (Vec<DirectAction>, bool) fails { CliError } {
+    let parsed = std.json.Value.parse(raw) catch {
+        std.json.Bad { .. } => fail bad_req("bad_request", "--direct must be JSON: one action or a list of them"),
+    }
+    if parsed.is_array() {
+        let n = parsed.len()
+        if n == 0 {
+            fail bad_req("bad_request", "--direct must hold at least one action")
+        }
+        if n > MAX_DIRECT_ACTIONS {
+            fail bad_req("bad_request", "--direct holds more than $MAX_DIRECT_ACTIONS actions")
+        }
+        let out: Vec<DirectAction> = Vec.with_capacity(n)
+        let i: u64 = 0
+        while i < n {
+            if parsed.at_view(i) is .Some(item) {
+                out.push(parse_one_direct_action(item.to_owned())?)
+            }
+            i += 1
+        }
+        (out, false)
+    } else {
+        let one: Vec<DirectAction> = []
+        one.push(parse_one_direct_action(parsed)?)
+        (one, true)
+    }
+}
+
+priv fn execute_actions(
+    session_id: str,
+    mut engine: InteractEngine,
+    actions: Vec<DirectAction>,
+    single: bool,
+) -> (str, u8) needs { DeviceTransport, std.sys.Clock } {
+    let items_json: Vec<str> = Vec.with_capacity(actions.len())
+
+    for action in actions {
+        let timer = std.time.Timer.start()
+        let kind = action.kind_name()
+        let w = std.json.Writer.new()
+        let step_err: Option<InteractError> = .None
+
+        w.begin_object()
+        w.field_str("type", kind)
+
+        try {
+            match action {
+                DirectAction.State => {
+                    let snap = engine.state()?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                    w.field_u64("seq", snap.seq)
+                    if snap.app is .Some(a) { w.field_str("app", a) }
+                    if snap.size is .Some(sz) {
+                        w.key("size")
+                        w.begin_object()
+                        w.field_u64("width", sz.width.to_u64())
+                        w.field_u64("height", sz.height.to_u64())
+                        w.end_object()
+                    }
+                    w.key("elements")
+                    w.begin_array()
+                    for el in snap.elements {
+                        w.begin_object()
+                        if el.ref_id is .Some(r) { w.field_str("ref", r) }
+                        w.key("frame")
+                        w.begin_array()
+                        w.i64(el.frame.x)
+                        w.i64(el.frame.y)
+                        w.i64(el.frame.width)
+                        w.i64(el.frame.height)
+                        w.end_array()
+                        if el.text is .Some(t) { w.field_str("text", t) }
+                        if el.desc is .Some(d) { w.field_str("desc", d) }
+                        if el.id is .Some(rid) { w.field_str("id", rid) }
+                        w.field_str("class", el.class_name)
+                        w.end_object()
+                    }
+                    w.end_array()
+                    if snap.formatted is .Some(f) { w.field_str("formatted", f) }
+                }
+                DirectAction.Tap { target } => {
+                    let res = engine.tap(target)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                    w.field_i64("x", res.point.x)
+                    w.field_i64("y", res.point.y)
+                    if res.ref_id is .Some(r) { w.field_str("ref", r) }
+                    if res.semantic_label is .Some(lbl) { w.field_str("semanticLabel", lbl) }
+                }
+                DirectAction.Fill { target, text, clear } => {
+                    let disp = engine.fill(target, text, clear)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                    match disp {
+                        FillDispatch.SetValue { resolved, frame } => {
+                            w.field_str("mode", "set_value")
+                            w.key("frame")
+                            w.begin_array()
+                            w.i64(frame.x)
+                            w.i64(frame.y)
+                            w.i64(frame.width)
+                            w.i64(frame.height)
+                            w.end_array()
+                            if resolved.ref_id is .Some(r) { w.field_str("ref", r) }
+                            if resolved.semantic_label is .Some(lbl) { w.field_str("semanticLabel", lbl) }
+                        }
+                        FillDispatch.TapAndType { resolved } => {
+                            w.field_str("mode", "type")
+                            w.field_i64("x", resolved.point.x)
+                            w.field_i64("y", resolved.point.y)
+                            if resolved.ref_id is .Some(r) { w.field_str("ref", r) }
+                            if resolved.semantic_label is .Some(lbl) { w.field_str("semanticLabel", lbl) }
+                        }
+                    }
+                }
+                DirectAction.Swipe { start, end, duration_ms } => {
+                    engine.swipe(start, end, duration_ms)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.Type { text, clear } => {
+                    engine.type_text(text, clear)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.Key { key_name, key_code } => {
+                    engine.key(key_name, key_code)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.Back => {
+                    engine.back()?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.Home => {
+                    engine.home()?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.Recent => {
+                    engine.recent()?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                }
+                DirectAction.OpenApp { app, activity } => {
+                    engine.open_app(app, activity)?
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                    w.field_str("app", app)
+                }
+                DirectAction.Wait { ms } => {
+                    engine.wait(ms)
+                    w.field_bool("ok", true)
+                    w.field_u64("durationMs", timer.elapsed_ms())
+                    w.field_u64("ms", ms)
+                }
+            }
+        } catch {
+            e => { step_err = .Some(move e) }
+        }
+
+        if step_err is .Some(err) {
+            let dur = timer.elapsed_ms()
+            let err_msg = err.message()
+            let ew = std.json.Writer.new()
+            ew.begin_object()
+            ew.field_str("type", kind)
+            ew.field_bool("ok", false)
+            ew.field_u64("durationMs", dur)
+            match err {
+                InteractError.StaleRef { ref_id, expected_seq, current_seq, screen, .. } => {
+                    ew.field_str("code", "stale_ref")
+                    ew.field_str("ref", ref_id)
+                    if expected_seq is .Some(es) { ew.field_u64("expectedSeq", es) }
+                    ew.field_u64("currentSeq", current_seq)
+                    if screen is .Some(sc) {
+                        ew.key("screen")
+                        write_snapshot_json(mut ew, sc)
+                    }
+                    ew.field_str("error", err_msg)
+                    ew.end_object()
+                    items_json.push(ew.finish())
+
+                    let env = std.json.Writer.new()
+                    env.begin_object()
+                    env.field_bool("success", false)
+                    env.field_str("id", session_id)
+                    env.field_str("status", "failed")
+                    env.field_str("code", "stale_ref")
+                    if expected_seq is .Some(es) { env.field_u64("expectedSeq", es) }
+                    env.field_u64("currentSeq", current_seq)
+                    if screen is .Some(sc) {
+                        env.key("screen")
+                        write_snapshot_json(mut env, sc)
+                    }
+                    env.field_str("outputKind", "direct")
+                    env.key("output")
+                    if single {
+                        let _ = try { env.raw(items_json[items_json.len() - 1])?; () } catch { std.json.Bad { .. } => env.null() }
+                    } else {
+                        env.begin_array()
+                        for it in items_json {
+                            let _ = try { env.raw(it)?; () } catch { std.json.Bad { .. } => env.null() }
+                        }
+                        env.end_array()
+                    }
+                    env.field_str("error", err_msg)
+                    env.end_object()
+                    return (env.finish(), EXIT_RUNTIME_ERROR)
+                }
+                _ => {
+                    let full_err = "action_failed: $err_msg"
+                    ew.field_str("error", full_err)
+                    ew.end_object()
+                    items_json.push(ew.finish())
+
+                    let env = std.json.Writer.new()
+                    env.begin_object()
+                    env.field_bool("success", false)
+                    env.field_str("id", session_id)
+                    env.field_str("status", "failed")
+                    env.field_str("outputKind", "direct")
+                    env.key("output")
+                    if single {
+                        let _ = try { env.raw(items_json[items_json.len() - 1])?; () } catch { std.json.Bad { .. } => env.null() }
+                    } else {
+                        env.begin_array()
+                        for it in items_json {
+                            let _ = try { env.raw(it)?; () } catch { std.json.Bad { .. } => env.null() }
+                        }
+                        env.end_array()
+                    }
+                    env.field_str("error", full_err)
+                    env.end_object()
+                    return (env.finish(), EXIT_RUNTIME_ERROR)
+                }
+            }
+        }
+
+        w.end_object()
+        items_json.push(w.finish())
+    }
+
+    let env = std.json.Writer.new()
+    env.begin_object()
+    env.field_bool("success", true)
+    env.field_str("id", session_id)
+    env.field_str("status", "completed")
+    env.field_str("outputKind", "direct")
+    env.key("output")
+    if single {
+        let _ = try { env.raw(items_json[0])?; () } catch { std.json.Bad { .. } => env.null() }
+    } else {
+        env.begin_array()
+        for it in items_json {
+            let _ = try { env.raw(it)?; () } catch { std.json.Bad { .. } => env.null() }
+        }
+        env.end_array()
+    }
+    env.field_null("error")
+    env.end_object()
+    (env.finish(), EXIT_OK)
+}
+
+priv enum ChosenDevice {
+    Android { serial: str },
+    Ios { url: ParsedWdaUrl },
+}
+
+priv fn choose_interact_device(
+    explicit_device: Option<str>,
+    explicit_wda: Option<str>,
+) -> ChosenDevice needs { std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env } fails { CliError } {
+    if explicit_device.is_some() && explicit_wda.is_some() {
+        fail bad_req("bad_request", "pass --wda-url or --device, not both")
+    }
+    if explicit_wda is .Some(raw_wda) {
+        let url = parse_loopback_wda_url(raw_wda) catch {
+            TransportError { message } => fail bad_req("bad_request", message),
+        }
+        return ChosenDevice.Ios { url }
+    }
+    if explicit_device is .Some(dev) {
+        let trimmed = dev.trim()
+        let lower = std.text.ascii_lower_str(trimmed)
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            let url = parse_loopback_wda_url(trimmed) catch {
+                TransportError { message } => fail bad_req("bad_request", message),
+            }
+            return ChosenDevice.Ios { url }
+        }
+        return ChosenDevice.Android { serial: trimmed }
+    }
+    if std.sys.Env.var("LUSOR_WDA_URL") is .Some(ev) {
+        let t = ev.trim()
+        if !t.is_empty() {
+            let url = parse_loopback_wda_url(t) catch {
+                TransportError { message } => fail bad_req("bad_request", message),
+            }
+            return ChosenDevice.Ios { url }
+        }
+    }
+
+    let ready: Vec<ChosenDevice> = []
+    let adb_devs: Vec<AdbDevice> = adb_list_devices() catch { TransportError { .. } => [] }
+    for d in adb_devs {
+        if d.state.is_authorized() {
+            ready.push(ChosenDevice.Android { serial: d.serial.clone() })
+        }
+    }
+    let def_url_opt: Option<ParsedWdaUrl> = try { .Some(parse_loopback_wda_url(DEFAULT_WDA_URL)?) } catch { TransportError { .. } => .None }
+    if def_url_opt is .Some(def_url) {
+        if probe_wda_ready(def_url).is_some() {
+            ready.push(ChosenDevice.Ios { url: def_url })
+        }
+    }
+
+    if ready.is_empty() {
+        fail bad_req("device_route_unavailable", "no authorized Android phone over adb and no loopback iPhone WDA at http://127.0.0.1:8100; pass --device <serial> or --wda-url <url>")
+    }
+    if ready.len() > 1 {
+        fail bad_req("device_required", "${ready.len()} devices are ready; pass --device <serial> or --wda-url <url>")
+    }
+    ready[0].clone()
+}
+
+priv fn generate_local_session_id() -> str needs { std.sys.Process, std.sys.Clock } {
+    let pid = std.sys.Process.pid()
+    let now = std.sys.Clock.now()
+    "local-blood-$pid-$now"
+}
+
+priv fn run_interact(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if args.is_empty() {
+        write_stdout_raw("Usage: lusor-blood interact --direct <json> [--device <serial>] [--wda-url <url>] [--id <session>]\n       lusor-blood interact --id <session> --stop\n")
+        return EXIT_OK
+    }
+
+    let direct_raw: Option<str> = .None
+    let device_flag: Option<str> = .None
+    let wda_flag: Option<str> = .None
+    let session_id_flag: Option<str> = .None
+    let stop_flag = false
+
+    let idx: u64 = 0
+    while idx < args.len() {
+        let a = args[idx]
+        if a == "-h" || a == "--help" {
+            write_stdout_raw("Usage: lusor-blood interact --direct <json> [--device <serial>] [--wda-url <url>] [--id <session>]\n       lusor-blood interact --id <session> --stop\n")
+            return EXIT_OK
+        }
+        if a == "--stop" {
+            stop_flag = true
+            idx += 1
+            continue
+        }
+        if a == "--direct" || a.starts_with("--direct=") {
+            if direct_raw.is_some() {
+                print_cli_error(bad_req("bad_request", "--direct is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let v = take_opt_value(args, mut idx, "--direct") catch { e => { print_cli_error(e); return e.exit_code } }
+            direct_raw = .Some(move v)
+            continue
+        }
+        if a == "--device" || a.starts_with("--device=") {
+            if device_flag.is_some() {
+                print_cli_error(bad_req("bad_request", "--device is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let v = take_opt_value(args, mut idx, "--device") catch { e => { print_cli_error(e); return e.exit_code } }
+            device_flag = .Some(move v)
+            continue
+        }
+        if a == "--wda-url" || a.starts_with("--wda-url=") {
+            if wda_flag.is_some() {
+                print_cli_error(bad_req("bad_request", "--wda-url is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let v = take_opt_value(args, mut idx, "--wda-url") catch { e => { print_cli_error(e); return e.exit_code } }
+            wda_flag = .Some(move v)
+            continue
+        }
+        if a == "--id" || a.starts_with("--id=") {
+            if session_id_flag.is_some() {
+                print_cli_error(bad_req("bad_request", "--id is given more than once"))
+                return EXIT_BAD_REQUEST
+            }
+            let v = take_opt_value(args, mut idx, "--id") catch { e => { print_cli_error(e); return e.exit_code } }
+            session_id_flag = .Some(move v)
+            continue
+        }
+        print_cli_error(bad_req("bad_request", "unexpected argument \"$a\""))
+        return EXIT_BAD_REQUEST
+    }
+
+    let sessions_dir = default_sessions_dir()
+
+    if stop_flag {
+        let .Some(sid) = session_id_flag else {
+            print_cli_error(bad_req("bad_request", "--stop needs --id"))
+            return EXIT_BAD_REQUEST
+        }
+        if direct_raw.is_some() || device_flag.is_some() || wda_flag.is_some() {
+            print_cli_error(bad_req("bad_request", "--stop takes only --id"))
+            return EXIT_BAD_REQUEST
+        }
+        let lock = acquire_session_lock(sessions_dir, sid) catch {
+            SessionError { code, message, exit_code } => {
+                print_cli_error(CliError { code, detail: message, exit_code })
+                return exit_code
+            }
+        }
+        defer release_session_lock(move lock)
+
+        let session = load_session(sessions_dir, sid) catch {
+            SessionError { code, message, exit_code } => {
+                print_cli_error(CliError { code, detail: message, exit_code })
+                return exit_code
+            }
+        }
+        let already = session.stopped
+        if !already {
+            session.stopped = true
+            session.snapshot = .None
+            save_session(sessions_dir, session) catch {
+                SessionError { code, message, exit_code } => {
+                    print_cli_error(CliError { code, detail: message, exit_code })
+                    return exit_code
+                }
+            }
+        }
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.field_bool("success", true)
+        w.field_str("id", sid)
+        w.field_str("status", if already { "noop" } else { "stopped" })
+        w.end_object()
+        print_json_pretty(w.finish())
+        return EXIT_OK
+    }
+
+    let .Some(raw_json) = direct_raw else {
+        print_cli_error(bad_req("bad_request", "pass --direct <json> (or --id <session> --stop)"))
+        return EXIT_BAD_REQUEST
+    }
+    let parsed_actions = parse_direct_actions(raw_json) catch {
+        e => {
+            print_cli_error(e)
+            return e.exit_code
+        }
+    }
+    let actions = parsed_actions.0
+    let single = parsed_actions.1
+
+    let target_sid = if session_id_flag is .Some(existing_id) {
+        if !validate_session_id(existing_id) {
+            print_cli_error(bad_req("bad_request", "invalid --id \"$existing_id\""))
+            return EXIT_BAD_REQUEST
+        }
+        existing_id
+    } else {
+        generate_local_session_id()
+    }
+
+    let lock = acquire_session_lock(sessions_dir, target_sid) catch {
+        SessionError { code, message, exit_code } => {
+            print_cli_error(CliError { code, detail: message, exit_code })
+            return exit_code
+        }
+    }
+    defer release_session_lock(move lock)
+
+    let session: PersistedSession = if session_id_flag.is_some() {
+        let load_err: Option<SessionError> = .None
+        let loaded_opt: Option<PersistedSession> = try {
+            .Some(load_session(sessions_dir, target_sid)?)
+        } catch {
+            e => {
+                load_err = .Some(move e)
+                .None
+            }
+        }
+        if loaded_opt is .Some(loaded) {
+            if loaded.stopped {
+                print_cli_error(bad_req("bad_request", "interact $target_sid was stopped; start a new session"))
+                return EXIT_BAD_REQUEST
+            }
+            validate_resume_target(loaded, device_flag, wda_flag) catch {
+                SessionError { code, message, exit_code } => {
+                    print_cli_error(CliError { code, detail: message, exit_code })
+                    return exit_code
+                }
+            }
+            loaded
+        } else {
+            if load_err is .Some(se) {
+                if se.code != "not_found" {
+                    print_cli_error(CliError { code: se.code, detail: se.message, exit_code: se.exit_code })
+                    return se.exit_code
+                }
+            }
+            let chosen = choose_interact_device(device_flag, wda_flag) catch {
+                e => {
+                    print_cli_error(e)
+                    return e.exit_code
+                }
+            }
+            match chosen {
+                ChosenDevice.Android { serial } => PersistedSession {
+                    id: target_sid.clone(),
+                    platform: Platform.Android,
+                    device: serial,
+                    wda_url: .None,
+                },
+                ChosenDevice.Ios { url } => PersistedSession {
+                    id: target_sid.clone(),
+                    platform: Platform.Ios,
+                    device: url.normalized.clone(),
+                    wda_url: .Some(url.normalized),
+                },
+            }
+        }
+    } else {
+        let chosen = choose_interact_device(device_flag, wda_flag) catch {
+            e => {
+                print_cli_error(e)
+                return e.exit_code
+            }
+        }
+        match chosen {
+            ChosenDevice.Android { serial } => PersistedSession {
+                id: target_sid.clone(),
+                platform: Platform.Android,
+                device: serial,
+                wda_url: .None,
+            },
+            ChosenDevice.Ios { url } => PersistedSession {
+                id: target_sid.clone(),
+                platform: Platform.Ios,
+                device: url.normalized.clone(),
+                wda_url: .Some(url.normalized),
+            },
+        }
+    }
+
+    let engine = InteractEngine.new()
+    engine.restore_persisted(session.seq, session.snapshot.clone())
+
+    let result_pair: (str, u8) = match session.platform {
+        Platform.Android => {
+            let serial = session.device.clone()
+            provide { AdbTransport(move serial) } {
+                execute_actions(session.id, mut engine, actions, single)
+            }
+        }
+        Platform.Ios => {
+            let url_str = session.wda_url ?? session.device
+            let parsed_url = parse_loopback_wda_url(url_str) catch {
+                TransportError { message } => {
+                    print_cli_error(bad_req("bad_request", message))
+                    return EXIT_BAD_REQUEST
+                }
+            }
+            provide { WdaTransport(move parsed_url) } {
+                execute_actions(session.id, mut engine, actions, single)
+            }
+        }
+    }
+
+    session.seq = engine.seq
+    session.snapshot = engine.active_snapshot.clone()
+    save_session(sessions_dir, session) catch {
+        SessionError { code, message, exit_code } => {
+            print_cli_error(CliError { code, detail: message, exit_code })
+            return exit_code
+        }
+    }
+
+    print_json_pretty(result_pair.0)
+    result_pair.1
+}
+
+/// Dispatches CLI arguments (excluding argv[0]) and returns process exit status.
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if args.is_empty() {
+        write_stdout_raw(USAGE)
+        return EXIT_OK
+    }
+    let first = args[0]
+    if first == "--version" || first == "-V" || first == "-v" {
+        write_stdout_line("lusor-blood $VERSION")
+        return EXIT_OK
+    }
+    if first == "--help" || first == "-h" {
+        write_stdout_raw(USAGE)
+        return EXIT_OK
+    }
+    let rest: Vec<str> = Vec.with_capacity(args.len() - 1)
+    let i: u64 = 1
+    while i < args.len() {
+        rest.push(args[i].clone())
+        i += 1
+    }
+    if first == "devices" {
+        return run_devices(rest)
+    }
+    if first == "doctor" {
+        return run_doctor(rest)
+    }
+    if first == "format" {
+        return run_format(rest)
+    }
+    if first == "interact" {
+        return run_interact(rest)
+    }
+    print_cli_error(bad_req("bad_request", "unknown command \"$first\"; run lusor-blood --help"))
+    EXIT_BAD_REQUEST
+}

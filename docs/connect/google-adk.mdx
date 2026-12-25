@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` (and either `GOOGLE_API_KEY` or `GOOGLE_GENAI_USE_VERTEXAI=
 
 ## Option 1: Built-in `McpToolset` over Streamable HTTP
 
-`McpToolset` with `StreamableHTTPConnectionParams` connects directly to `https://mcp.lusor.ai/mcp` using `Authorization: Bearer <key>`, exposing 26 API-key tools (OAuth sign-in in interactive clients exposes 19 tools). Pass `tool_filter=["lusor_list_phones", "lusor_check_connection"]` so your agent starts read-only, run `await mcp_toolset.get_tools()` to confirm discovery at zero Lusor credits, and always call `await mcp_toolset.close()` in `finally`.
+`McpToolset` with `StreamableHTTPConnectionParams` connects directly to `https://mcp.lusor.ai/mcp` using `Authorization: Bearer <key>`, exposing 27 API-key tools (OAuth sign-in in interactive clients exposes 20 tools). Pass `tool_filter=["lusor_list_phones", "lusor_check_connection"]` so your agent starts read-only, run `await mcp_toolset.get_tools()` to confirm discovery at zero Lusor credits, and always call `await mcp_toolset.close()` in `finally`.
 
 ```python adk_mcp_agent.py
 from __future__ import annotations
@@ -209,7 +209,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

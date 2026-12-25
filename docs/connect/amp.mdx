@@ -35,7 +35,7 @@ Local Amp loads `amp.mcpServers` in order: `--mcp-config`, workspace `.amp/setti
     ```
   </Step>
   <Step title="Sign in with Lusor">
-    Start the Amp TUI. Amp opens Lusor's OAuth sign-in page in your browser automatically and connects to your chosen workspace. OAuth sign-in exposes 19 tools. Use `amp mcp oauth` commands to inspect or reset local OAuth state.
+    Start the Amp TUI. Amp opens Lusor's OAuth sign-in page in your browser automatically and connects to your chosen workspace. OAuth sign-in exposes 20 tools. Use `amp mcp oauth` commands to inspect or reset local OAuth state.
   </Step>
   <Step title="Try a zero-credit read-only check">
     In Amp, ask: *"List my Lusor phones and check connection status."*
@@ -51,7 +51,7 @@ Local Amp loads `amp.mcpServers` in order: `--mcp-config`, workspace `.amp/setti
 
 ### Local API key with environment expansion
 
-Amp expands `${LUSOR_API_KEY}` in `headers` from your process environment so no literal key enters `settings.json`. Authenticating with an API key exposes 26 tools (the 19 sign-in tools plus 7 Lusor Phone lifecycle and `/v1` API tools):
+Amp expands `${LUSOR_API_KEY}` in `headers` from your process environment so no literal key enters `settings.json`. Authenticating with an API key exposes 27 tools (the 20 sign-in tools plus 7 Lusor Phone lifecycle and `/v1` API tools):
 
 ```json ~/.config/amp/settings.json
 {
@@ -71,11 +71,11 @@ Amp expands `${LUSOR_API_KEY}` in `headers` from your process environment so no 
 Register Lusor on `ampcode.com` so orbs, runners, and TUI sessions share one remote server definition. Amp reads bearer tokens from a file or stdin (`-`) rather than command-line arguments:
 
 ```bash
-# OAuth (19 tools)
+# OAuth (20 tools)
 amp mcp remote add Lusor https://mcp.lusor.ai/mcp --auth oauth --personal
 amp mcp remote --personal login Lusor
 
-# Or API key read from a local file (26 tools)
+# Or API key read from a local file (27 tools)
 amp mcp remote add Lusor https://mcp.lusor.ai/mcp --auth bearer --bearer-token-file /path/to/lusor-key --personal
 ```
 

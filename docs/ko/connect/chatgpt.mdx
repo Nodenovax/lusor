@@ -1,0 +1,54 @@
+---
+title: "ChatGPT"
+description: "앱 디렉터리에서 또는 커스텀 MCP 서버로 ChatGPT를 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone에 연결합니다."
+---
+
+ChatGPT가 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone을 제어하도록 하려면 [ChatGPT의 앱 디렉터리](https://chatgpt.com/plugins/plugin_asdk_app_6af6a18c77cc8191a124ebf654ef9a91)에서 Lusor를 설치하거나, Business, Enterprise 또는 Edu 워크스페이스에서 `https://mcp.lusor.ai/mcp`를 커스텀 MCP 서버로 추가하세요. **Connect**를 선택하고 OAuth로 Lusor에 로그인해 워크스페이스를 선택하면, 디스크에 워크스페이스 API 키를 저장하지 않고도 ChatGPT에 20개의 휴대폰 도구가 부여됩니다.
+
+연결한 후에는 *"지금 내 휴대폰 화면에 뭐가 있어?"*라고 물어보거나, 아직 페어링된 휴대폰이 없다면 *"내 휴대폰을 Lusor에 연결하도록 도와줘."*라고 물어보세요.
+
+Business, Enterprise, Edu 워크스페이스는 아래 단계에 따라 Lusor를 커스텀 MCP 서버로 추가할 수도 있습니다.
+
+## Business, Enterprise 및 Edu
+
+<Steps>
+  <Step title="개발자 모드 켜기">
+    관리자 또는 소유자가 개발자 모드를 켭니다: **Settings → Apps → Advanced settings → Developer mode**. Enterprise와 Edu에서는 관리자가 역할을 통해 다른 멤버에게 이 권한을 부여할 수 있습니다.
+  </Step>
+  <Step title="서버 추가하기">
+    **Plugins**로 이동해 **+**를 선택한 다음 **Add custom MCP server**를 선택합니다. 이름을 `Lusor`로 지정하고 **Connection** 아래에 다음을 입력하세요:
+
+    ```
+    https://mcp.lusor.ai/mcp
+    ```
+
+    **Authentication**을 **OAuth**로 설정하고 경고를 검토한 뒤 **I understand and want to continue**를 선택한 다음 **Create as a plugin**을 선택합니다.
+  </Step>
+  <Step title="설치 및 연결하기">
+    Lusor 플러그인을 설치하고 **Connect**를 선택한 뒤 Lusor에 로그인해 워크스페이스를 선택합니다.
+  </Step>
+  <Step title="워크스페이스에 게시하기 (선택 사항)">
+    관리자는 **Workspace settings → Apps**에서 워크스페이스용 앱을 게시해 멤버가 설치할 수 있게 할 수 있습니다.
+  </Step>
+  <Step title="사용해 보기">
+    채팅에서 `@Lusor`를 입력하고 *"지금 내 휴대폰 화면에 뭐가 있어?"*라고 물어보세요.
+  </Step>
+</Steps>
+
+MCP를 통해 Lusor가 허용하는 작업은 [AI 앱 연결하기](/ko/connect)를 참고하세요.
+
+## FAQ
+
+### ChatGPT는 Lusor를 통해 어떤 휴대폰을 제어할 수 있나요?
+
+ChatGPT는 연결된 Lusor 워크스페이스의 모든 휴대폰을 제어합니다: [Lusor Launcher](/ko/help/connect-your-android)를 통해 페어링된 Android 12 이상 휴대폰, 컴퓨터 없이 Wi-Fi로 페어링되는 [Lusor iPhone TestFlight 베타](/ko/help/install-the-iphone-app)의 iOS 27 iPhone(Lusor 계정 필요), Xcode가 설치된 Apple silicon Mac에서 [Lusor Mac 앱](/ko/help/connect-your-iphone)을 통해 페어링된 iOS 17~26 iPhone, 또는 Cloud Android Lusor Phone(월 $40, 하드웨어 불필요, Lusor 계정 및 플랜 필요)입니다.
+
+### OAuth 로그인으로 ChatGPT는 무엇을 할 수 있나요?
+
+OAuth 로그인은 선택한 워크스페이스에 바인딩된 20개의 도구를 부여하며, 화면 읽기, 탭, 입력, `scrape`, `crawl`, `map`, `interact`, `agent` 작업을 포함합니다. Lusor Phone을 구매, 제거 또는 초기화하거나, 카탈로그 앱을 설치하거나, 결제, API 키, 멤버, Vault 시크릿을 변경할 수는 없습니다.
+
+### ChatGPT 휴대폰 세션은 기록되나요?
+
+휴대폰의 호스팅 에이전트 세션은 기본적으로 기록되며, 에이전트가 없는 세션은 기록을 활성화하면 기록됩니다([녹화 및 재생](/ko/agents/recordings-and-replay) 참고). `npx lusor-ai` CLI를 통한 로컬 휴대폰 실행은 `--record`를 전달할 때만 기록합니다.
+
+Last updated: 2026-12-18

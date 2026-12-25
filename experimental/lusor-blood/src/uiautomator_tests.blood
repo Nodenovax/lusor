@@ -1,0 +1,79 @@
+namespace lusor_blood
+
+test "uiautomator parses nested layout and formats identically" {
+    let xml = r#"<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][1080,2400]">
+    <node index="0" text="Wi-Fi" resource-id="com.android.settings:id/title" class="android.widget.TextView" package="com.android.settings" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[48,200][1032,320]" />
+    <node index="1" text="Offscreen" resource-id="com.android.settings:id/hidden" class="android.widget.TextView" package="com.android.settings" content-desc="" clickable="true" enabled="true" bounds="[0,2500][1080,2600]" />
+  </node>
+</hierarchy>"#
+
+    let screen = ScreenSize { width: 1080, height: 2400 }
+    let nodes = parse_uiautomator_xml(xml, screen)
+    assert nodes.len() == 2
+    assert nodes[0].stable_id == "node_001"
+    assert nodes[0].depth == 0
+    assert nodes[1].stable_id == "node_002"
+    assert nodes[1].depth == 1
+    assert nodes[1].text == .Some("Wi-Fi")
+    assert nodes[1].resource_id == .Some("com.android.settings:id/title")
+    assert nodes[1].visibility_pct == 100.0
+    assert uiautomator_rotation(xml) == 0
+    assert uiautomator_package(xml, screen) == .Some("com.android.settings")
+
+    let formatted = format_screen_compact(nodes)
+    assert formatted.element_count == 1
+    assert formatted.elements == "[1] TextView \"Wi-Fi\" @540,260"
+}
+
+test "uiautomator parses single-quoted attributes and xml entities" {
+    let xml = "<hierarchy rotation='1'>\n  <node class='android.widget.Button' text='Search &quot;Coffee&quot; &amp; Tea &apos;Hot&apos;' content-desc='Open &lt;Menu&gt; &#65; &#x42;' clickable='true' enabled='true' bounds='[10,20][210,120]' />\n</hierarchy>"
+    let screen = ScreenSize { width: 1080, height: 2400 }
+    assert uiautomator_rotation(xml) == 1
+    let nodes = parse_uiautomator_xml(xml, screen)
+    assert nodes.len() == 1
+    assert nodes[0].text == .Some("Search \"Coffee\" & Tea 'Hot'")
+    assert nodes[0].content_desc == .Some("Open <Menu> A B")
+    assert nodes[0].bounds == Bounds { left: 10, top: 20, right: 210, bottom: 120 }
+}
+
+test "uiautomator parses android 16 drawing-order with parent-kept guard" {
+    let xml = r#"<hierarchy rotation="0">
+  <node class="android.widget.FrameLayout" drawing-order="1" bounds="[0,0][1080,2400]">
+    <node class="android.widget.Button" text="Bottom" drawing-order="2" clickable="true" enabled="true" bounds="[0,0][500,100]" />
+    <node class="android.widget.Button" text="Top" drawing-order="5" clickable="true" enabled="true" bounds="[0,0][500,100]" />
+    <node class="android.widget.Button" text="Zero" drawing-order="0" clickable="true" enabled="true" bounds="[0,100][500,200]" />
+  </node>
+  <node class="android.widget.FrameLayout" bounds="[0,0][0,0]">
+    <node class="android.widget.Button" text="Orphan" drawing-order="3" clickable="true" enabled="true" bounds="[0,200][500,300]" />
+  </node>
+</hierarchy>"#
+
+    let nodes = parse_uiautomator_xml(xml, ScreenSize { width: 1080, height: 2400 })
+    assert nodes.len() == 5
+    assert nodes[0].drawing_order == .None
+    assert nodes[1].drawing_order == .Some(2)
+    assert nodes[2].drawing_order == .Some(5)
+    assert nodes[3].drawing_order == .None
+    assert nodes[4].text == .Some("Orphan")
+    assert nodes[4].drawing_order == .None
+}
+
+test "uiautomator handles unicode hangul entities and password redaction" {
+    let xml = r#"<hierarchy rotation="0">
+  <node class="android.widget.LinearLayout" package="com.example.kr" bounds="[0,0][1080,2400]">
+    <node class="android.widget.TextView" package="com.example.kr" text="설정" content-desc="와이파이 연결" clickable="true" enabled="true" bounds="[40,100][540,220]" />
+    <node class="android.widget.Button" package="com.example.kr" text="&#xD55C;&#xAE00; &#44160;&#49353;" clickable="true" enabled="true" bounds="[40,240][540,360]" />
+    <node class="android.widget.EditText" package="com.example.kr" text="s3cret" content-desc="PIN" password="true" clickable="true" focusable="true" enabled="true" bounds="[40,400][540,520]" />
+  </node>
+</hierarchy>"#
+
+    let nodes = parse_uiautomator_xml(xml, ScreenSize { width: 1080, height: 2400 })
+    assert nodes.len() == 4
+    assert nodes[1].text == .Some("설정")
+    assert nodes[2].text == .Some("한글 검색")
+    assert nodes[3].text == .None
+    assert nodes[3].content_desc == .None
+    assert nodes[3].flags.password == .Some(true)
+}

@@ -1,0 +1,78 @@
+---
+title: "Shell"
+description: "최후의 수단으로 Lusor Phone에서 제한된 Android 셸 명령을 실행합니다."
+---
+
+`POST …/shell`은 Lusor Phone에서 Android 셸 명령 하나를 실행합니다. [직접 동작](/ko/interact/direct)으로 해결할 수 없을 때만 사용하세요.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/shell \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "command": "input keyevent 224" }'
+```
+
+```python Python
+import os, requests
+
+URL = f"https://api.lusor.ai/v1/workspaces/{os.environ['WS']}/devices/{os.environ['DEVICE']}/shell"
+r = requests.post(URL, headers={"X-Api-Key": os.environ["LUSOR_API_KEY"]},
+                  json={"command": "input keyevent 224"})
+print(r.status_code, r.json())
+```
+
+```javascript Node.js
+const URL = `https://api.lusor.ai/v1/workspaces/${process.env.WS}/devices/${process.env.DEVICE}/shell`;
+const r = await fetch(URL, {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.LUSOR_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({ command: "input keyevent 224" }),
+});
+console.log(r.status, await r.json());
+```
+
+</CodeGroup>
+
+`command`는 1자에서 4096자 사이입니다.
+
+## 출력 없음
+
+응답은 명령이 실행되었는지 여부만 알려줍니다. 명령의 출력은 **포함하지 않습니다**.
+
+| 필드 | 의미 |
+| --- | --- |
+| `ok` | 명령이 성공적으로 실행되었는지 여부입니다. |
+| `status` | 명령의 상태입니다. |
+| `commandId` | 이 명령의 ID입니다. |
+| `durationMs` | 소요 시간이며, 알 수 있는 경우에만 제공됩니다. |
+
+명령의 효과를 확인하려면 `state` 또는 `screenshot` [직접 동작](/ko/interact/direct)으로 화면을 읽으세요.
+
+## 거부되는 명령
+
+모든 명령은 전송되기 전에 거부 패턴 목록과 대조하여 검사됩니다. 거부된 명령은 `403`과 `error: "denied"`, 그리고 사유를 명시한 메시지를 반환합니다. 해당 명령은 휴대폰에 전달되지 않습니다.
+
+명령의 어느 위치에서든 거부되는 항목:
+
+- 셸 연산자: `|`, `;`, `&`, `$(` 및 백틱. 요청당 명령 하나만 보내세요.
+
+거부되는 명령에는 다음이 포함됩니다:
+
+- 휴대폰 재시작 또는 초기화(`reboot`, `wipe`, 공장 초기화) 및 전원 상태 변경.
+- `su`, 그리고 `bash` 또는 `busybox` 같은 다른 셸 실행.
+- 재귀 삭제(어떤 형태의 `rm -r`든), 원시 디스크 쓰기, 포맷, 시스템을 쓰기 가능으로 다시 마운트.
+- 패키지 설치(`pm install`), Lusor 앱 제거.
+- 읽기 전용 시스템 속성, 전역 설정 또는 콘텐츠 프로바이더 변경, 원시 서비스 호출.
+- `nc`, `telnet`, `ssh` 같은 네트워크 도구.
+
+목록은 늘어날 수 있습니다. 어떤 명령이든 `403`을 처리하도록 구현하세요.
+
+## 감사
+
+실행되었든 거부되었든 모든 시도는 워크스페이스, API 키, 휴대폰, 전체 명령과 함께 기록됩니다. 명령에 비밀 정보를 넣지 마세요.
+
+## 과금
+
+Lusor Phone에서 API 키를 사용하는 셸 명령은 다른 직접 동작과 마찬가지로 Lusor Phone 분을 사용하며, 동일한 `402`, `409`, `503` 오류로 거부될 수 있습니다. [Lusor Phone 분](/ko/billing/credits-and-minutes#lusor-phone-분)을 참고하세요.

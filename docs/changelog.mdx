@@ -4,6 +4,43 @@ description: "New features and changes in the Lusor app, the API, Lusor Phones a
 rss: true
 ---
 
+<Update label="December 24, 2026" description="December 24" tags={["API", "MCP", "SDK", "Cloud Phones"]} rss={{ title: "December 24, 2026", description: "Read-to-Mobile Data APIs launch with 23 live /v1/data/* endpoints across 9 platforms on api.lusor.ai, mcp.lusor.ai (167 OpenAPI paths), and @lusor/sdk@2.3.0. Includes 17 Tier 1 fast HTTP endpoints at 1 to 2 credits, 6 Tier 2 dual-platform stealth mobile browser endpoints at 5 credits, and automatic Cloud iPhone Safari routing with Cloud Android overflow.", date: "2026-12-24" }}>
+## Read-to-Mobile Data APIs
+
+**23 `/v1/data/*` endpoints across 9 platforms are live on `api.lusor.ai`, `mcp.lusor.ai` (167 OpenAPI paths), and `@lusor/sdk@2.3.0` on npm.**
+
+- Requests hold no phone session and bill 0 phone minutes. Blocks, timeouts, and invalid inputs charge 0 credits.
+- Responses cache for 5 to 15 minutes and include `webUrl` and `appUrl` handoff links so you can move directly into [`/v1/interact`](/interact) or [`/v1/scrape`](/core/scrape) when a workflow needs live phone control.
+
+## Tier 1 fast HTTP endpoints
+
+**17 Tier 1 endpoints return structured JSON over fast HTTP for 1 to 2 credits per request.**
+
+- **Apple App Store:** `search`, `app`, `charts`, and `reviews`.
+- **Google Play:** `search`, `app`, and `reviews`.
+- **Google Maps:** `search`.
+- **YouTube:** `search`, `video`, `channel`, and `comments` at 1 credit, and `transcript` at 2 credits.
+- **TikTok:** `profile` and `video` at 1 credit.
+- **Amazon:** `product` and `search` at 2 credits.
+
+## Tier 2 stealth mobile browser endpoints
+
+**6 Tier 2 endpoints run through a dual-platform stealth mobile browser for 5 credits per request.**
+
+- **Google Shopping:** `search`.
+- **TikTok:** `search` with duration, hashtags, music, and author stats.
+- **X:** `profile` and recent posts.
+- **Instagram:** `profile` and recent grid posts.
+- **Amazon:** `stealth-product` and `stealth-search`.
+
+## Dual-platform Tier 2 routing
+
+**Pass `platform: "auto" | "ios" | "android"` (default `"auto"`) on Tier 2 endpoints to control browser routing.**
+
+- `"auto"` routes to Cloud iPhone Safari (about 2.5 to 4.9 seconds live in production) and overflows in parallel to Cloud Android during concurrent bursts.
+- Every Tier 2 response reports the executed platform in `platform: "ios" | "android"`.
+</Update>
+
 <Update label="December 21, 2026" description="December 19 to 21" tags={["Cloud Phones", "MCP", "Dashboard", "Agents", "API", "Pi", "Community"]} rss={{ title: "December 21, 2026", description: "Lusor Ambassadors and Affiliates are now in the Resources menu. Pay-as-you-go US Cloud Android at 20 credits per powered-on minute, keyless Android OAuth on remote MCP, single-phone Cloud iPhone Cancel and IPA-size Internet GB billing, eligible GitHub bonus at zero credits, BrowseApps directory with Markdown and copyable install commands, Devices search and filter, automated Free account deletion after request, and @lusor/pi-phone-use 0.3.4.", date: "2026-12-21" }}>
 ## Ambassadors and Affiliates
 

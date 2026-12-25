@@ -2,7 +2,7 @@
 
 Phone use for [Pi](https://pi.dev). Turn mobile apps into agent-ready data. Scrape, crawl and interact with mobile app data on iOS and Android devices through [Lusor](https://lusor.ai), or on a phone attached to your own computer.
 
-![Lusor phone use for Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.0/assets/preview.png)
+![Lusor phone use for Pi](https://unpkg.com/@lusor/pi-phone-use@0.5.1/assets/preview.png)
 
 ## Install
 
@@ -12,23 +12,19 @@ Phone use for [Pi](https://pi.dev). Turn mobile apps into agent-ready data. Scra
 pi install npm:@lusor/pi-phone-use
 ```
 
-### Pi Roam Desktop 1.10.0
+### Pi Roam Desktop
 
-`@lusor/pi-phone-use` also includes a native Pi Roam 1.10.0 plugin (`lusor.phone-use`) in `roam/` with zero runtime dependencies outside Pi Roam and Node built-ins.
+`@lusor/pi-phone-use` includes a native Pi Roam plugin (`lusor.phone-use`) in `roam/` with zero runtime dependencies outside Pi Roam, React, and Node built-ins.
 
-Install from a local checkout without running `npm install`:
+1. Open **Plugins** in Pi Roam Desktop and click **Add plugin**.
+2. Paste `https://github.com/lusor-ai/lusor@pi-roam` into the **Source** box.
+3. Click **Look up**, then click **Install** and apply plugin changes.
 
-```bash
-git clone https://github.com/lusor-ai/lusor.git
-```
+Pi Roam Desktop bundles Node without `npm`. Use `npm:@lusor/pi-phone-use` for Pi CLI and Node or server Pi Roam setups that include `npm`, and use `https://github.com/lusor-ai/lusor@pi-roam` in the Pi Roam Desktop UI so installation runs over `git` with zero `npm` calls.
 
-In Pi Roam Desktop, open **Plugins**, choose **Add plugin**, and select the `packages/pi` folder (or `packages/pi/roam` directly). From a terminal, run:
+To install from a local checkout instead, clone `https://github.com/lusor-ai/lusor.git` and point **Add plugin** **Source** at `packages/pi/roam` (or run `pi-roam plugin install ./lusor/packages/pi/roam`).
 
-```bash
-pi-roam plugin install ./lusor/packages/pi
-```
-
-Once Pi Roam resolves scoped npm packages directly, you can also install it with `npm:@lusor/pi-phone-use`. After applying plugin changes, toggle individual tools under workspace **Lusor** settings and open **Live View** from a session side pane to watch Lusor Cloud runs or local Android phones, Android Emulators, iOS Simulators, and WebDriverAgent iPhones beside the conversation. See [roam/README.md](roam/README.md) for the Pi Roam tool namespace (`lusor__phone_use__tools`) and details.
+After applying plugin changes, toggle individual tools under workspace **Lusor** settings and open **Live View** from a session side pane to watch Lusor Cloud runs or local Android phones, Android Emulators, iOS Simulators, and WebDriverAgent iPhones beside the conversation. See [roam/README.md](roam/README.md) for the Pi Roam tool namespace (`lusor__phone_use__tools`) and details.
 
 ## Set up
 

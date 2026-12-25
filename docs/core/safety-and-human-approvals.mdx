@@ -117,11 +117,12 @@ try {
 
 ### How the `authenticated-purchase` Kit checks checkout approvals
 
-The [`authenticated-purchase`](https://github.com/lusor-ai/lusor/tree/main/kits/authenticated-purchase) Kit demonstrates a runner-side validation pattern for checkout approval replies:
+The [`authenticated-purchase`](https://github.com/lusor-ai/lusor/tree/main/kits/authenticated-purchase) Kit on `github.com/lusor-ai/lusor` (`main`) demonstrates a runner-side validation pattern for checkout approval replies:
 
 1. **Prompt-guided pause format.** The Kit prompt asks the agent to stop before tapping **Place your order** and send only a strict raw JSON object in USD (`{"type":"checkout_approval","currency":"USD","item":"...","itemPriceUsd":7.98,"taxUsd":0.70,"totalUsd":8.68}`) with no surrounding prose, no markdown fences, and no extra keys.
-2. **Strict runner validation.** The Kit's `run.ts` polls `session.status()`, reads `hitl_requested` from `session.events()`, and validates that the payload has exact keys `type` (`"checkout_approval"`), `currency` (`"USD"`), non-empty `item`, and valid non-negative USD numbers for `itemPriceUsd`, `taxUsd`, and `totalUsd`, with `totalUsd` at or below `MAX_TOTAL_USD`.
-3. **Fail-closed decline and explicit human confirmation.** Any prose, markdown fences, missing or unexpected keys, non-USD currency, or over-cap `totalUsd` causes the runner to reply with an automatic decline instructing the agent to cancel checkout. When validation passes, the runner displays the verified item, price, tax, and total and sends approval through `session.answer()` only after the human types `approve`.
+2. **Strict runner validation.** The Kit's `run.ts` polls `session.status()`, reads `hitl_requested` from `session.events()`, and classifies each question as either a recognized checkout approval attempt or an ordinary non-checkout question. For recognized checkout attempts, the runner rejects duplicate JSON keys, surrounding prose, markdown fences, missing or unexpected keys, non-`"checkout_approval"` `type`, non-`"USD"` `currency`, empty `item`, and invalid or negative USD amounts for `itemPriceUsd`, `taxUsd`, and `totalUsd`, and checks that `totalUsd` is at or below `MAX_TOTAL_USD`.
+3. **Fail-closed decline for checkout attempts and explicit human confirmation.** Any malformed recognized checkout attempt (including duplicate keys, prose, markdown fences, missing or unexpected keys, invalid fields, or non-USD currency) or over-cap `totalUsd` fails closed. The runner replies automatically with a decline instructing the agent to cancel checkout (`cancelled_by_human`). When validation passes, the runner displays the verified item, price, tax, and total and sends approval through `session.answer()` only after the human types `approve`.
+4. **Ordinary non-checkout questions.** Non-checkout `hitl_requested` pauses (such as clarifying an item option or sign-in step) are not auto-declined. The runner prompts the human in the terminal. A blank reply or `cancel` sends a cancellation reply, while any other reply is forwarded wrapped with an explicit reminder that the reply is not order approval and the agent must still pause with only the strict raw JSON object on the final checkout screen.
 
 Runner validation controls only the reply your code sends to `session.answer()`; it does not convert a prompt checkpoint into a hard runtime block on the phone. Always review the live screen or recording and use narrow Vault scopes and spending limits for any transactional flow.
 
@@ -179,4 +180,4 @@ Hosted agent sessions on a phone record by default, while sessions without an ag
   </Card>
 </CardGroup>
 
-Last updated: 2026-12-18
+Last updated: 2026-12-23

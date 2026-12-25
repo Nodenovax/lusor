@@ -1,0 +1,52 @@
+---
+title: "읽기 모드와 페이지 길이"
+sidebarTitle: "읽기 모드"
+description: "스크레이프가 페이지의 각 화면을 읽는 방식과 페이지를 얼마나 아래까지 읽는지 설명합니다."
+---
+
+스크레이프는 주소가 도달하는 페이지를 위에서 아래로 읽습니다. `read`는 각 화면을 읽는 방식을 정하고, `maxScreens`는 읽을 화면 수를 정합니다.
+
+## 읽기 모드
+
+| `read` | 각 화면을 읽는 방식 |
+| --- | --- |
+| `"hybrid"` | 기본값입니다. 휴대폰의 접근성 트리를 읽고 화면 이미지와 대조합니다. 페이지가 끝나는 위치는 이미지가 판단합니다. |
+| `"screen"` | 베타. 화면 이미지만 읽습니다. 이미지에 표시되지 않는 행이나 레이블은 볼 수 없습니다. |
+| `"tree"` | Scrape와 Crawl에서는 `400 bad_request`로 거부됩니다. 페이지가 끝나는 위치를 이미지가 판단하기 때문입니다. Agent에서는 허용되며, 기존 작업에 대한 Interact 턴에서도 허용됩니다. |
+
+트리를 읽을 때 문제가 발생하는 것으로 알려진 앱은 이미지에서 읽습니다.
+
+## 페이지 전체 읽기
+
+주소에 도달한 후 스크레이프는 페이지를 끝까지 스크롤하고 전체를 반환합니다. 각 이동은 한 화면 전체를 스크롤합니다. 온전히 표시된 마지막 행이 다음 화면의 첫 행이 됩니다.
+
+`maxScreens`는 첫 화면을 포함해 읽는 범위를 제한합니다. 기본값은 `10`이며 최대 `50`입니다. `"maxScreens": 1`은 주소가 도달한 화면만 읽습니다.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/scrape \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "app://settings/privacy-&-security",
+    "formats": ["markdown", { "type": "screenshot", "fullPage": true }],
+    "maxScreens": 20
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const doc = await lusor.scrape("app://settings/privacy-&-security", {
+  formats: ["markdown", { type: "screenshot", fullPage: true }],
+  maxScreens: 20,
+});
+console.log(doc.metadata.screensRead, doc.metadata.reachedEnd, doc.screenshots?.length);
+```
+
+</CodeGroup>
+
+`metadata.screensRead`는 읽은 화면 수를 나타냅니다. `maxScreens`가 먼저 읽기를 중단하면 `metadata.reachedEnd`는 `false`가 되므로 아래에 행이 남아 있을 수 있습니다. 스크롤되지 않는 페이지는 한 화면입니다.

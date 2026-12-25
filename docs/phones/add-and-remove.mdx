@@ -3,9 +3,9 @@ title: "Add and remove Lusor Phones"
 description: "Add Lusor Phones to your Phone plan, or remove one, with a price preview first."
 ---
 
-You can add Lusor Cloud Android phones and, when host seats are available, Cloud iPhones with the API. Single-phone removal and wipe-and-reset progress apply to Cloud Android phones only. Each change is two calls: a **preview** that quotes the price and changes nothing, then a **confirm** that applies that exact quote.
+You can add, remove one at a time, wipe and reset, and restart both subscription Cloud Android phones and Cloud iPhones with the API (Cloud iPhone additions require available host seats). Adding or removing a phone is two calls: a **preview** that quotes the price and changes nothing, then a **confirm** that applies that exact quote.
 
-An API key can do this on its own workspace. In the app, only organization admins can.
+A workspace API key can do all of these on its own workspace. In the app, only organization (tenant) admins can add or remove subscription phones, and only workspace admins can wipe, reset, or restart a phone. Over remote MCP, `lusor_add_phone` (Cloud Android only), `lusor_remove_phone` (Cloud Android and Cloud iPhone), `lusor_wipe_phone` (Cloud Android and Cloud iPhone), and `lusor_install_app` require a Lusor API key and are not available on OAuth connections.
 
 <Note>
 The API changes the number of phones on an existing Phone plan. Your workspace needs an active Phone plan first. Start one from the **Phones** page in the [Lusor app](https://app.lusor.ai) with **Add phone**. Without a plan, these calls return `409 no_subscription`.
@@ -23,7 +23,7 @@ The API changes the number of phones on an existing Phone plan. Your workspace n
     | `period` | Billing period: `monthly` (default) or `annual`. |
     | `quantity` | How many Lusor Phones to add, 1 to 100 (capped by available host seats for Cloud iPhone). Default 1. |
     | `internetExitCountry` | Where the new phones' Internet traffic exits, as a lowercase two-letter country code. Default `us`. Must be one of the `rotating` countries from [`GET …/internet/locations`](/phones/internet-and-static-ip). |
-    | `internetConnection` | Cloud Android only. `persistent` (default) gives each phone a static IP where one is sold in that country. `rotating` adds the phones without one. `byop` connects each phone to one of your saved proxies. Cloud iPhone always uses rotating Lusor Internet (`byop` is rejected with `400`). |
+    | `internetConnection` | Cloud Android only. `persistent` (default) gives each phone a static IP where one is sold in that country. `rotating` adds the phones without one. `byop` connects each phone to one of your saved proxies. Cloud iPhone always uses rotating Lusor Internet (`byop` is rejected with `400`). After purchase, you can change a Cloud iPhone's rotating location (country, state, city, home or mobile network, and ASN), assign reusable Rotating proxy profiles, rotate the IP, and run Check IP. |
     | `byopProxyId` | Cloud Android with `internetConnection: "byop"` only, and required then: the id of one of your saved proxies. Rejected with `400` on Cloud iPhone. |
     | `internetExitNetwork` | Optional for Cloud Android orders with `internetConnection: "rotating"`. `home` for residential or `mobile` for carrier IP. Rejected with `400` on non-rotating orders, Cloud iPhone, or countries where mobile IP is unavailable. |
     | `internetExitState` | Optional for Cloud Android orders with `internetConnection: "rotating"`. State or region slug in lowercase letters, such as `california`, from `GET /v1/workspaces/{workspaceId}/internet/catalog`. |
@@ -96,7 +96,7 @@ Phones are always added to your organization's default workspace. A preview for 
 
 ## Remove a phone
 
-Single-phone removal through the API applies to Cloud Android phones only. Cloud iPhones cannot be removed one at a time yet; cancel the Cloud iPhone subscription in **Settings** → **Billing** in the Lusor app to remove all Cloud iPhones on that subscription.
+Single-phone removal works for both paid subscription Cloud Android phones and paid subscription Cloud iPhones. Call the REST endpoints below with a workspace API key or an organization (tenant) admin session, remove a phone in the Lusor app from **Phone settings** → **Subscription** → **Cancel** (organization admins only), or use API-key MCP `lusor_remove_phone` (not available on OAuth connections). Pay-as-you-go Cloud Android uses `DELETE /v1/workspaces/{workspaceId}/devices/{deviceId}/payg` instead.
 
 <Steps>
   <Step title="Preview">
@@ -115,7 +115,9 @@ Single-phone removal through the API applies to Cloud Android phones only. Cloud
 Removing a phone erases it. Its apps and data cannot be recovered.
 </Warning>
 
-A removal is refused with `409 device_busy` while a session is running on the phone, including a session that started after the preview. The plan's last phone cannot be removed this way (`409 last_phone`). Cancel the plan in billing management instead.
+Removing a single paid Cloud iPhone works for both multi-phone subscriptions and a sole (1-of-1) Cloud iPhone. If that Cloud iPhone is the only item on its billing subscription, the quote returns `totalAtRenewal: 0` and confirming cancels that subscription immediately. If the subscription also includes other paid items, only the Cloud iPhone is removed and the remaining items keep renewing (shown in `totalAtRenewal`). In both cases, confirming credits the unused rest of the current period to your account balance and erases and releases that exact phone. On Cloud Android, removing the plan's last phone still returns `409 last_phone`; cancel the Phone plan in **Settings** → **Billing** instead.
+
+A removal is refused with `409 device_busy` while a session, live view, or maintenance operation (reset or restart) is active on the phone, including one that started after the preview. Comped Cloud iPhones cannot be cancelled from self-serve billing (`409 billing_exempt`), and crypto-prepaid phones cannot be removed through subscription billing.
 
 ## The quote
 
@@ -151,19 +153,31 @@ Amounts are in US cents.
 | `409` | `checkout_open` | A checkout is still open. |
 | `409` | `payment_pending` | A payment on the plan is unpaid. |
 | `409` | `preview_expired` | The quote expired, is unknown, or the plan changed since. Preview again. |
-| `409` | `device_busy` | A session is running on the phone. |
+| `409` | `device_busy` | A session, live view, or maintenance operation (reset or restart) is active on the phone. |
 | `409` | `device_releasing` | The phone is already being removed. |
-| `409` | `last_phone` | The plan's last phone. Cancel the plan instead. |
+| `409` | `last_phone` | The plan's last Cloud Android phone. Cancel the Phone plan in **Settings** → **Billing** instead. A sole paid Cloud iPhone can be removed directly through single-device removal. |
+| `409` | `billing_exempt` | This Cloud iPhone is comped and cannot be cancelled from self-serve billing. |
 | `409` | `billing_conflict` | The plan needs attention from support. |
 | `404` | `device_not_found` | No Lusor Phone on this workspace's plan has that id. |
 
 Nothing is charged or removed when a call returns one of these errors.
 
-## Wipe-and-reset progress
+## Wipe and reset
 
-A Cloud Android Lusor Phone can be wiped back to a fresh state from its settings in the app. The API can follow the progress but cannot start a wipe. Wiping and resetting a Cloud iPhone is not available yet.
+Both subscription Cloud Android phones and Cloud iPhones can be wiped and reset back to a fresh state (not pay-as-you-go Cloud Android, which uses `DELETE .../payg`). Wiping erases apps, logins, and data and returns a fresh phone while keeping the device ID and Lusor Internet settings.
+
+- **REST API:** A workspace API key (or a workspace admin session) can start a wipe with `POST /v1/workspaces/{workspaceId}/devices/{deviceId}/reset` (returns `202` with `state: "accepted"` and `attempt`) and follow progress with `GET /v1/workspaces/{workspaceId}/devices/{deviceId}/reset`.
+- **Dashboard:** Workspace admins open **Phone settings** → **Danger Zone** → **Wipe & Reset** → **Wipe Device**.
+- **MCP:** `lusor_wipe_phone` requires a Lusor API key (not available on OAuth connections) and supports both Cloud Android and Cloud iPhone through a two-call phone-name confirmation flow.
+
+A wipe request is refused while a session, live view, restart, or active reset is running (`409 device_busy` or `409 reset_in_progress`).
 
 ```bash
+# Start a wipe (returns 202)
+curl -X POST https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/reset \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+
+# Follow progress
 curl https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/reset \
   -H "X-Api-Key: $LUSOR_API_KEY"
 ```
@@ -176,14 +190,17 @@ curl https://api.lusor.ai/v1/workspaces/$WS/devices/$DEVICE/reset \
 | `internet` | How the phone's Internet connection was restored afterwards: `status` is `bound`, `needs_proxy_reassign`, `held` or `failed`. `null` before a wipe has run. |
 | `requested_at`, `finished_at` | Timestamps. |
 
-A phone that is not a Lusor Phone returns `409 not_managed_phone`.
+A phone that is not a subscription Cloud Android or Cloud iPhone returns `409 not_managed_phone`.
+
+## Restart a phone
+
+Restarting is available for Cloud Android (subscription and pay-as-you-go) and Cloud iPhone. Workspace admins can restart a phone in **Phone settings** → **Danger Zone** → **Restart** → **Restart Device**, and workspace API keys can start and track a restart with `POST /v1/workspaces/{workspaceId}/devices/{deviceId}/restart` (`202`) and `GET /v1/workspaces/{workspaceId}/devices/{deviceId}/restart`.
 
 ## Only in the app
 
 These changes are made by someone signed in to the [Lusor app](https://app.lusor.ai). They are not part of the API:
 
-- Starting a Phone plan, and cancelling it.
+- Starting a Phone plan, and cancelling the Phone plan for the last Cloud Android phone.
 - Adding or removing your own iPhone.
-- Wiping and resetting a Cloud Android Lusor Phone (admins only).
-- Renaming a phone, or moving it to another workspace.
-- Saving your own proxies, moving an existing phone onto one, and replacing a static IP. Changing a phone's Internet location or turning its static IP on or off works with an API key. See [Lusor Internet](/phones/internet-and-static-ip).
+- Renaming a phone, or moving a phone to another workspace (Cloud iPhones cannot be moved to another workspace yet).
+- Saving your own proxies, moving an existing Cloud Android phone onto one, and replacing a static IP. Changing a phone's rotating Lusor Internet location works with an API key on both Cloud Android and Cloud iPhone; turning a static IP on or off works with an API key on Cloud Android. See [Lusor Internet](/phones/internet-and-static-ip).

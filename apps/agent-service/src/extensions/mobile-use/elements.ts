@@ -16,21 +16,38 @@ export const IOS_SET_VALUE_UNAVAILABLE =
   "(the value decreases); read the wheel's value after each tap.";
 export const IOS_SET_VALUE_UNAVAILABLE_DETAILS = { error: true, reason: "set_value_unavailable", platform: "ios" };
 
+function isTextBlock(block: unknown): block is { type: "text"; text: string } {
+  return (
+    typeof block === "object" &&
+    block !== null &&
+    "type" in block &&
+    block.type === "text" &&
+    "text" in block &&
+    typeof block.text === "string"
+  );
+}
+
+function toolResultContent(result: unknown, headed?: string): unknown[] {
+  if (!result || typeof result !== "object" || !("content" in result)) return [];
+  const all = result.content;
+  if (!Array.isArray(all)) return [];
+  const lead = all[0];
+  return headed !== undefined && isTextBlock(lead) && lead.text === headed ? all.slice(1) : all;
+}
+
 export function firstToolResultText(result: unknown, headed?: string): string {
   if (typeof result === "string") return result;
-  if (!result || typeof result !== "object") return "";
-  const all = (result as { content?: unknown }).content;
-  if (!Array.isArray(all)) return "";
-  const lead = all[0] as { type?: unknown; text?: unknown } | undefined;
-  const content = headed !== undefined && lead?.type === "text" && lead.text === headed ? all.slice(1) : all;
-  const firstText = content.find(
-    (block): block is { type: "text"; text: string } =>
-      Boolean(block) &&
-      typeof block === "object" &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string",
-  );
+  const firstText = toolResultContent(result, headed).find(isTextBlock);
   return firstText?.text ?? "";
+}
+
+export function allToolResultText(result: unknown, headed?: string): string {
+  if (typeof result === "string") return result;
+  const texts: string[] = [];
+  for (const block of toolResultContent(result, headed)) {
+    if (isTextBlock(block)) texts.push(block.text);
+  }
+  return texts.join("\n");
 }
 
 export const FILE_EXTENSION_VALUE = /^\.[A-Za-z0-9]{1,8}(?:\.[A-Za-z0-9]{1,8})?$/;

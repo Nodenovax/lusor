@@ -1,0 +1,5 @@
+Package {
+    name: "lusor_blood"
+    version: "0.1.0"
+    entry: "lusor_blood.main"
+}

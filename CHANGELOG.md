@@ -4,10 +4,53 @@ Full release notes are on [GitHub Releases](https://github.com/lusor-ai/lusor/re
 The SDK keeps its own changelog in [`packages/sdk/CHANGELOG.md`](packages/sdk/CHANGELOG.md),
 with the same versions as [`@lusor/sdk`](https://www.npmjs.com/package/@lusor/sdk) on npm.
 
+## 0.7.9 (2026-12-25)
+
+### Added
+
+- **Native Rust crates and CLI (`crates/lusor-format`, `crates/lusor-drivers`, `crates/lusor-cli`, MIT).** Added a zero-`unsafe` MIT Cargo workspace with `@lusor/format` parity (`wasm32` clean), Android `adb`/`uiautomator` and iPhone WDA drivers, and a `3.75 MiB` static `lusor` CLI binary (`1.17 ms` median cold `--version` startup).
+- **Experimental Blood port and 3-way benchmarks (`experimental/lusor-blood/`, MIT).** Added a pure Blood (`0.0.22`) pre-alpha port of the deterministic Lusor Local core (`1.25 MiB` stripped binary, `1.04 ms` cold start) with reproducible TypeScript vs Rust vs Blood benchmarks and byte-exact SHA-256 parity.
+- **Raycast extension (`integrations/raycast/`, MIT).** Added the open-source macOS Raycast extension on `@lusor/sdk@2.3.0` with live task steps, inline screenshots, and recent tasks.
+- **Korean docs, onboarding, and examples (`docs/ko/`, `onboarding.ko.md`, `examples/**/README.ko.md`).** Added 129 Korean documentation pages with Mintlify's language switcher, Korean onboarding and 14 example guides, and the tightened 7-tool Claude Directory MCP guide (`docs/connect/claude-directory.mdx`).
+- **iPhone picker-wheel `fill` (`packages/local`, `lusor-ai@0.2.9`).** Let iPhone `fill` set `XCUIElementTypePickerWheel` values via WebDriverAgent `set_value`. [#94](https://github.com/lusor-ai/lusor/pull/94) by [@pavel-zolotov](https://github.com/pavel-zolotov).
+
+### Security
+
+- **Hybrid send guard and user-confirmed override (`packages/local`, `apps/agent-service`, `lusor-ai@0.2.9`).** Added explicit `irreversible` marking, an 8-language backstop, local BYOK confirmation checking, and closed-vocabulary single-use screen-scoped send overrides.
+
+### Fixed
+
+- **RexPhone discovery and public CI stability (`integrations/rex/`).** Prevented host `adb` daemon hangs in RexPhone device discovery and tests.
+
+## 0.7.8 (2026-12-25)
+
+### Added
+
+- **Korean skills catalog and CLI language flags (`skills/`, `kits/`, `plugins/lusor/`, `packages/cli`, `apps/agent-service`, `lusor-ai@0.2.8`).** Added Korean translations (`SKILL.ko.md`, 12 translated reference guides, and `README.ko.md`) across all 38 verified app skills, public Kits, and core plugin skills, plus `lusor skills list|install --lang en|ko` and `--lang en|ko` runtime selection.
+- **Full Korean README (`README.ko.md`, `README.md`).** Completed the 1:1 Korean `README.ko.md` with the top `English | 한국어 (Korean)` language switcher.
+- **Read-to-Mobile Data API, SDK 2.3.0, and Cloud API docs (`packages/sdk`, `packages/sdk-python`, `docs/`).** Shipped `@lusor/sdk@2.3.0`, documented the Read-to-Mobile `/v1/data/*` and dual-platform Tier 2 launch in `docs/changelog.mdx`, added the standalone read-only Claude Search MCP guide (`docs/connect/claude-search.mdx`), and synced OpenAPI and SDK types for multi-region Cloud Android locations and prepaid device routes.
+- **Community app skills (`skills-unverified/`).** Added community-contributed skills for Fossify Notes, Duolingo, and Obsidian.
+
+### Security
+
+- **Local destination check hardening (`packages/local`, `lusor-ai@0.2.8`).** Updated local destination checks (`send-guard`) to inspect enclosing clickable controls, sibling chip labels, and multi-word labelled icon buttons so suggested-reply chips trigger destination verification. Reported by [@dprolificanthropos](https://github.com/dprolificanthropos).
+
+### Fixed
+
+- **macOS and Linux Bash test stability (`packages/local`, `lusor-ai@0.2.8`).** Fixed concurrent test flakes in the local Android `adb` test suite on macOS and Linux Bash.
+
+## 0.7.7 (2026-12-24)
+
+- **Local Android Hangul/Unicode typing and foldable display sizing (`packages/local`, `packages/cli`, `lusor-ai@0.2.7`).** Local Android `adb` runs now type Korean Hangul and full Unicode via an embedded MIT clipboard helper and `KEYCODE_PASTE` (with `EXTRA_IS_SENSITIVE` marking and clipboard cleanup for Unicode secrets, while pure ASCII stays on `input text`), and refresh `wm size` on every capture so foldables update bounds mid-run without clipping.
+- **Korean app recognition and Korean README (`packages/format`, `README.ko.md`, `README.md`).** Added 9 Korean app names (Baemin, CatchTable, Coupang, KakaoMap, KakaoTalk, KORAIL, Naver, Naver Map, Olive Young) to `@lusor/format`, added `README.ko.md`, and linked it from the top of `README.md`.
+- Updated lusor doctor to show different recovery steps for offline Android devices, missing USB permissions and pending authorization. [#87](https://github.com/lusor-ai/lusor/pull/87) by [@leonhelfinger](https://github.com/leonhelfinger).
+
 ## 0.7.6 (2026-12-23)
 
 - **MIT License for root, CLI, local driver, and agent runner (`LICENSE`, `NOTICE`, `packages/cli`, `packages/local`, `apps/agent-service`).** Switched the repository root, `lusor-ai` CLI, `@lusor/local`, and `apps/agent-service` to the MIT License while keeping `BSD-3-Clause` on `apps/ios-wda`.
-- **CLI `--code-file` and Android XML parser fixes (`packages/cli`, `packages/local`, `lusor-ai@0.2.6`).** Added `--code-file` (and `-` for stdin) for multi-line `lusor interact` scripts, clarified direct-action vs snapshot field names, preserved Android `uiautomator` nodes with single-quoted attributes, and parsed Android 16+ `drawing-order` for layered visibility checks.
+- **CLI `--code-file` and snapshot field docs (`packages/cli`, `lusor-ai@0.2.6`).** Added `--code-file` (and `-` for stdin) for multi-line `lusor interact` scripts and clarified direct-action vs snapshot field names.
+- Fixed Android screen reads that skipped elements with single-quoted XML attributes. [#71](https://github.com/lusor-ai/lusor/pull/71) by [@kaustumbh7](https://github.com/kaustumbh7).
+- Added Android 16 drawing order to local screen reads so Lusor can compare overlapping controls. [#77](https://github.com/lusor-ai/lusor/pull/77) by [@kaustumbh7](https://github.com/kaustumbh7).
 - **Mobile README preview and integrations (`README.md`, `integrations/n8n/`, `skills-unverified/`).** Replaced the bare hero video URL in `README.md` with a clickable animated GIF preview for mobile web, added `n8n-nodes-lusor@0.2.0` webhook triggers, and merged new community app skills.
 
 ## 0.7.5 (2026-12-22)

@@ -9,7 +9,7 @@ Lusor bills three usage meters:
 | --- | --- | --- |
 | **Credits** | The AI model the agent uses, pay-as-you-go Cloud Android powered-on time (20 credits/min), and overage usage when Overages are on | Every agent session on any phone (your own included), powered-on pay-as-you-go Cloud Android phones, and overages |
 | **Lusor Phone minutes** | Time on monthly and annual Lusor Phone subscriptions | Agent time, interact tasks and direct API control on subscription Lusor Phones (pay-as-you-go Cloud Android meters credits directly instead) |
-| **Lusor Internet** | Network data on Lusor Phones and completed Cloud iPhone catalog app installs | Lusor Phone traffic (except subscription Cloud Android BYO proxy) and Cloud iPhone catalog app installs |
+| **Lusor Internet** | Network data on Lusor Phones and completed Cloud iPhone app installs (catalog and native App Store) | Lusor Phone traffic (except subscription Cloud Android BYO proxy) and Cloud iPhone app installs |
 
 Your plan includes a monthly amount of each. See [Pricing](https://lusor.ai/pricing) for the numbers, and **Settings → Billing** in the [Lusor app](https://app.lusor.ai) for your balance.
 
@@ -52,11 +52,11 @@ Overages are off by default on the Free plan and on by default on paid plans. Wo
 
 Lusor Internet counts the data your Lusor Phones send and receive through Lusor's connection each month. The monthly Lusor Internet GB pool is shared across your billing account (organization), not separate per workspace.
 
-Every completed Cloud iPhone catalog app install from the Dashboard, API, SDK, or MCP (`lusor_install_app`) meters its on-disk IPA size in bytes against your billing account's monthly Lusor Internet GB pool first. Once the included pool is used up, extra bytes debit credits at your plan's Internet GB overage rate ($5.00/GB on Free down to $4.40/GB on Business), respecting your **Overages** setting.
+Every completed Cloud iPhone app install meters the downloaded app's on-disk IPA size in bytes against your billing account's monthly Lusor Internet GB pool first. Once the included pool is used up, extra bytes debit credits at your plan's Internet GB overage rate ($5.00/GB on Free down to $4.40/GB on Business), respecting your **Overages** setting. This applies to both catalog app installs (from the Dashboard, REST API, SDK, or API-key MCP `lusor_install_app`, one app at a time) and native in-phone App Store installs (tapping Install in the App Store app on the phone, or agent-driven App Store installs).
 
-- **Cached apps count too.** Every completed Cloud iPhone catalog app install meters its on-disk IPA size, even on a cache hit.
+- **Cached apps count too.** Every completed Cloud iPhone app install meters its on-disk IPA size, even on a cache hit.
 - **Failed installs never charge.** Only completed installs consume pool bytes or debit credits.
-- **Receipt fields.** Completed Cloud iPhone installs return `ipaBytes` (the recorded on-disk IPA size in bytes) and `creditsUsed` (the credits debited, or `0` when covered by the included pool or when Overages are off). Both fields are `null` before completion or on failure.
+- **Receipt fields.** Completed Cloud iPhone catalog installs return `ipaBytes` (the recorded on-disk IPA size in bytes) and `creditsUsed` (the credits debited, or `0` when covered by the included pool or when Overages are off). Both fields are `null` before completion or on failure.
 
 ## When you run out
 
@@ -84,7 +84,7 @@ To finish the work, add credits, then send the agent a [new turn](/agents/send-a
 
 ### Before a Cloud iPhone app install starts
 
-Before starting a Cloud iPhone catalog app install via `POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs`, Lusor checks your billing account's remaining monthly Lusor Internet GB pool and credit balance against the app's listed size plus any active installs in flight across the billing account. An install whose projected size exceeds remaining pool headroom triggers `402` even when the pool is not yet at 0:
+Before starting a Cloud iPhone app install, whether via `POST /v1/workspaces/{workspaceId}/devices/{deviceId}/installs` (Dashboard, API, SDK, or API-key MCP `lusor_install_app`) or natively inside the in-phone App Store, Lusor checks your billing account's remaining monthly Lusor Internet GB pool and credit balance against the app's listed size (or a 100 MB floor when omitted) plus active installs in flight across the billing account. An install whose projected size exceeds remaining pool headroom triggers `402` even when the pool is not yet at 0:
 
 - `402` with `error: "internet_overages_disabled"` when projected bytes exceed your billing account's included Lusor Internet GB pool and **Overages** is turned off. Turn on Overages in **Settings → Billing** to keep installing apps.
 - `402` with `error: "credits_exhausted"` when **Overages** is on and your credit balance cannot cover the projected overage cost. Upgrade your plan or buy a credit pack in **Settings → Billing**.

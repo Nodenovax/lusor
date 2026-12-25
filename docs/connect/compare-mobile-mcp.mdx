@@ -4,7 +4,7 @@ sidebarTitle: "Compare mobile MCP servers"
 description: "Honest comparison of mobile automation MCP servers in 2026: Lusor MCP, Callstack agent-device, Mobile Next mobile-mcp, Mobilerun, and Appium appium-mcp."
 ---
 
-The best mobile automation MCP server in 2026 depends on your job: pick **Lusor MCP** (`https://mcp.lusor.ai/mcp`) for remote OAuth or API-key control of real personal and Cloud Android phones with structured app-data extraction, **Callstack `agent-device`** for React Native QA, local or cloud device automation, and Maestro replays, **Mobile Next `mobile-mcp`** for a lightweight local or cloud device bridge, **Mobilerun (`droidrun/mobilerun`)** for a Python agent stack with hosted MCP and hosted agent tasks, or **Appium `appium-mcp`** (`appium/appium-mcp`) to wrap an existing Appium test setup. Lusor combines a hosted remote MCP server (19 OAuth tools or 26 API-key tools) with the open-source local CLI (`npx lusor-ai`) and Playwright-style `page.*` scripts over one shared `InteractEngine`.
+The best mobile automation MCP server in 2026 depends on your job: pick **Lusor MCP** (`https://mcp.lusor.ai/mcp`) for remote OAuth or API-key control of real personal and Cloud Android phones with structured app-data extraction, **Callstack `agent-device`** for React Native QA, local or cloud device automation, and Maestro replays, **Mobile Next `mobile-mcp`** for a lightweight local or cloud device bridge, **Mobilerun (`droidrun/mobilerun`)** for a Python agent stack with hosted MCP and hosted agent tasks, or **Appium `appium-mcp`** (`appium/appium-mcp`) to wrap an existing Appium test setup. Lusor combines a hosted remote MCP server (20 OAuth tools or 27 API-key tools) with the open-source local CLI (`npx lusor-ai`) and Playwright-style `page.*` scripts over one shared `InteractEngine`.
 
 ## Mobile MCP servers compared
 
@@ -59,12 +59,12 @@ npx lusor-ai scrape app://settings --formats markdown
 
 For web, Desktop, and mobile clients (Claude, ChatGPT, Grok, Perplexity), add `https://mcp.lusor.ai/mcp` as a custom connector or install Lusor from [ChatGPT's app directory](/connect/chatgpt). See [Connect an AI app](/connect) for all 16 client guides.
 
-### OAuth (19 tools) vs API key (26 tools)
+### OAuth (20 tools) vs API key (27 tools)
 
 Lusor enforces a strict tool boundary based on how the MCP client authenticates:
 
-- **Sign in with Lusor (OAuth) gives 19 tools:** `lusor_scrape`, `lusor_search`, `lusor_map`, `lusor_crawl`, `lusor_check_crawl_status`, `lusor_interact`, `lusor_interact_stop`, `lusor_agent`, `lusor_agent_status`, `lusor_agent_reply`, `lusor_stop`, `lusor_list_phones`, `lusor_get_phone`, `lusor_connect_phone`, `lusor_check_connection`, `lusor_screenshot`, `lusor_screen_state`, `lusor_phone_action`, and `lusor_report_issue`. The AI app never sees a static key, and billing, API keys, members, vault secrets, and phone purchases stay blocked.
-- **Workspace API key (`Authorization: Bearer $LUSOR_API_KEY`) gives 26 tools:** those 19 plus `lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, `lusor_install_app`, `lusor_list_app_installs`, `lusor_api_ref`, and `lusor_api_call`. On an OAuth connection, those 7 tools refuse and start nothing.
+- **Sign in with Lusor (OAuth) gives 20 tools:** `lusor_scrape`, `lusor_search`, `lusor_map`, `lusor_crawl`, `lusor_check_crawl_status`, `lusor_interact`, `lusor_interact_stop`, `lusor_agent`, `lusor_agent_status`, `lusor_agent_reply`, `lusor_stop`, `lusor_list_phones`, `lusor_get_phone`, `lusor_connect_phone`, `lusor_check_connection`, `lusor_screenshot`, `lusor_screen_state`, `lusor_phone_action`, `lusor_extra_credits`, and `lusor_report_issue`. The AI app never sees a static key, and billing, API keys, members, vault secrets, and phone purchases stay blocked.
+- **Workspace API key (`Authorization: Bearer $LUSOR_API_KEY`) gives 27 tools:** those 20 plus `lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`, `lusor_install_app`, `lusor_list_app_installs`, `lusor_api_ref`, and `lusor_api_call`. On an OAuth connection, those 7 tools refuse and start nothing.
 
 Hosted agent sessions run through Lusor MCP record video and step-by-step screenshots by default. Local CLI runs (`npx lusor-ai`) record `recording.mp4` and `steps.json` on your computer only when you pass `--record`.
 

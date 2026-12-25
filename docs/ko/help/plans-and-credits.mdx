@@ -1,0 +1,94 @@
+---
+title: "플랜과 크레딧"
+description: "각 Lusor 플랜에 포함된 내용, 크레딧으로 결제되는 항목, Lusor Phone 분, Lusor Internet, 초과 사용 및 크레딧 팩."
+---
+
+모든 워크스페이스는 플랜에 속해 있습니다. 플랜은 월간 크레딧, 연결할 수 있는 폰 수, 매월 포함되는 Lusor Phone 분과 Lusor Internet 데이터를 정합니다. 전체 비교는 [lusor.ai/pricing](https://lusor.ai/pricing)을 참고하세요.
+
+## 플랜
+
+| | Free | Hobby | Pro | Power | Scale | Business |
+| --- | --- | --- | --- | --- | --- | --- |
+| 월 가격 | $0 | $20 | $100 | $200 | $475 | $940 |
+| 월 크레딧 | 1,000 | 20,000 | 100,000 | 200,000 | 500,000 | 1,000,000 |
+| 폰 슬롯 | 1 | 5 | 25 | 100 | 250 | 500 |
+| 월 Lusor Phone 분 | 60 | 750 | 4,500 | 9,000 | 24,000 | 48,000 |
+| 월 Lusor Internet | 1 GB | 3 GB | 10 GB | 20 GB | 50 GB | 100 GB |
+| 사용자 좌석 | 1 | 1 | 1 | 1 | 3 | 10 |
+| 채팅 기록 | 7일 | 무제한 | 무제한 | 무제한 | 무제한 | 무제한 |
+
+맞춤 조건의 Enterprise 플랜도 이용할 수 있습니다. [lusor.ai/pricing](https://lusor.ai/pricing)에서 영업팀에 문의하세요.
+
+플랜을 확인하거나 변경하려면 사이드바 하단의 계정 메뉴를 열고 **Billing**을 선택한 다음 **Explore plans**를 선택하세요. **Settings** → **Plans**를 열어도 됩니다.
+
+## 크레딧으로 결제되는 항목
+
+크레딧은 AI 사용량, 종량제 Cloud Android 전원 켜짐 시간(전원 켜짐 1분당 20크레딧), 그리고 **Overages**가 켜져 있을 때 플랜에 포함된 양을 초과한 사용량을 위한 월간 잔액입니다.
+
+사용하지 않은 월간 크레딧은 다음 달로 이월되며, 최대 플랜 월간 크레딧의 절반까지입니다. 구매한 크레딧 팩 크레딧은 만료되지 않고 모든 Lusor 리소스에 사용할 수 있으며, 월간 플랜 크레딧 다음에 차감됩니다.
+
+## 폰 슬롯
+
+폰 슬롯은 워크스페이스가 연결할 수 있는 폰 수를 제한하며, 본인 폰과 Lusor Phone을 함께 계산합니다. Lusor Phone은 플랜과 별도로 청구됩니다. [Lusor Phones](/ko/help/lusor-phones)를 참고하세요.
+
+## Lusor Phone 분
+
+Lusor Phone 분은 월간 및 연간 Lusor Phone 구독의 사용 시간입니다. 에이전트 실행, interact 작업, API 키를 사용한 API 직접 제어 모두 이 분을 사용하며, 각각 초과 사용으로 넘어갈 수 있습니다. 매월 포함되며 워크스페이스의 모든 구독 Lusor Phone에서 공유됩니다. 구독 Cloud Android 또는 Cloud iPhone의 1분은 동일한 분에 한 번만 계산됩니다. 종량제 Cloud Android는 대신 크레딧에서 전원 켜짐 1분당 20크레딧을 직접 차감하며 월간 Lusor Phone 분을 소모하지 않습니다. 본인의 iPhone 또는 Android 폰에서의 시간은 이 분을 사용하지 않습니다.
+
+## Lusor Internet
+
+Lusor Internet은 Lusor Phone이 사용하는 데이터입니다. 에이전트가 실행 중이 아닐 때도 Lusor 연결을 통해 주고받는 모든 것을 계산합니다. 월간 Lusor Internet GB 풀은 워크스페이스별로 분리되지 않고 결제 계정(조직) 전체에서 공유됩니다.
+
+완료된 모든 Cloud iPhone 앱 설치는 먼저 다운로드한 앱의 디스크상 IPA 크기(바이트)를 해당 결제 계정의 월간 Lusor Internet GB 풀에서 차감한 다음, 플랜의 추가 GB 요율(Free의 $5.00/GB부터 Business의 $4.40/GB까지, **Overages** 설정을 따름)로 크레딧을 차감합니다. 이는 카탈로그 앱 설치(Dashboard, REST API, SDK 또는 API 키 MCP `lusor_install_app`에서 한 번에 하나의 앱)와 폰 내 네이티브 App Store 설치(폰의 App Store 앱에서 Install 탭 또는 에이전트가 실행하는 App Store 설치) 모두에 적용되며, 캐시된 앱도 포함됩니다. 실패한 설치에는 요금이 부과되지 않습니다.
+
+자체 프록시를 통한 트래픽은 Lusor Internet 데이터를 사용하지 않으며 추가 비용이 없습니다. 프록시 제공자가 이에 대해 요금을 부과할 수 있습니다.
+
+## 초과 사용
+
+**Overages**는 플랜에 포함된 Lusor Phone 분 또는 Lusor Internet 데이터를 초과했을 때 어떻게 처리할지 결정합니다.
+
+- **Overages 켜짐:** 허용량을 초과한 사용량은 미화 1달러당 1,000크레딧으로 크레딧에서 결제됩니다.
+- **Overages 꺼짐:** Lusor는 허용량을 초과한 사용량에 대해 요금을 부과하지 않습니다. 에이전트는 허용량을 초과하여 Lusor Phone 분을 사용할 수 없습니다. API 직접 제어는 미터가 허용량 소진을 확인하는 즉시 중지됩니다. API 키가 폰을 제어하는 동안 미터는 약 5분마다 확인하므로, 그 확인 전에 전송된 명령은 무료로 폰에 도달할 수 있습니다. Lusor Phone의 인터넷은 크레딧을 추가하거나 Overages를 켤 때까지 일시 중지될 수 있습니다.
+
+Cloud iPhone 앱 설치(카탈로그 또는 폰 내 네이티브 App Store)를 시작하기 전에 Lusor는 결제 계정의 남은 월간 Lusor Internet GB 풀과 크레딧 잔액을 앱의 표시된 크기(누락된 경우 100 MB 하한)와 진행 중인 활성 설치를 합산한 값과 비교합니다. **Overages**가 꺼져 있을 때 예상 바이트가 포함된 풀을 초과하면(풀이 0에 도달하기 전이라도) Lusor는 `402 internet_overages_disabled`로 요청을 거부합니다. **Overages**가 켜져 있고 크레딧이 예상 초과분을 감당할 수 없으면 Lusor는 `402 credits_exhausted`로 거부합니다. 완료된 Cloud iPhone 카탈로그 설치는 설치 기록에 `ipaBytes`와 `creditsUsed`를 반환합니다.
+
+Overages는 Free 플랜에서 기본적으로 꺼져 있습니다. 워크스페이스 관리자는 **Billing**의 **Overages** 스위치로 켜거나 끌 수 있습니다.
+
+초과 요율은 플랜에 따라 다릅니다:
+
+| | Free | Hobby | Pro | Power | Scale | Business |
+| --- | --- | --- | --- | --- | --- | --- |
+| 추가 Cloud Android 분 | ~$0.05 | ~$0.02 | ~$0.02 | ~$0.02 | ~$0.02 | ~$0.02 |
+| 추가 Cloud iPhone 분 | ~$0.05 | ~$0.04 | ~$0.04 | ~$0.04 | ~$0.04 | ~$0.04 |
+| 추가 Lusor Internet GB | $5 | $4.90 | $4.80 | $4.70 | $4.60 | $4.40 |
+
+## 크레딧 팩
+
+크레딧이 부족할 때, 또는 Free 플랜에서 종량제 Cloud Android를 활성화하려면 플랜을 변경하지 않고 추가 크레딧을 구매할 수 있습니다. 팩은 2,500, 10,000, 50,000, 100,000, 500,000 크레딧으로 제공됩니다. 일회성 구매이며 만료되지 않고 모든 Lusor 리소스에 사용할 수 있습니다.
+
+| | Free | Hobby | Pro | Power | Scale | Business |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1,000크레딧당 가격 | $2.00 | $1.75 | $1.50 | $1.50 | $1.25 | $1.25 |
+| 2,500크레딧 입문 팩 | $5.00 | $4.38 | $3.75 | $3.75 | $3.13 | $3.13 |
+
+종량제 Cloud Android(US Android 17)는 전원 켜짐 1분당 20크레딧을 차감하며, Free에서는 최소 $5의 일회성 충전이 필요합니다(Free의 1,000크레딧당 $2.00 요율로 2,500크레딧, 약 2시간 전원 켜짐, 실효 $0.04/분). 유료 플랜은 종량제가 자동으로 활성화됩니다(포함된 월간 크레딧에서 $1당 1,000크레딧 가치로 계산하여 $0.02/분, 추가 크레딧 팩은 위의 플랜별 1,000크레딧당 요율을 따릅니다). 종량제 폰 일시 중지는 7일 동안 무료이며, 5일째부터 경고가 표시되고 7일 일시 중지 후 자동 삭제됩니다. [Lusor Phones](/ko/help/lusor-phones)를 참고하세요.
+
+팩을 구매하려면 **Billing**을 열고 **Credits** 카드에서 **Add credits**를 선택하세요. 워크스페이스 관리자가 크레딧을 구매할 수 있습니다.
+
+## 보너스 및 파트너 프로그램
+
+유료 크레딧 팩은 선택적 보너스, 승인된 크리에이터 크레딧, 현금 추천과 별개입니다:
+
+- **선택적 Social Credit Pack 보너스 크레딧.** Lusor 앱의 **Getting Started** 아래 5개 옵트인 소셜 작업에서 최대 총 650개의 선택적 보너스 크레딧을 청구할 수 있으며, 최대 325개의 즉시 크레딧이 포함됩니다(650 더하기 325가 아니며, 이전 청구는 남은 양을 줄입니다): GitHub star(총 250, 즉시 125), X follow(총 100, 즉시 50), LinkedIn follow(총 100, 즉시 50), Lusor의 고정 게시물에 대한 LinkedIn 좋아요(총 100, 즉시 50, LinkedIn 페이지 팔로우와 별개), YouTube 구독(총 100, 즉시 50). 잔액이 0이면 폰 인증에 양의 크레딧 잔액이 필요하므로 청구 가능한 즉시 작업을 먼저 청구하세요. 모든 소셜 작업은 엄격히 옵트인이며 설정 중에 자동으로 실행되지 않습니다.
+- **Ambassadors.** 승인된 크리에이터는 30일마다 하나의 자격 있는 공개 기여를 게시한 대가로 현금 대신 매월 Lusor 크레딧을 받습니다. [Ambassadors and Affiliates](/ko/ambassadors-and-affiliates)를 참고하세요.
+- **Affiliates.** 추천한 각 고객의 결제에 대해 12개월 동안 15%의 반복 현금 수수료를 크레딧 보너스 대신 받습니다. [Ambassadors and Affiliates](/ko/ambassadors-and-affiliates)를 참고하세요.
+
+## 크레딧이 소진되었을 때
+
+워크스페이스에 남은 크레딧이 없으면 에이전트는 새 작업을 받지 않고 앱은 "This workspace is out of credits."를 표시합니다. 이미 실행 중인 작업도 비용이 시작 시점의 잔액에 도달하면 중지됩니다. 플랜을 업그레이드하거나 크레딧 팩을 구매한 다음 메시지를 다시 보내세요. [Troubleshooting](/ko/help/troubleshooting#실행이-실패했거나-크레딧이-부족함)을 참고하세요.
+
+## 사용량 확인
+
+**Settings** → **Usage**를 열어 크레딧이 어디에 사용되었는지 확인하세요. **Billing**은 이번 달에 각 허용량을 얼마나 사용했는지 보여줍니다.
+
+API가 크레딧과 분을 보고하는 방식은 Developers 탭의 [Credits and minutes](/ko/billing/credits-and-minutes)를 참고하세요.

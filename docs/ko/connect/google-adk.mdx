@@ -1,0 +1,223 @@
+---
+title: "Google ADK"
+description: "McpToolset과 StreamableHTTPConnectionParams로 Streamable HTTP를 통해 Google Agent Development Kit(ADK) 에이전트를 Lusor에 연결하거나, Python 함수 도구를 등록합니다."
+---
+
+게시된 PyPI 패키지를 사용해 Google Agent Development Kit(ADK) 에이전트를 Lusor에 두 가지 방식으로 연결할 수 있습니다. `McpToolset`과 `StreamableHTTPConnectionParams`로 Lusor의 원격 Streamable HTTP MCP 서버(`https://mcp.lusor.ai/mcp`)를 연결하거나, `https://api.lusor.ai/v1`을 호출하는 `httpx` 기반의 dict 반환 Python 함수를 등록합니다.
+
+## 사전 준비
+
+- Python 3.10 이상과 `google-adk>=1.0.0`, `mcp>=1.9.0,<2.0.0`, `httpx`.
+- [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 발급한 Lusor 워크스페이스 API 키. 시크릿 매니저나 런타임 환경에서 `LUSOR_API_KEY`로 로드합니다(키를 셸 히스토리, 저장소 파일, 정적 헤더에 남기지 마세요). [인증](/ko/authentication)을 참고하세요.
+- **Phones** 아래에 연결된 휴대폰 최소 1대: 페어링된 본인 iPhone 또는 Android 휴대폰, 또는 Cloud Android나 Cloud iPhone [Lusor Phone](/ko/phones/personal-vs-cloud).
+- 모델 기반 `Runner.run_async()` 턴을 명시적으로 활성화할 때 런타임 환경에 구성된 `GOOGLE_API_KEY`, 또는 Vertex AI 환경 변수(`GOOGLE_GENAI_USE_VERTEXAI=TRUE`와 `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`).
+
+게시된 패키지를 설치합니다:
+
+```bash
+pip install "google-adk>=1.0.0" "mcp>=1.9.0,<2.0.0" httpx
+```
+
+시크릿 매니저 또는 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`(그리고 ADK 모델 턴을 실행할 때는 `GOOGLE_API_KEY` 또는 `GOOGLE_GENAI_USE_VERTEXAI=TRUE`와 `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`)를 로드합니다.
+
+## 옵션 1: Streamable HTTP를 통한 내장 `McpToolset`
+
+`StreamableHTTPConnectionParams`와 함께 사용하는 `McpToolset`은 `Authorization: Bearer <key>`를 사용해 `https://mcp.lusor.ai/mcp`에 직접 연결하며, 27개의 API 키 도구를 노출합니다(대화형 클라이언트에서 OAuth 로그인을 사용하면 20개 도구가 노출됩니다). 에이전트가 읽기 전용으로 시작하도록 `tool_filter=["lusor_list_phones", "lusor_check_connection"]`을 전달하고, `await mcp_toolset.get_tools()`를 실행해 Lusor 크레딧 0으로 검색을 확인하며, `finally`에서 항상 `await mcp_toolset.close()`를 호출하세요.
+
+```python adk_mcp_agent.py
+from __future__ import annotations
+
+import asyncio
+import os
+
+from google.adk.agents import Agent
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.adk.tools.mcp_tool import McpToolset
+from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+from google.genai import types
+
+
+async def main() -> None:
+    api_key = os.environ["LUSOR_API_KEY"].strip()
+    if not api_key:
+        raise ValueError("Set LUSOR_API_KEY in your environment.")
+
+    mcp_toolset = McpToolset(
+        connection_params=StreamableHTTPConnectionParams(
+            url="https://mcp.lusor.ai/mcp",
+            headers={"Authorization": f"Bearer {api_key}"},
+        ),
+        tool_filter=["lusor_list_phones", "lusor_check_connection"],
+    )
+
+    try:
+        # Deterministic zero-credit discovery check before any model call
+        tools = await mcp_toolset.get_tools()
+        print("Loaded scoped Lusor MCP tools:", [tool.name for tool in tools])
+
+        has_api_key = bool(os.environ.get("GOOGLE_API_KEY", "").strip())
+        has_vertex_ai = (
+            os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "").strip().lower() in {"true", "1"}
+            and bool(os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip())
+            and bool(os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip())
+        )
+        if os.environ.get("RUN_ADK") == "1" and (has_api_key or has_vertex_ai):
+            agent = Agent(
+                model=os.environ.get("ADK_MODEL", "gemini-2.5-flash"),
+                name="lusor_mobile_agent",
+                instruction=(
+                    "You control real iPhone and Android phones through Lusor MCP tools. "
+                    "Report concise, verified answers."
+                ),
+                tools=[mcp_toolset],
+            )
+            session_service = InMemorySessionService()
+            session = await session_service.create_session(app_name="lusor_adk", user_id="demo")
+            runner = Runner(agent=agent, app_name="lusor_adk", session_service=session_service)
+            content = types.Content(
+                role="user",
+                parts=[types.Part(text="Call lusor_list_phones without opening any app.")],
+            )
+            async for event in runner.run_async(
+                user_id="demo",
+                session_id=session.id,
+                new_message=content,
+            ):
+                if event.is_final_response() and event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if getattr(part, "text", None):
+                            print(part.text)
+    finally:
+        await mcp_toolset.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+에이전트가 화면 읽기나 동작을 수행할 준비가 되면 `tool_filter`를 `lusor_scrape`, `lusor_interact`, `lusor_agent`, `lusor_agent_status`처럼 정확한 도구 이름으로만 확장하세요.
+
+원격 MCP에서 `lusor_agent`는 `phone_id`, `prompt`, 선택적 `schema`, 선택적 `wait_seconds`(최대 `50`), 선택적 `max_duration_seconds`를 받습니다(`maxCredits`는 받지 않습니다). 동일한 `id`와 `wait_seconds: 50`으로 `lusor_agent_status`를 폴링해 `status`가 종료 상태(`completed`, `failed`, `cancelled`) 또는 `awaiting_human`이 될 때까지 확인하고, 폴링 용도로 `lusor_agent`를 다시 호출하지 마세요. Cloud Phone 구매 및 제거 도구는 먼저 미리보기 확인을 반환하며, `lusor_wipe_phone`은 휴대폰의 정확한 이름을 요구합니다.
+
+## 옵션 2: `httpx`를 통한 직접 Python 함수 도구
+
+Google ADK는 `Agent(tools=[...])`에 전달된 dict를 반환하는 일반 Python 함수를 직접 래핑합니다. `POST /v1/agent`에서 REST `maxCredits` 지출 상한, 기본 기기 고정, 또는 MCP 도구를 노출하지 않는 제한된 폴링이 필요할 때 직접 REST 함수 도구를 사용하세요.
+
+```python adk_lusor_tools.py
+from __future__ import annotations
+
+import os
+import time
+from typing import Any
+
+import httpx
+
+
+def build_adk_lusor_tools(api_key: str, default_device: str | None = None):
+    headers = {"X-Api-Key": api_key}
+    pinned = default_device.strip() if default_device and default_device.strip() else None
+
+    def lusor_list_devices() -> dict[str, Any]:
+        """List connected phones in the Lusor workspace."""
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=30.0,
+            follow_redirects=False,
+        ) as client:
+            response = client.get("/v1/devices")
+            response.raise_for_status()
+            return response.json()
+
+    def lusor_scrape(url: str, device: str | None = None) -> dict[str, Any]:
+        """Read one app screen as Markdown via POST /v1/scrape and bounded GET polling.
+
+        For example, app://settings/general/about is an English-language iPhone Settings path;
+        on Android or other languages, substitute an address that matches the phone.
+        """
+        payload: dict[str, Any] = {"url": url.strip(), "formats": ["markdown"]}
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/scrape", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(60):
+                status = client.get(f"/v1/scrape/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return body
+                time.sleep(2)
+            raise TimeoutError(f"Scrape {task_id} still processing")
+
+    def lusor_agent(prompt: str, max_credits: int | None = None, device: str | None = None) -> dict[str, Any]:
+        """Run an autonomous natural-language task on a phone via POST /v1/agent."""
+        payload: dict[str, Any] = {"prompt": prompt.strip()}
+        if max_credits is not None:
+            payload["maxCredits"] = max_credits
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/agent", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(120):
+                status = client.get(f"/v1/agent/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return body
+                time.sleep(2)
+            raise TimeoutError(f"Agent task {task_id} still processing")
+
+    return [lusor_list_devices, lusor_scrape, lusor_agent]
+
+
+if __name__ == "__main__":
+    key = os.environ["LUSOR_API_KEY"].strip()
+    tools = build_adk_lusor_tools(key, default_device=os.environ.get("LUSOR_DEVICE_ID"))
+    print("Registered ADK tools:", [fn.__name__ for fn in tools])
+    print("Devices:", tools[0]())
+```
+
+`X-Api-Key`가 리다이렉트를 통해 유출되지 않도록 `follow_redirects=False`를 유지하고, 워크스페이스에 휴대폰이 여러 대 있으면 선택적 `device`를 전달하며, HTTP `202` 이후에는 일치하는 `GET` 경로만 폴링하세요. `POST /v1/interact`에서는 0 기반 스냅샷 참조(`{"ref": "e0", "seq": 1}`), 0 기반 선택자, 또는 `{"x": 540, "y": 240}` 좌표를 사용합니다. 레거시 1 기반의 단순 `index` 타깃팅은 거부됩니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| `runner.run_async()` 후 프로세스가 멈춤 | `await mcp_toolset.close()`를 건너뜀 | `get_tools()`와 `runner.run_async()`를 `try ... finally: await mcp_toolset.close()`로 감싸세요. |
+| MCP 또는 REST 요청에서 `401` | `LUSOR_API_KEY`가 없거나, 취소되었거나, 형식이 잘못됨 | [app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 `LUSOR_API_KEY`를 확인하세요. MCP에는 `Authorization: Bearer`를, `/v1`에는 `X-Api-Key`를 전송하세요. |
+| `400 device_required` | 워크스페이스에 휴대폰이 여러 대 있는데 `device`를 생략함 | `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 대상 휴대폰 id를 전달하세요. |
+| MCP에서 `lusor_agent`가 `maxCredits`를 거부함 | 원격 MCP는 `maxCredits`가 아니라 `max_duration_seconds`를 사용함 | MCP에서는 `max_duration_seconds`를 전달하거나, `maxCredits`가 필요하면 Python 함수 도구 안에서 REST `POST /v1/agent`를 사용하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    27개의 API 키 MCP 도구와 읽기 전용 확인을 모두 검토합니다.
+  </Card>
+  <Card title="Python SDK" icon="code" href="/ko/sdks/python">
+    필요할 때 소스에서 타입이 지정된 Python 클라이언트를 설치합니다.
+  </Card>
+  <Card title="상호작용" icon="arrow-pointer" href="/ko/interact">
+    0 기반 스냅샷 참조와 선택자로 다중 턴 휴대폰 세션을 제어합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    REST maxCredits 지출 상한을 설정하고 휴대폰 안전 경계를 검토합니다.
+  </Card>
+</CardGroup>

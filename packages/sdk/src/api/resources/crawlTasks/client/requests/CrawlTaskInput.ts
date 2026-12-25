@@ -105,6 +105,13 @@ export interface CrawlTaskInput {
      * hours). The run's own end always shortens it further.
      */
     expiresIn?: number;
+    /**
+     * Optional HTTPS URL to receive a signed POST webhook when this run
+     * completes or fails. Must use `https://`, contain no credentials or
+     * whitespace, and target a public host. Signed with the workspace's
+     * run webhook signing secret (`lusor-signature` header).
+     */
+    callbackUrl?: string;
 }
 
 export namespace CrawlTaskInput {

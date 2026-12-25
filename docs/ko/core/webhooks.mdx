@@ -1,0 +1,447 @@
+---
+title: "웹훅"
+description: "실행별 callbackUrl 또는 /v1/webhooks 구독을 사용해 에이전트, 크롤, 스크레이프, 검색 실행이 완료될 때 서명된 HTTPS 콜백을 수신합니다."
+---
+
+Lusor는 비동기 실행이 완료되거나 실패하면 서버로 HTTPS `POST` 요청을 푸시할 수 있습니다. 두 전달 방식 모두 동일한 서명된 JSON 봉투와 헤더를 사용합니다:
+
+1. **실행별 `callbackUrl`**: `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, `POST /v1/search`(활성화된 워크스페이스)에 HTTPS URL을 전달합니다. Lusor는 워크스페이스의 아웃바운드 웹훅 서명 시크릿(`whsec_...`)으로 이 전달을 서명합니다.
+2. **워크스페이스 구독(`/v1/webhooks`)**: 일치하는 실행 종류(`agent`, `crawl`, `scrape`, `search`) 전반에서 `run.completed` 및 `run.failed` 이벤트를 수신하는 영구 HTTPS 엔드포인트를 등록합니다. 각 구독에는 자체 서명 시크릿(`whsec_...`)이 있습니다.
+
+<Note>
+`/v1/interact`는 `callbackUrl`이나 아웃바운드 실행 웹훅을 지원하지 않습니다. Interact 실행에는 동기 턴을 사용하거나 `GET /v1/interact/{id}`를 폴링하세요.
+</Note>
+
+## 실행별 `callbackUrl`
+
+`POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, `POST /v1/search`(활성화된 워크스페이스)에서 비동기 실행을 시작할 때 `callbackUrl`을 포함하세요.
+
+실행별 콜백을 검증하기 전에 `POST /v1/webhooks/signing-secret/rotate`로 워크스페이스 서명 시크릿을 한 번 초기화(또는 회전)하세요. Lusor는 `whsec_...` 시크릿을 한 번만 반환합니다:
+
+```bash
+curl -X POST https://api.lusor.ai/v1/webhooks/signing-secret/rotate \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+응답(`200`):
+
+```json
+{
+  "data": {
+    "workspaceId": "<workspace-id>",
+    "previousSecretExpiresAt": null
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+워크스페이스 서명 시크릿이 이미 존재했다면, `previousSecretExpiresAt`은 Lusor가 새 시크릿과 이전 시크릿 모두로 전달을 서명하는 24시간 중첩 기간의 종료 시점을 알려줍니다.
+
+그런 다음 실행을 시작할 때 `callbackUrl`을 전달합니다:
+
+```bash
+curl -X POST https://api.lusor.ai/v1/agent \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "In Settings, open General, then About, and read the iOS version.",
+    "callbackUrl": "https://example.com/webhooks/lusor"
+  }'
+```
+
+시작 요청은 즉시 실행 `id`와 함께 HTTP `202`를 반환합니다. 실행이 완료(`run.completed`)되거나 실패(`run.failed`)하면 Lusor는 서명된 이벤트를 `callbackUrl`로 게시합니다.
+
+## 워크스페이스 구독(`/v1/webhooks`)
+
+워크스페이스의 모든 일치 실행을 요청마다 `callbackUrl`을 반복하지 않고 하나 이상의 영구 엔드포인트로 전달받고 싶을 때 `/v1/webhooks`를 사용하세요.
+
+워크스페이스 API 키(`X-Api-Key` 또는 `Authorization: Bearer`)와 관리자 또는 멤버 대시보드 세션은 구독을 생성, 회전, 테스트, 삭제할 수 있습니다. `GET /v1/webhooks`로 구독을 나열하려면 워크스페이스 접근 권한이 필요합니다.
+
+| 엔드포인트 | 용도 | 성공 상태 |
+| --- | --- | --- |
+| `POST /v1/webhooks` | 구독을 생성하고 `signingSecret`을 한 번 반환 | `201` |
+| `GET /v1/webhooks` | 정확히 정규화된 `url`과 함께 최신순으로 구독 나열(시크릿은 절대 반환하지 않음) | `200` |
+| `DELETE /v1/webhooks/{id}` | 구독을 삭제하고 서명 시크릿 제거 | `204` |
+| `POST /v1/webhooks/{id}/rotate-secret` | 24시간 중첩 기간과 함께 새 `whsec_...` 시크릿 생성(한 번 반환) | `200` |
+| `POST /v1/webhooks/{id}/test` | 합성 서명된 `webhook.test` 전달 하나 전송(0 크레딧, 워크스페이스/호출자 쌍당 5 req/min, `data.delivered` 확인) | `200` |
+| `POST /v1/webhooks/signing-secret/rotate` | 워크스페이스 `callbackUrl` 서명 시크릿 초기화 또는 회전(24시간 중첩) | `200` |
+
+### 구독 생성
+
+`url`, 비어 있지 않은 `events` 목록(`"run.completed"`, `"run.failed"`), 선택적 `kinds` 필터(`"agent"`, `"crawl"`, `"scrape"`, `"search"`)를 전송하세요. `kinds`를 생략하면 Lusor는 네 가지 실행 종류 모두를 구독합니다.
+
+```bash
+curl -X POST https://api.lusor.ai/v1/webhooks \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "https://example.com/webhooks/lusor",
+    "events": ["run.completed", "run.failed"],
+    "kinds": ["agent", "scrape"]
+  }'
+```
+
+응답(`201`):
+
+```json
+{
+  "data": {
+    "id": "<webhook-id>",
+    "url": "https://example.com/webhooks/lusor",
+    "events": ["run.completed", "run.failed"],
+    "kinds": ["agent", "scrape"],
+    "active": true,
+    "consecutiveFailures": 0,
+    "disabledAt": null,
+    "lastError": null,
+    "createdAt": "2026-12-23T15:30:00.000Z",
+    "updatedAt": "2026-12-23T15:30:00.000Z"
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+`signingSecret`을 즉시 저장하세요. `GET /v1/webhooks`는 구독 메타데이터와 생성 시 저장된 정확히 정규화된 `url`을 반환하며, 서명 시크릿은 다시 노출하지 않습니다.
+
+### 합성 테스트 이벤트 전송
+
+폰 실행을 시작하지 않고 엔드포인트와 서명 검증을 테스트하세요:
+
+```bash
+curl -X POST "https://api.lusor.ai/v1/webhooks/$WEBHOOK_ID/test" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+응답(`200`):
+
+```json
+{
+  "data": {
+    "delivered": true,
+    "eventId": "evt_test_...",
+    "httpStatus": 200,
+    "error": null
+  }
+}
+```
+
+`POST /v1/webhooks/{id}/test`의 HTTP `200`은 Lusor가 테스트 시도를 실행했다는 의미일 뿐입니다. 엔드포인트가 `2xx` 응답을 반환했는지 확인하려면 `data.delivered === true`를 확인하고, `data.delivered`가 `false`이면 `data.httpStatus`와 `data.error`를 살펴보세요.
+
+`POST /v1/webhooks/{id}/test`는 워크스페이스/호출자 쌍당 분당 5회 요청으로 제한되며(초과 시 HTTP `429` 반환), 0 크레딧을 청구하고, 폰을 실행하지 않으며, `consecutiveFailures`, `disabledAt`, `lastError`를 변경하지 않습니다. 테스트 전달은 동일한 서명된 실행 봉투에서 `type: "webhook.test"`, `run.status: "completed"`, `run.deviceId: null`을 사용합니다. 수신자는 서명 검증 후 `event.type`을 확인하고 `event.type === "webhook.test"`를 수신 확인 전용으로 처리해야 합니다. HTTP `2xx`를 반환하고 다운스트림 워크플로 작업을 실행하거나 실행 결과를 가져오지 않고 중단하세요.
+
+### 서명 시크릿 회전
+
+다운타임 없이 구독 시크릿을 회전하세요:
+
+```bash
+curl -X POST "https://api.lusor.ai/v1/webhooks/$WEBHOOK_ID/rotate-secret" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+응답(`200`):
+
+```json
+{
+  "data": {
+    "id": "<webhook-id>",
+    "previousSecretExpiresAt": "2026-12-24T15:30:00.000Z"
+  },
+  "signingSecret": "whsec_..."
+}
+```
+
+24시간 동안(`previousSecretExpiresAt`), Lusor는 `lusor-signature`에 쉼표로 구분된 두 개의 `v1=` 서명을 포함합니다. 하나는 새 시크릿용이고 하나는 이전 시크릿용입니다. 해당 기간이 끝나기 전에 수신자를 새 시크릿으로 업데이트하세요.
+
+## URL 검증 및 이그레스 안전성
+
+Lusor는 제출 시 모든 대상 URL을 검증하고, 매 전달 전에 확인된 대상을 다시 검사합니다:
+
+- **형식 규칙**: URL은 `https://`를 사용해야 하고, 최대 2,048자여야 하며, 자격 증명이나 사용자 정보를 포함하지 않아야 하고, 공백이나 제어 문자를 포함하지 않아야 하며, 공용 호스트를 대상으로 해야 합니다. 잘못된 URL은 `callbackUrl`의 경우 `invalid_callback_url`, `/v1/webhooks`의 경우 `invalid_webhook_url`과 함께 HTTP `400`을 반환합니다.
+- **전달 이그레스 가드**: 모든 전달 시도는 DNS를 다시 확인하고, 사설, 루프백, 링크 로컬, CGNAT, 멀티캐스트, 예약 IP 주소를 차단하며, HTTP 리다이렉트를 따르지 않고, DNS 확인, TLS 연결, 응답 전반에 걸쳐 10초의 총 데드라인을 적용합니다.
+
+## 서명된 헤더 및 검증
+
+모든 웹훅 요청은 `Content-Type: application/json`, `User-Agent: Lusor-Webhooks/1.0` 및 세 개의 헤더를 포함한 HTTP `POST`입니다:
+
+| 헤더 | 의미 |
+| --- | --- |
+| `lusor-event-id` | JSON 페이로드의 최상위 `id`(`evt_...`, 테스트의 경우 `evt_test_...`)와 일치하는 전달 상관 헤더입니다. `lusor-event-id`는 HMAC 입력(이는 `lusor-timestamp`와 원시 본문만 서명함) 밖에 있으므로 `lusor-event-id`만으로 중복 제거하지 마세요. 대신 검증된 JSON 본문에서 파싱한 최상위 `id`(`event.id`)로 재시도를 중복 제거하세요. |
+| `lusor-timestamp` | 문자열 형태의 Unix 에포크 초이며, 각 전달 시도마다 새로 생성됩니다. |
+| `lusor-signature` | `whsec_...` 시크릿으로 키가 지정된 `${timestamp}.${rawBody}`의 `v1=<hex>` HMAC-SHA256입니다. 24시간 시크릿 회전 중첩 기간 동안 쉼표로 구분된 `v1=` 항목을 포함합니다. |
+
+요청을 처리하기 전에 항상 **정확한 원시 UTF-8 요청 본문**에 대해 `lusor-timestamp`(시계 오차 확인)와 `lusor-signature`를 검증하세요. 서명 검증은 페이로드 파싱, `event.type` 확인, 중복 제거를 위한 검증된 JSON 본문의 최상위 `id`(`event.id`) 기록, 잘린 결과 가져오기, 다운스트림으로 데이터 전달 전에 반드시 수행해야 합니다. 16진수 다이제스트는 상수 시간으로 비교하세요.
+
+<CodeGroup>
+
+```ts Node.js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verifyLusorWebhook(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>,
+  secret: string,
+  toleranceSeconds = 300,
+): boolean {
+  const getHeader = (name: string): string | undefined => {
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === name) return Array.isArray(v) ? v[0] : v;
+    }
+    return undefined;
+  };
+
+  const timestamp = getHeader("lusor-timestamp");
+  const sigHeader = getHeader("lusor-signature");
+  if (!timestamp || !sigHeader || !/^[0-9]{1,15}$/.test(timestamp)) return false;
+
+  const ts = Number(timestamp);
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(ts) || Math.abs(now - ts) > toleranceSeconds) {
+    return false;
+  }
+
+  const expected = createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest();
+
+  for (const part of sigHeader.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed.startsWith("v1=")) continue;
+    const hex = trimmed.slice(3);
+    if (!/^[0-9a-f]{64}$/i.test(hex)) continue;
+    const candidate = Buffer.from(hex, "hex");
+    if (candidate.length === expected.length && timingSafeEqual(candidate, expected)) {
+      return true;
+    }
+  }
+  return false;
+}
+```
+
+```python Python
+import hashlib
+import hmac
+import re
+import time
+
+
+def verify_lusor_webhook(
+    raw_body: bytes,
+    headers: dict[str, str],
+    secret: str,
+    tolerance_seconds: int = 300,
+) -> bool:
+    normalized = {k.lower(): v for k, v in headers.items()}
+    timestamp = normalized.get("lusor-timestamp", "")
+    sig_header = normalized.get("lusor-signature", "")
+    if (
+        not isinstance(timestamp, str)
+        or not isinstance(sig_header, str)
+        or not re.fullmatch(r"[0-9]{1,15}", timestamp)
+        or not sig_header
+    ):
+        return False
+
+    if abs(int(time.time()) - int(timestamp)) > tolerance_seconds:
+        return False
+
+    signed_payload = f"{timestamp}.".encode("utf-8") + raw_body
+    expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+
+    for part in sig_header.split(","):
+        token = part.strip()
+        if not token.startswith("v1="):
+            continue
+        candidate = token[3:]
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", candidate):
+            continue
+        if hmac.compare_digest(candidate.lower(), expected):
+            return True
+    return False
+```
+
+</CodeGroup>
+
+HTTP `2xx` 상태를 빠르게(10초 이내) 반환하고 무거운 다운스트림 처리는 비동기로 실행하세요. HMAC-SHA256 서명 검증이 성공한 후 다음 순서를 따르세요:
+
+1. 검증된 원시 JSON 본문을 파싱하고 `event.type`을 확인합니다. 합성 테스트 이벤트는 `run.status: "completed"`를 담고 있으므로 `event.type === "webhook.test"`는 수신 확인 전용으로 처리하세요(HTTP `2xx`를 반환하고 다운스트림 워크플로 작업을 실행하거나 실행 결과를 가져오지 않고 중단).
+2. 재시도는 **검증된 JSON 본문의 최상위 `id`**(`event.id`, 예: `evt_...`)로만 엄격히 중복 제거하고, 서명되지 않은 `lusor-event-id` 헤더만으로는 절대 중복 제거하지 마세요. `lusor-event-id`는 HMAC 입력(`lusor-timestamp`와 원시 본문만 서명함) 밖에 있습니다.
+3. 두 ID를 구분해 유지하세요. 검증된 JSON 본문의 최상위 `id`(`event.id`)는 **중복 제거 전용**으로 사용하고, 검증된 `run.kind`(허용 목록: `agent`, `crawl`, `scrape`, `search`)와 `run.id`는 **잘린 결과 `GET` 가져오기**에 사용하세요.
+
+## 페이로드 형태 및 256 KB 잘림
+
+모든 이벤트(`run.completed`, `run.failed`, `webhook.test`)는 이 JSON 봉투를 사용합니다:
+
+```json
+{
+  "id": "evt_7f4c9c2a1b3d...",
+  "type": "run.completed",
+  "createdAt": "2026-12-23T15:30:00.000Z",
+  "workspaceId": "<workspace-id>",
+  "run": {
+    "id": "8b2d4f71-...",
+    "kind": "agent",
+    "status": "completed",
+    "deviceId": "dev_01...",
+    "creditsUsed": 12,
+    "data": {
+      "version": "26.1",
+      "model": "iPhone 13 Pro Max"
+    },
+    "error": null,
+    "resultUrl": "https://api.lusor.ai/v1/agent/8b2d4f71-...",
+    "truncated": false
+  }
+}
+```
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | `string` | `lusor-event-id` 상관 헤더와 일치하는 서명된 최상위 이벤트 ID입니다. 서명 검증 후 이 파싱된 `event.id`를 중복 제거 전용으로 사용하세요. |
+| `type` | `string` | `"run.completed"`, `"run.failed"`, 또는 `"webhook.test"`. `run.status`가 `"completed"`이더라도 `"webhook.test"`는 수신 확인 전용으로 처리하세요. |
+| `createdAt` | `string` | 실행이 종료되었거나 테스트가 생성된 시점의 ISO-8601 타임스탬프입니다. |
+| `workspaceId` | `string` | 워크스페이스 UUID입니다. |
+| `run.id` | `string` | 실행 및 세션 ID입니다. 잘린 결과 `GET` 가져오기에는 허용 목록의 `run.kind`와 함께 사용하세요. |
+| `run.kind` | `string` | `"agent"`, `"crawl"`, `"scrape"`, 또는 `"search"`. |
+| `run.status` | `string` | `"completed"` 또는 `"failed"`. |
+| `run.deviceId` | `string \| null` | 대상 폰 ID이며, 합성 테스트 이벤트에서는 `null`입니다. |
+| `run.creditsUsed` | `number \| null` | 실행에 청구된 총 크레딧이며, 아직 정산되지 않았으면 `null`입니다. |
+| `run.data` | `unknown` | 완료된 실행의 결과 페이로드입니다. `run.truncated`가 `true`이면 생략됩니다. |
+| `run.error` | `object \| null` | 실패한 실행에서는 `{ "code": "...", "message": "..." }`, 완료된 실행에서는 `null`입니다. |
+| `run.resultUrl` | `string` | 전체 결과를 가져오기 위한 인증된 상태 URL(`https://api.lusor.ai/v1/{kind}/{id}`)입니다. |
+| `run.truncated` | `boolean` | 직렬화된 JSON 본문이 256 KB를 초과해 `run.data`가 생략되었을 때 `true`입니다. |
+
+### 잘린 페이로드 가져오기(> 256 KB)
+
+전체 직렬화된 JSON 본문이 **256 KB(262,144 바이트)**를 초과하면 Lusor는 `run.data`를 생략하고 `run.truncated`를 `true`로 설정합니다.
+
+인라인 웹훅 페이로드와 `GET /v1/{kind}/{id}` 상태 응답은 형태가 다릅니다:
+
+- **인라인 `event.run.data`(`run.truncated === false`)**: `agent`는 에이전트 출력 페이로드를 담고, `crawl`은 크롤 페이지 문서 배열을 담으며, `scrape`와 `search`는 정제된 문서 객체(`markdown`, `json`, `videos`, `warning`, `metadata`)를 담습니다.
+- **전체 `GET /v1/{kind}/{id}` 상태 응답(`run.truncated === true`)**: `GET /v1/agent/{id}`와 `GET /v1/crawl/{id}`는 출력이 `response.data`에 있는 상태 봉투를 반환합니다. `GET /v1/scrape/{id}`와 `GET /v1/search/{id}`는 최상위 `markdown`, `json`, `videos`, `warning`, `metadata`, `error`가 있는 상태 봉투를 반환합니다(`.data` 래퍼 없음).
+
+`lusor-signature`와 `lusor-timestamp`를 검증하고 `event.type !== "webhook.test"`를 확인한 후에는 항상 허용 목록의 `run.kind`(`"agent"`, `"crawl"`, `"scrape"`, `"search"`)와 검증된 페이로드의 `run.id`(`event.id`가 아님)를 사용해 `https://api.lusor.ai/v1/${kind}/${encodeURIComponent(id)}`로 고정된 인증 가져오기 URL을 구성하고, 리다이렉트를 비활성화하세요(JavaScript에서는 `redirect: "manual"`, Python에서는 `follow_redirects=False`, cURL에서는 `-L` 없이 `--max-redirs 0`). 검증되지 않은 `event.run.resultUrl` 문자열로 `$LUSOR_API_KEY`를 무작정 전송하지 마세요.
+
+<CodeGroup>
+
+```ts Node.js
+type RunKind = "agent" | "crawl" | "scrape" | "search";
+
+type ResolvedRunResult =
+  | { source: "inline"; kind: RunKind; data: unknown }
+  | { source: "status"; kind: RunKind; response: Record<string, unknown> };
+
+function parseRunKind(value: unknown): RunKind | null {
+  if (value === "agent" || value === "crawl" || value === "scrape" || value === "search") {
+    return value;
+  }
+  return null;
+}
+
+async function resolveRunResult(verifiedEvent: {
+  type: string;
+  run: { id: string; kind: string; truncated: boolean; data?: unknown };
+}): Promise<ResolvedRunResult | null> {
+  if (verifiedEvent.type === "webhook.test") {
+    return null;
+  }
+  const kind = parseRunKind(verifiedEvent.run.kind);
+  const { id, truncated, data } = verifiedEvent.run;
+  if (!kind || typeof id !== "string" || id.length === 0) {
+    throw new Error("Invalid run kind or id");
+  }
+  if (!truncated) {
+    return { source: "inline", kind, data };
+  }
+
+  const url = `https://api.lusor.ai/v1/${kind}/${encodeURIComponent(id)}`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${process.env.LUSOR_API_KEY}`,
+    },
+    redirect: "manual",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch full run status: HTTP ${res.status}`);
+  }
+  const response = (await res.json()) as Record<string, unknown>;
+  // For "agent" and "crawl", read response.data.
+  // For "scrape" and "search", read top-level markdown, json, videos, warning, metadata, and error.
+  return { source: "status", kind, response };
+}
+```
+
+```python Python
+import os
+from urllib.parse import quote
+import httpx
+
+ALLOWED_KINDS = {"agent", "crawl", "scrape", "search"}
+
+
+def resolve_run_result(verified_event: dict) -> dict | None:
+    if verified_event.get("type") == "webhook.test":
+        return None
+
+    run = verified_event["run"]
+    kind = run.get("kind")
+    run_id = run.get("id")
+    if kind not in ALLOWED_KINDS or not isinstance(run_id, str) or not run_id:
+        raise ValueError("Invalid run kind or id")
+
+    if not run.get("truncated"):
+        return {"source": "inline", "kind": kind, "data": run.get("data")}
+
+    url = f"https://api.lusor.ai/v1/{kind}/{quote(run_id, safe='')}"
+    res = httpx.get(
+        url,
+        headers={"Authorization": f"Bearer {os.environ['LUSOR_API_KEY']}"},
+        follow_redirects=False,
+        timeout=20.0,
+    )
+    res.raise_for_status()
+    # For "agent" and "crawl", read response["data"].
+    # For "scrape" and "search", read top-level markdown, json, videos, warning, metadata, and error.
+    return {"source": "status", "kind": kind, "response": res.json()}
+```
+
+```bash cURL
+# Set RUN_KIND and RUN_ID from the verified payload's run.kind and run.id (never event.id).
+case "$RUN_KIND" in
+  agent|crawl|scrape|search) ;;
+  *) echo "Invalid run kind" >&2; exit 1 ;;
+esac
+if [ -z "$RUN_ID" ]; then
+  echo "Missing run id" >&2
+  exit 1
+fi
+ENCODED_RUN_ID=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$RUN_ID")
+
+# Pin https://api.lusor.ai and keep redirects disabled (never pass -L).
+curl --fail-with-body --max-redirs 0 \
+  -H "Authorization: Bearer $LUSOR_API_KEY" \
+  "https://api.lusor.ai/v1/$RUN_KIND/$ENCODED_RUN_ID"
+```
+
+</CodeGroup>
+
+## 제한, 재시도 및 자동 비활성화
+
+- **구독 제한**: 각 워크스페이스는 최대 **10개의 활성 구독**을 가질 수 있습니다(`409 webhook_limit_reached`). 정규화된 대상 URL은 워크스페이스별로 고유해야 합니다(`409 webhook_url_exists`).
+- **제한된 재시도**: Lusor는 **초기 시도 1회 + 재시도 4회(총 5회 시도)**를 **5초, 30초, 2분, 10분**의 지연으로 수행합니다.
+- **재시도 가능 실패와 영구 실패**: Lusor는 전송 오류, 타임아웃, HTTP `408`, HTTP `429`, HTTP `5xx`를 재시도합니다. 그 외 HTTP `4xx` 응답과 이그레스 거부는 재시도 없이 즉시 실패합니다.
+- **자동 비활성화**: 구독이 최소 **24시간**에 걸쳐 **연속 25회 전달 실패**를 기록하면 Lusor는 이를 자동으로 비활성화(`active: false`)하고 `GET /v1/webhooks`가 반환하는 구독에 `disabledAt`과 `lastError`를 기록합니다.
+
+## 관련 문서
+
+<CardGroup cols={3}>
+  <Card title="에이전트" icon="robot" href="/ko/core/agent">
+    선택적 callbackUrl과 JSON Schema 출력으로 자율 폰 작업을 시작합니다.
+  </Card>
+  <Card title="Zapier" icon="plug" href="/ko/connect/zapier">
+    Zapier Catch Hooks로 전달하기 전에 Lusor 실행 콜백을 검증하거나 Delay로 폴링합니다.
+  </Card>
+  <Card title="Make" icon="plug" href="/ko/connect/make">
+    Lusor 실행 콜백으로 Make 시나리오를 트리거하거나 Make MCP Client를 사용합니다.
+  </Card>
+</CardGroup>

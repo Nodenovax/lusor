@@ -1,0 +1,65 @@
+---
+title: "Hermes"
+description: "Lusor의 원격 MCP 서버를 통해 Hermes Agent를 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone에 연결합니다."
+---
+
+Hermes Agent가 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone을 제어하도록 하려면 `hermes mcp add --url https://mcp.lusor.ai/mcp --auth oauth lusor`를 실행합니다. Hermes는 설정 중 도구 목록을 조회하기 전에 Lusor OAuth 로그인을 실행하여 자동 토큰 갱신과 함께 20개의 휴대폰 도구를 부여하거나, `~/.hermes/config.yaml`에 `LUSOR_API_KEY`를 설정하여 27개 도구 전체를 사용할 수 있습니다.
+
+<Steps>
+  <Step title="서버 추가">
+    ```bash
+    hermes mcp add --url https://mcp.lusor.ai/mcp --auth oauth lusor
+    ```
+
+    이 명령은 설정 중 도구 목록을 조회하기 전에 Lusor OAuth 로그인을 실행하고, 항목을 `~/.hermes/config.yaml`에 기록합니다:
+
+    ```yaml
+    mcp_servers:
+      lusor:
+        url: "https://mcp.lusor.ai/mcp"
+        auth: oauth
+    ```
+  </Step>
+  <Step title="로그인">
+    `hermes mcp add --auth oauth` 중에 Hermes는 도구 목록을 조회하기 전에 브라우저에서 Lusor 로그인을 엽니다. 로그인하고 워크스페이스를 선택합니다. Hermes는 토큰을 `~/.hermes/mcp-tokens/`에 저장하고 자동으로 갱신합니다.
+
+    원격 호스트에서는 출력된 링크를 본인 컴퓨터에서 열고, 리디렉션된 URL을 Hermes가 요청할 때 다시 붙여넣습니다.
+  </Step>
+  <Step title="연결 확인">
+    ```bash
+    hermes mcp test lusor
+    ```
+
+    Lusor의 도구 목록을 표시합니다. 실행 중인 세션에서는 설정을 변경한 후 `/reload mcp`를 사용합니다.
+  </Step>
+</Steps>
+
+## 대신 API 키 사용
+
+```yaml
+mcp_servers:
+  lusor:
+    url: "https://mcp.lusor.ai/mcp"
+    headers:
+      Authorization: "Bearer ${LUSOR_API_KEY}"
+```
+
+Lusor 앱의 워크스페이스 **API keys** 페이지에서 키를 가져오고, 파일이 아닌 환경 변수에 보관합니다.
+
+MCP를 통해 Lusor가 허용하는 내용은 [AI 앱 연결](/ko/connect)을 참고합니다.
+
+## FAQ
+
+### 원격 호스트나 SSH 세션에서 Hermes는 어떻게 로그인하나요?
+
+Hermes는 터미널에 Lusor OAuth 로그인 URL을 출력합니다. 본인 컴퓨터의 브라우저에서 해당 URL을 열고 Lusor에 로그인한 다음, 리디렉션된 URL을 Hermes에 다시 붙여넣습니다. 토큰은 `~/.hermes/mcp-tokens/`에 저장되고 자동으로 갱신됩니다.
+
+### Hermes를 OAuth에서 `LUSOR_API_KEY`로 전환해야 하는 시점은 언제인가요?
+
+화면 읽기, 직접 작업, `scrape`, `crawl`, `map`, `interact`, `agent` 작업을 위한 20개 도구가 워크플로를 충분히 커버한다면 OAuth를 사용합니다. Hermes가 Cloud Android Lusor Phone 구매, 제거 또는 초기화($40/month), 카탈로그 앱 설치, 문서화된 `/v1` API 엔드포인트 호출을 포함한 27개 도구 전체를 필요로 한다면 `LUSOR_API_KEY`를 설정합니다.
+
+### 클라우드 하드웨어를 구매하지 않고 Hermes가 제어할 수 있는 휴대폰은 무엇인가요?
+
+Android 12 이상 휴대폰을 [Lusor Launcher](/ko/help/connect-your-android)와 페어링하거나, iOS 27 iPhone을 컴퓨터 없이 [Lusor iPhone TestFlight 베타](/ko/help/install-the-iphone-app)에서 Wi-Fi로 페어링하거나(Lusor 계정 필요), iOS 17~26 iPhone을 Xcode가 설치된 Apple silicon Mac의 [Lusor Mac 앱](/ko/help/connect-your-iphone)을 통해 페어링합니다. 로컬 하드웨어가 없는 호스팅 휴대폰의 경우 Cloud Android Lusor Phone을 추가합니다($40/month, Lusor 계정 및 요금제 필요).
+
+Last updated: 2026-12-18

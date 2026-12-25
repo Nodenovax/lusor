@@ -1,0 +1,165 @@
+---
+title: "로컬 CLI"
+description: "npx lusor-ai로 자신의 Android 휴대폰이나 iPhone에서 Lusor를 로컬로 실행하거나, --cloud로 Lusor Cloud를 제어합니다."
+---
+
+`lusor-ai` CLI는 터미널에서 Lusor의 폰 에이전트, 스크레이프, 크롤링, 그리고 단계별 `interact` 명령을 실행합니다. `--cloud` 없이 명령은 자신의 컴퓨터에서, Lusor 계정 없이 자신의 모델 API 키를 사용해 자신의 Android 휴대폰이나 iPhone을 대상으로 실행됩니다. `--cloud`를 사용하면 동일한 CLI가 Lusor Cloud 워크스페이스의 휴대폰을 대상으로 실행됩니다.
+
+[GitHub(`lusor-ai/lusor`)](https://github.com/lusor-ai/lusor)의 오픈소스 저장소는 스냅샷 태그(예: `v0.6.0`)를 게시하는 반면, npm의 `lusor-ai` 패키지는 자체 패키지 버전을 따릅니다. 설치된 CLI 버전을 확인하려면 `npx lusor-ai --version`을 실행합니다.
+
+## 사전 요구 사항
+
+- **런타임.** Node.js 22.19 이상 또는 [Bun](https://bun.sh). Bun을 사용하는 경우 `PATH`에 더 오래된 Node가 있더라도 Bun이 CLI를 직접 실행하도록 `bunx --bun lusor-ai`를 실행합니다. `lusor` 및 `lusor-ai` 명령을 전역으로 설치하려면 `npm install -g lusor-ai`를 실행합니다.
+- **Android 휴대폰 또는 에뮬레이터.** `PATH`에 `adb`가 있고, Wi-Fi(`adb connect` 또는 무선 디버깅), USB `adb`, 또는 Android Emulator로 연결된 Android 휴대폰이 필요합니다.
+- **iPhone 또는 iOS Simulator.** Xcode가 설치된 Mac에서 Lusor WebDriverAgent 러너(`lusor-ai/lusor`의 `apps/ios-wda`)를 격리된 터널(`--wda-url`, 예: 암호화된 CoreDevice 터널 또는 SSH 루프백 포워드), USB `iproxy`, 또는 iOS Simulator를 통해 실행해야 합니다. 공유 Wi-Fi LAN 바인딩은 거부됩니다.
+- **에이전트 턴용 모델 API 키.** `run`과 `interact --prompt`에만 필요합니다. 기본 모델은 `deepseek/deepseek-flash`(`DEEPSEEK_API_KEY`)입니다. 다른 제공자를 사용하려면 `--model`을 전달합니다. 예: `ANTHROPIC_API_KEY`와 함께 `--model anthropic/claude-sonnet-4-6`. `devices`, `scrape`(`tree` 모드), `crawl`(`tree` 모드), `interact --direct`, `interact --code`, `interact --code-file <path>`(또는 stdin의 경우 `-`), `browser` 같은 명령은 모델 키가 필요 없습니다.
+- **선택적 `ffmpeg`.** iPhone `--record` 비디오 파일과 `--formats video`에 필요하며 `PATH`에 있어야 합니다.
+
+## 자신의 휴대폰에서 빠른 시작
+
+먼저 모든 로컬 Android 휴대폰과 응답하는 iPhone 러너를 나열하는 안전한 읽기 전용 확인으로 시작합니다:
+
+```bash
+npx lusor-ai devices
+```
+
+예상 출력은 연결된 휴대폰의 JSON 배열입니다(연결된 기기가 없으면 `[]`):
+
+```json
+[
+  {
+    "serial": "emulator-5554",
+    "state": "device",
+    "model": "sdk_gphone64_arm64",
+    "product": "sdk_gphone64_arm64",
+    "device": "emu64a"
+  }
+]
+```
+
+휴대폰이 나타나면 화면을 Markdown으로 읽거나(모델 키 불필요), 작업하기 전에 반환된 스냅샷 ref를 검사하거나, Settings 행을 크롤링합니다:
+
+```bash
+# Read Settings as Markdown (no model key required)
+npx lusor-ai scrape app://settings --formats markdown
+
+# Read the current Settings screen and inspect its returned id, seq, and element refs
+STATE=$(npx lusor-ai interact app://settings --direct '{"type":"state"}')
+ID=$(printf '%s' "$STATE" | jq -r .id)
+SEQ=$(printf '%s' "$STATE" | jq -r '.output | fromjson | .seq')
+printf '%s' "$STATE" | jq -r '.output | fromjson | .elements[] | "\(.ref)\t\(.text // .desc // "")"'
+
+# Pick the ref of a specific control from the output above (never blindly tap e0 or a hardcoded seq)
+REF="<chosen-ref>"
+npx lusor-ai interact --id "$ID" \
+  --direct "$(jq -nc --arg ref "$REF" --argjson seq "$SEQ" '{type:"tap",ref:$ref,seq:$seq}')" \
+  --formats markdown
+npx lusor-ai interact --id "$ID" --stop
+
+# Crawl Settings rows up to 3 pages
+npx lusor-ai crawl app://settings --limit 3 --max-depth 1
+```
+
+여러 줄 `code` 스크립트의 경우 인라인 `--code` 대신 `--code-file <path>`(또는 stdin의 경우 `--code-file -`)를 전달합니다. 이렇게 하면 셸 인용 문제와 Windows `.cmd` shim의 줄바꿈 잘림을 피할 수 있으며, 로컬 및 `--cloud` 모드 모두에서 작동합니다:
+
+```bash
+npx lusor-ai interact --id "$ID" --code-file ./steps.js
+printf 'const snap = await page.snapshot();\nreturn snap.elements.map((e) => e.text);\n' | npx lusor-ai interact --id "$ID" --code-file -
+```
+
+AI 에이전트 작업을 로컬로 실행하고 `recording.mp4`와 `steps.json`을 저장하려면, 키를 셸 기록에 붙여넣지 말고 시크릿 관리자나 추적되지 않는 `.env` 파일에서 `DEEPSEEK_API_KEY`(또는 `--model`에 선택한 제공자의 키)를 로드합니다:
+
+```bash
+npx lusor-ai run "Open Settings and tell me which OS version this phone runs." --record
+```
+
+휴대폰이 하나만 연결되어 있으면 `--device`를 생략합니다. 다른 휴대폰의 의도하지 않은 컨트롤에 작동하지 않도록 ref를 탭하기 전에 항상 반환된 스냅샷 요소를 검사하고, 작업이 끝나면 `--stop`으로 interact 세션을 종료합니다.
+
+## 로컬 iPhone 설정(`--wda-url`)
+
+로컬 iPhone 명령은 [`lusor-ai/lusor`](https://github.com/lusor-ai/lusor)의 `apps/ios-wda`에 있는 Lusor WebDriverAgent 러너와 통신합니다.
+
+<Steps>
+  <Step title="Mac에서 러너 빌드 및 시작">
+    `apps/ios-wda/README.md`를 따라 Xcode로 러너를 빌드하고 `xcodebuild test-without-building`으로 iPhone 또는 iOS Simulator에서 시작합니다.
+  </Step>
+  <Step title="로컬 또는 격리된 터널을 통해 러너에 접근">
+    iOS Simulator는 `http://127.0.0.1:8100`에서 직접 응답합니다. USB로 연결된 실제 iPhone의 경우 `iproxy 8100 8100`(`libimobiledevice` 제공)으로 포트 `8100`을 포워드합니다. 네트워크를 통하는 경우 Apple의 암호화된 CoreDevice 터널이나 `127.0.0.1`로의 `ssh -L` 같은 격리된 지점 간 터널을 사용합니다. 러너는 공유 Wi-Fi LAN 바인딩을 거부합니다.
+  </Step>
+  <Step title="CLI가 러너를 가리키도록 설정">
+    ```bash
+    export LUSOR_WDA_URL="http://127.0.0.1:8100"
+    npx lusor-ai devices --wda-url "$LUSOR_WDA_URL"
+    npx lusor-ai scrape app://settings --wda-url "$LUSOR_WDA_URL"
+    ```
+
+    `--wda-url`와 `LUSOR_WDA_URL`이 모두 설정되지 않은 경우에도 로컬 명령은 `http://127.0.0.1:8100`을 계속 프로브합니다. `iproxy`를 통한 iPhone `--record` 및 `--formats video`의 경우 별도 터미널에서 포트 `9300`, `9301`, `9302`도 포워드합니다. [로컬 녹화](/ko/agents/recordings-and-replay#로컬-녹화-npx-lusor-ai---record)를 참고합니다.
+  </Step>
+</Steps>
+
+## 명령 및 로컬 vs 클라우드 지원
+
+모든 명령은 stdout에 하나의 JSON 문서를 출력하고 stderr에 진행 로그를 기록합니다.
+
+| 명령 | 로컬(자신의 휴대폰, 계정 없음) | `--cloud` 사용(Lusor Cloud, `LUSOR_API_KEY`) |
+| --- | --- | --- |
+| `devices` | 연결된 `adb` Android 휴대폰과 응답하는 WDA iPhone(`--wda-url`)을 나열합니다 | Lusor 워크스페이스의 휴대폰을 나열합니다 |
+| `run "<task>"` | 에이전트를 실행합니다(`--device`, `--wda-url`, `--read`, `--record`, `--watch`, `--model`, `--artifacts`) | 워크스페이스 휴대폰에서 에이전트를 실행합니다(`--device`, `--watch`) |
+| `scrape <app://address>` | 한 페이지를 Markdown, 스크린샷, 또는 단일 휴대폰 `--formats video`로 읽습니다(`--max-screens`, `--max-seconds`, `--prompt`, `--read`, `--record`, `--watch`, `--model`, `--artifacts`) | 한 페이지를 Markdown 또는 스크린샷으로 읽습니다(`--formats`, `--read`, `--max-screens`, `--watch`; `--formats video`와 `--record`는 거부) |
+| `crawl <app://address>` | 시작 페이지와 목록 행을 읽거나(`--limit`, `--max-depth`), `--formats video`로 최대 `--limit`개의 피드 비디오를 시청합니다(`--max-seconds`, `--prompt`, `--record`, `--watch`, `--artifacts`) | 워크스페이스 휴대폰에서 행과 탭을 크롤링합니다(`--formats`, `--read`, `--limit`, `--max-depth`, `--watch`; `--formats video`와 `--record`는 거부) |
+| `interact [<app://address>]` | 단계별 `--direct`, `--code`, `--code-file`, 또는 `--prompt`(`--id`, `--formats`, `--read`, `--max-seconds`, `--video-prompt`, `--fresh-launch`, `--stop`, 첫 턴의 `--record`, `--watch`, `--model`, `--artifacts`) | 워크스페이스 휴대폰에서 동일한 턴(`--id`, `--formats`, `--read`, `--fresh-launch`, `--stop`, `--watch`) |
+| `map <app://address>` | 로컬에서는 사용할 수 없습니다(`unsupported_option`으로 거부) | 앱을 열지 않고 알려진 `app://` 화면을 나열합니다(`--search`, `--limit`, `--device`) |
+| `search "<query>"` | 로컬에서는 사용할 수 없습니다(`unsupported_option`으로 거부) | 활성화된 워크스페이스에서 TikTok, Instagram, 또는 YouTube 비디오를 검색합니다(`--app`, `--limit`, `--device`) |
+| `browser` | Ctrl-C까지 Android 휴대폰의 Chrome으로 로컬 포트를 포워드합니다(`--device`) | 휴대폰의 클라우드 Chrome DevTools URL과 필수 헤더를 출력합니다(`--device`) |
+| `rex <subcommand>` | macOS에서 `rexphone`에 위임합니다(`setup`, `devices`, `open`, `ls`, `focus`, `close`, `screenshot`, `doctor`, `skill`) | macOS의 Superlogical Rex 안에서 Lusor Cloud 라이브 뷰 창을 엽니다 |
+
+<Note>
+`map`과 `search`는 Lusor Cloud에서만 실행됩니다. 두 명령 중 하나를 `--cloud` 없이 실행하면 코드 2와 `unsupported_option`으로 종료됩니다.
+</Note>
+
+### `--cloud` 사용
+
+[Lusor 앱](https://app.lusor.ai)의 **API keys**에서 API 키를 생성하고, 시크릿 관리자나 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`를 환경에 로드한 뒤(키를 셸 기록과 저장소 설정에 남기지 마십시오), `--cloud`를 추가합니다:
+
+```bash
+npx lusor-ai devices --cloud
+npx lusor-ai map app://settings --cloud --search about
+npx lusor-ai scrape app://settings/general/about --cloud --formats markdown,screenshot
+npx lusor-ai run "Open Settings and read the OS version." --cloud
+```
+
+다른 API 오리진을 대상으로 하려면 `LUSOR_API_URL`을 설정하고, 래퍼 도구가 자신을 식별하려면 `LUSOR_USER_AGENT`를 설정합니다. 클라우드 명령은 [크레딧 및 분](/ko/billing/credits-and-minutes)에 설명된 대로 크레딧과 Lusor Phone 분을 사용합니다.
+
+## 읽기 모드, 녹화, 종료 코드
+
+- **읽기 모드(`--read`).** 로컬 실행은 기본적으로 `--read tree`(UI 트리만)를 사용합니다. `--read hybrid`는 UI 트리와 스크린샷을 모두 설정된 모델로 보내고, `--read screen`은 스크린샷만 보냅니다. 둘 다 비전 지원 모델이 필요합니다.
+- **아티팩트 및 `--record`.** 로컬 명령은 화면 트리와 `interact` 상태를 `./lusor-artifacts/sessions/<session id>/` 아래에 저장합니다(`--artifacts <dir>`로 재정의). 로컬 `run`, `scrape`, `crawl`, 또는 첫 `interact` 턴에 `--record`를 전달하면 `recording.mp4`와 `steps.json`을 로컬에 저장합니다. 녹화 파일은 컴퓨터에 남으며 Lusor로 업로드되지 않지만, 설정된 모델, 비전, 전사 제공자는 보내는 화면 데이터, 프레임, 오디오를 수신합니다.
+- **사용자 지정 모델 설정.** 로컬 실행은 `config.toml`에서 모델 및 사고 기본값을 읽습니다. `MOBILE_USE_CONFIG_PATH`를 설정해 자신의 TOML 파일을 가리키도록 합니다.
+- **종료 코드.** `0`은 명령이 완료되었음을, `1`은 실행이 실패했음을, `2`는 실행 전에 요청이 거부되었음을 의미합니다. 실패 JSON은 `error`에 `<code>: <detail>`을 넣습니다.
+
+## 일반적인 실패 및 복구
+
+| 증상 또는 오류 | 원인 | 해결 |
+| --- | --- | --- |
+| `devices`가 `device_route_unavailable`과 함께 `2`로 종료됨 | `PATH`에 `adb`가 없고 `LUSOR_WDA_URL` 또는 `http://127.0.0.1:8100`에서 응답하는 WDA 러너가 없음 | Android Platform-Tools(`adb`)를 설치하거나 iOS WDA 러너를 시작하고 `LUSOR_WDA_URL`을 export합니다. |
+| `device_required` | 둘 이상의 휴대폰이 연결됨 | `npx lusor-ai devices`를 실행하고 `--device <serial>`(iPhone의 경우 `--wda-url <url>`)을 전달합니다. |
+| `map` 또는 `search`에서 `unsupported_option` | 두 명령 모두 Lusor Cloud가 필요함 | 환경에 `LUSOR_API_KEY`를 설정하고 `--cloud`를 추가합니다. |
+| `interact`에서 `stale_ref:` | `{ ref, seq }`를 생성한 스냅샷 이후 화면이 변경됨 | `output`에 반환된 최신 `screen`과 `currentSeq`를 읽고 거부된 작업만 다시 시도합니다. |
+| `lusor browser`가 Chrome DevTools를 열지 못함 | Android 휴대폰에서 Chrome이 실행 중이 아니거나 대상이 iPhone임 | 먼저 Android 휴대폰에서 Chrome을 엽니다. [CDP를 통한 Chrome](/ko/phones/browser-cdp)을 참고합니다. |
+
+## 관련 항목
+
+<CardGroup cols={2}>
+  <Card title="비디오 스크레이핑" icon="video" href="/ko/core/video-scraping">
+    --formats video로 숏폼 비디오를 로컬에서 시청하고 전사합니다.
+  </Card>
+  <Card title="Kits 및 App Skills" icon="box-open" href="/ko/core/kits-and-app-skills">
+    실제 휴대폰용으로 테스트된 앱별 스킬과 실행 가능한 Kit를 설치합니다.
+  </Card>
+  <Card title="Pi 기반" icon="microchip" href="/ko/core/built-on-pi">
+    Pi 확장, codemode, InteractEngine이 함께 작동하는 방식을 확인합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    라이브 화면에서 --direct, --code, --prompt 턴을 실행합니다.
+  </Card>
+</CardGroup>

@@ -1,0 +1,82 @@
+---
+title: "후속 메시지"
+description: "에이전트 없이 시작한 세션에 같은 대화로 새 메시지를 보냅니다."
+---
+
+후속 메시지는 [에이전트 없이 시작한 세션](/ko/agents/send-a-turn#에이전트-없는-세션)에 새 프롬프트로 대화를 이어갑니다. 에이전트는 지금까지의 대화를 유지하므로, 결과를 바로잡거나 한 단계 더 진행하거나 실패 후 다시 시도하도록 요청할 수 있습니다.
+
+턴의 세션은 후속 메시지를 받지 않습니다. 에이전트에 다음 작업을 주려면 [새 턴을 보내세요](/ko/agents/send-a-turn). 에이전트는 이전 턴의 컨텍스트를 유지합니다.
+
+## 하나 보내기
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/sessions/<session id>/continue \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-1234-followup-1" \
+  -d '{ "prompt": "Now open the order and tell me the tracking number." }'
+```
+
+```python Python
+import os, requests
+
+r = requests.post(
+    "https://api.lusor.ai/v1/sessions/<session id>/continue",
+    headers={"X-Api-Key": os.environ["LUSOR_API_KEY"], "Idempotency-Key": "order-1234-followup-1"},
+    json={"prompt": "Now open the order and tell me the tracking number."},
+)
+print(r.status_code, r.json())
+```
+
+```javascript Node.js
+const res = await fetch("https://api.lusor.ai/v1/sessions/<session id>/continue", {
+  method: "POST",
+  headers: {
+    "X-Api-Key": process.env.LUSOR_API_KEY,
+    "Content-Type": "application/json",
+    "Idempotency-Key": "order-1234-followup-1",
+  },
+  body: JSON.stringify({ prompt: "Now open the order and tell me the tracking number." }),
+});
+console.log(res.status, await res.json());
+```
+
+</CodeGroup>
+
+호출은 `202`를 반환합니다. 세션 id는 바뀌지 않으므로 [같은 세션을 계속 추적하세요](/ko/agents/follow-a-session).
+
+| 필드 | 필수 | 설명 |
+| --- | --- | --- |
+| `prompt` | 예 | 후속 메시지입니다. |
+| `maxDurationSecs` | 아니요 | 후속 메시지가 걸릴 수 있는 최대 시간(초)입니다. |
+
+후속 메시지는 세션의 휴대폰을 사용합니다.
+
+## 세션이 아직 작업 중일 때
+
+세션이 끝날 때까지 기다리지 않아도 됩니다. 아직 작업 중이면 후속 메시지는 현재 작업 뒤에서 대기하다가 작업이 끝나면 시작됩니다. 이때 응답에는 `queued: true`와 `invocationId`가 포함됩니다. 시작되기 전에 이를 철회하려면 [세션 중지](/ko/agents/stop-a-session#대기-중인-메시지-철회)를 참고하세요.
+
+## 안전한 재시도
+
+`Idempotency-Key` 헤더를 보내세요. 같은 키를 다시 보내면 두 번째 후속 메시지를 보내는 대신 원래 후속 메시지를 반환합니다. 호출이 `502`와 함께 `error: "dispatch_outcome_unknown"`을 반환하면 후속 메시지가 이미 수락되었을 수 있으므로, 같은 키로 재시도하세요.
+
+## 후속 메시지 또는 새 턴?
+
+- **후속 메시지**는 에이전트 없이 시작한 세션을 이어갈 때 보냅니다. 예를 들어 결과를 수정하거나 크레딧이 소진된 후 세션을 재개할 때 사용합니다.
+- **새 턴**은 에이전트에 다음 작업을 줄 때 보냅니다. 턴이 실패하거나 크레딧이 소진된 뒤에도 마찬가지입니다. 에이전트는 이전 턴을 여전히 기억합니다. [턴 보내기](/ko/agents/send-a-turn)를 참고하세요.
+
+## 오류
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `bad_request` | `prompt`가 없거나 비어 있거나, `maxDurationSecs`가 양의 정수가 아닙니다. |
+| `402` | `credits_exhausted` | 워크스페이스의 크레딧이 소진되었습니다. |
+| `402` | `billing_required` | 세션의 Lusor Phone이 활성 유료 요금제에 포함되어 있지 않습니다. |
+| `409` | `agent_needs_device` | 세션이 에이전트에 속하지만 실행할 휴대폰이 없습니다. 대신 에이전트에 새 턴을 보내세요. |
+| `409` | `recording_required` | 세션이 턴의 세션이며 계속할 수 없습니다. 대신 에이전트에 새 턴을 보내세요. |
+| `409` | `device_busy` | 휴대폰이 초기화 또는 업데이트 중입니다. 나중에 다시 시도하세요. |
+| `409` | `internet_route_inactive` | Lusor Phone의 인터넷 연결이 아직 활성 상태가 아닙니다. |
+| `409` | `device_releasing` | 휴대폰이 Phone 요금제에서 제거되는 중입니다. |
+| `429` | `device_busy` | 휴대폰이 다른 세션을 처리 중입니다. 먼저 해당 세션을 중지하세요. |

@@ -1,0 +1,114 @@
+---
+title: "AI 에이전트가 내 휴대폰을 사용하도록 하기"
+description: "ChatGPT, Claude, Cursor, Codex 또는 직접 작성한 코드가 Lusor MCP 또는 npx lusor-ai를 통해 내 iPhone, Android 휴대폰 또는 Cloud Android 휴대폰을 제어하도록 합니다."
+---
+
+ChatGPT, Claude, Cursor 또는 Codex가 내 iPhone, 내 Android 휴대폰 또는 Cloud Android 휴대폰을 제어하도록 하려면 `https://mcp.lusor.ai/mcp`의 Lusor 원격 MCP 서버를 추가하고 Lusor 계정으로 로그인하세요. Lusor 계정 없이 로컬 휴대폰을 제어하는 터미널 코딩 에이전트의 경우, 오픈소스 `npx lusor-ai` CLI를 Wi-Fi를 통한 Android(`adb connect` 또는 무선 디버깅), USB `adb`, 또는 에뮬레이터(Mac 불필요)에 대해 실행하거나, Xcode에서 WebDriverAgent를 실행하는 Mac을 통해 iPhone에 대해 실행하세요.
+
+## AI 클라이언트별 빠른 연결
+
+| AI 클라이언트 | Lusor MCP 연결 방법 | 가이드 |
+| --- | --- | --- |
+| **ChatGPT** | 앱 디렉터리에서 [ChatGPT의 Lusor](https://chatgpt.com/plugins/plugin_asdk_app_6af6a18c77cc8191a124ebf654ef9a91)를 설치하거나, Business, Enterprise 또는 Edu 워크스페이스에서 사용자 지정 MCP URL `https://mcp.lusor.ai/mcp`를 추가합니다. | [ChatGPT](/ko/connect/chatgpt) |
+| **Claude 및 Claude Code** | Claude 웹, Desktop 또는 모바일에서 사용자 지정 커넥터 `https://mcp.lusor.ai/mcp`를 추가하거나, Claude Code에서 `claude mcp add --transport http lusor https://mcp.lusor.ai/mcp`를 실행합니다. | [Claude](/ko/connect/claude) |
+| **Cursor** | [Cursor에 Lusor 추가](cursor://anysphere.cursor-deeplink/mcp/install?name=lusor&config=eyJ1cmwiOiJodHRwczovL21jcC5sdXNvci5haS9tY3AifQ==)를 열거나, `.cursor/mcp.json`에 `"url": "https://mcp.lusor.ai/mcp"`를 넣습니다. | [Cursor](/ko/connect/cursor) |
+| **Codex CLI** | `codex mcp add lusor --url https://mcp.lusor.ai/mcp`를 실행한 다음 `codex mcp login lusor`로 로그인합니다. | [Codex](/ko/connect/codex) |
+
+<CodeGroup>
+
+```bash Claude Code
+claude mcp add --transport http lusor https://mcp.lusor.ai/mcp
+```
+
+```bash Codex CLI
+codex mcp add lusor --url https://mcp.lusor.ai/mcp
+codex mcp login lusor
+```
+
+```json Cursor (.cursor/mcp.json)
+{
+  "mcpServers": {
+    "lusor": {
+      "url": "https://mcp.lusor.ai/mcp"
+    }
+  }
+}
+```
+
+```bash 로컬 CLI (Lusor 계정 불필요)
+npx lusor-ai devices
+npx lusor-ai scrape app://settings --formats markdown
+```
+
+</CodeGroup>
+
+## 휴대폰 연결
+
+**iPhone.** iOS 27에서는 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)(TestFlight 베타)을 설치하면 컴퓨터 없이 Wi-Fi로 페어링할 수 있습니다(Lusor 계정 필요). 또는 아래의 Mac 경로를 Xcode 없이 사용할 수도 있습니다. iOS 17부터 26까지는 Apple silicon Mac에서 전체 Xcode, Apple ID, 첫 연결용 USB 케이블, iPhone의 개발자 모드를 갖춘 상태에서 Lusor Mac 앱을 통해 iPhone을 페어링합니다.
+
+1. [Lusor Mac 앱](/ko/help/install-the-mac-app)을 설치하고 로그인합니다.
+2. iPhone을 연결하고 **신뢰**를 탭한 다음 개발자 모드를 켭니다.
+3. iOS 17부터 26까지는 **빌드 및 설치**를 선택해 iPhone에 Lusor Link 드라이버를 설치합니다. iOS 27에서는 Lusor가 서명과 드라이버 빌드를 건너뜁니다.
+
+설정이 끝나면 iPhone은 Mac과 같은 네트워크에서 Wi-Fi로 동작합니다. [iPhone 연결](/ko/help/connect-your-iphone)을 참고하세요. Lusor 계정 없이 `npx lusor-ai`로 iPhone을 로컬에서 제어하려면, Xcode가 설치된 Mac에서 격리된 터널(`--wda-url`), USB `iproxy`, 또는 iOS 시뮬레이터를 통해 Lusor WebDriverAgent 러너를 실행하세요. [로컬 CLI](/ko/core/local-cli)를 참고하세요.
+
+**Android.** Android 휴대폰은 Android 12 이상에서 Lusor Launcher를 통해 Lusor Cloud에 페어링되며, Mac이 필요하지 않습니다.
+
+1. [Lusor 앱](https://app.lusor.ai)에서 **Phones**를 열고 **Add phone**을 선택한 다음 **Personal Android**를 선택합니다.
+2. 휴대폰에서 **lusor.ai/android**를 열고 Lusor Launcher를 설치합니다.
+3. 휴대폰에서 **Sign in**을 탭한 다음, 컴퓨터에서 해당 코드를 입력합니다.
+4. **Lusor agent** 접근성 서비스를 켭니다.
+
+[Android 휴대폰 연결](/ko/help/connect-your-android)을 참고하세요. Lusor 계정 없이 `npx lusor-ai`로 Android를 로컬에서 제어하려면 Wi-Fi(`adb connect` 또는 무선 디버깅), USB `adb`, 또는 Android 에뮬레이터로 연결하세요.
+
+**Cloud Android.** 개인 휴대폰을 페어링하고 싶지 않다면, 하드웨어나 페어링 없이 Cloud Android [Lusor Phone](/ko/phones/personal-vs-cloud)(Lusor 계정에서 휴대폰당 월 $40)을 추가하세요.
+
+## 다른 AI 앱 또는 직접 작성한 코드 연결
+
+원격 MCP 커넥터를 지원하는 모든 AI 앱에 `https://mcp.lusor.ai/mcp`를 추가한 다음 Lusor 계정으로 로그인하세요(OAuth로 19개 도구, 워크스페이스 API 키로 26개 도구). [Claude](/ko/connect/claude), [ChatGPT](/ko/connect/chatgpt), [Codex](/ko/connect/codex), [Cursor](/ko/connect/cursor), [Factory Droid](/ko/connect/droid), [Grok](/ko/connect/grok), [Hermes](/ko/connect/hermes), [OpenCode](/ko/connect/opencode), [Perplexity](/ko/connect/perplexity), [Pi](/ko/connect/pi) 가이드를 참고하거나 [모바일 MCP 서버 비교](/ko/connect/compare-mobile-mcp)를 확인하세요.
+
+직접 작성한 코드는 API 키와 [Lusor API](/ko/api-reference/introduction)를 사용해 [에이전트에 작업 보내기](/ko/agents/send-a-turn), [휴대폰 직접 제어](/ko/interact/direct), 또는 [JSON으로 답변 받기](/ko/core/agent)를 수행합니다.
+
+## 에이전트가 할 수 있는 일
+
+OAuth로 Lusor에 로그인하면 AI 앱은 다음을 수행할 수 있는 19개 도구를 받습니다.
+
+- 휴대폰 목록을 확인하고 각 휴대폰이 온라인인지 사용 중인지 확인합니다.
+- iPhone 또는 Android 휴대폰을 연결하는 단계를 표시합니다.
+- 프롬프트로 작업을 시작하고, 진행 상황을 따라가고, 결과를 읽고, 에이전트의 질문에 답하고, 작업을 중지합니다.
+- `scrape`, `map`, `crawl`, `interact`로 앱 화면을 읽습니다.
+- 스크린샷을 찍고 화면의 요소를 읽습니다.
+- 탭, 입력, 스와이프, 버튼 누르기, 앱 열기를 수행합니다.
+- 버그를 신고하거나, 기능을 제안하거나, 비공개 지원 티켓을 엽니다. 전송 전에 정확한 텍스트를 확인할 수 있습니다.
+
+19개 OAuth 도구와 추가 7개 API 키 도구 전체는 [AI 앱 연결](/ko/connect)을 참고하세요.
+
+## 내가 계속 관리하는 것
+
+- **비밀번호와 로그인 코드.** 에이전트가 이를 요청하면 Lusor 앱에서 답합니다. Lusor는 API를 통해 이를 받지 않습니다. [에이전트에게 답하기](/ko/agents/answer-the-agent#비밀번호와-코드)를 참고하세요.
+- **내 계정.** 결제, API 키, 멤버는 Lusor 앱에 남아 있습니다. MCP로 연결된 AI 앱은 이를 변경할 수 없습니다.
+- **녹화.** 호스팅 에이전트 세션은 기본적으로 영상과 단계별 스크린샷을 녹화합니다. `npx lusor-ai` 로컬 CLI 실행은 `--record`를 전달할 때만 녹화하며, `recording.mp4`와 `steps.json`을 내 컴퓨터에 보관합니다.
+
+## 벤치마크 참고
+
+2026년 11월 9일 프로덕션 Lusor 빌드(DeepSeek V4.1 Flash, 낮은 추론 노력)에서 Lusor Harness는 Mobilerun의 AndroidWorld 채점기 포크에서 116/116, Google의 원본 채점기에서 114/116을 기록했으며, 작업당 중앙값 48.2초, 116개 작업 전체 모델 비용 $2.95였습니다. `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 벤치마크되지 않았습니다. [AndroidWorld 결과](/ko/benchmarks/androidworld-results)를 참고하세요.
+
+## FAQ
+
+### ChatGPT가 내 iPhone을 제어할 수 있나요?
+
+네. iOS 27에서는 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)(TestFlight 베타)이 Lusor 계정을 사용해 컴퓨터 없이 Wi-Fi로 iPhone을 페어링합니다. iOS 17부터 26까지는 전체 Xcode가 설치된 Apple silicon Mac에서 [Lusor Mac 앱](/ko/help/connect-your-iphone)을 통해 페어링합니다(첫 설정은 USB 케이블, 이후 Wi-Fi). 그런 다음 앱 디렉터리에서 [ChatGPT의 Lusor](https://chatgpt.com/plugins/plugin_asdk_app_6af6a18c77cc8191a124ebf654ef9a91)를 설치하고 Lusor에 로그인하세요.
+
+### Cursor나 Codex가 Mac이나 Lusor 계정 없이 내 Android 휴대폰을 제어할 수 있나요?
+
+네. Cursor 또는 Codex 내부 터미널에서 `PATH`에 `adb`가 있는 상태로 `npx lusor-ai`를 실행하면, Wi-Fi(`adb connect` 또는 무선 디버깅), USB `adb`, 또는 Android 에뮬레이터로 연결된 Android 휴대폰을 제어할 수 있습니다. Lusor의 호스팅 MCP 도구, Cloud Android 휴대폰 또는 페어링된 원격 휴대폰을 사용하려면 Lusor 계정으로 Cursor 또는 Codex를 `https://mcp.lusor.ai/mcp`에 연결하세요.
+
+### Cloud Phone이 필요한가요?
+
+아니요. 내 iPhone 또는 Android 휴대폰을 페어링하는 것은 무료이며, 에이전트가 이미 로그인된 앱을 사용할 수 있게 합니다. 하드웨어가 필요 없거나, 병렬 실행, 작업 간 깨끗한 초기화, 또는 선택한 지역 IP와 GPS가 필요할 때 Cloud Android [Lusor Phone](/ko/phones/personal-vs-cloud)(휴대폰당 월 $40)을 추가하세요.
+
+### 모든 작업이 녹화되나요?
+
+Lusor Cloud 또는 Lusor MCP를 통해 실행되는 호스팅 에이전트 세션은 기본적으로 녹화됩니다. 메시지, 단계, 단계별 스크린샷, 화면 영상이 포함됩니다. 휴대폰이 잠겨 있는 등의 이유로 녹화할 수 없으면 재생 시 그 이유를 보고합니다. 로컬 CLI 실행(`npx lusor-ai`)은 `--record`를 전달할 때만 녹화하며, `recording.mp4`와 `steps.json`을 로컬에 저장합니다. [녹화 및 재생](/ko/agents/recordings-and-replay)을 참고하세요.
+
+마지막 업데이트: 2026-12-18

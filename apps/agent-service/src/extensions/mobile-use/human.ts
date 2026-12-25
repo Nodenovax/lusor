@@ -1,6 +1,8 @@
 import { Type } from "typebox";
 import { isContentlessAsk, contentlessAskReply } from "../../contentless-ask.js";
 import { isNoTaskAsk, noTaskAskReply } from "@lusor/local/no-task-ask";
+import { sendCheckTaskFits } from "@lusor/local/judge-steering";
+import { combineSendCheckTask, isBareUserSendConfirmation } from "@lusor/local/send-guard";
 import { TOOL_SNIPPETS } from "./prompt.js";
 import {
   HITL_OPTIONS_MIN, HITL_OPTIONS_MAX, HITL_OPTION_MAX_CHARS, ProgressField, type ProgressFieldInput,
@@ -89,6 +91,22 @@ export function registerHumanTools(mobile: MobileSession): void {
           "🙋 Agent needs help",
           `${reason}\n\n${question}${options ? `\n\nOptions: ${options.join(" / ")}` : ""}`,
         );
+        const trimmedResponse = typeof response === "string" ? response.trim() : "";
+        if (trimmedResponse) {
+          const entries = ctx.sessionManager?.getEntries?.();
+          const hadSendRefusal =
+            mobile.sendRefusals > 0 ||
+            mobile.refusedSendTargets.length > 0 ||
+            mobile.hasPendingSendRefusal(entries);
+          mobile.noteUserSendReply(trimmedResponse, entries);
+          if (hadSendRefusal) {
+            mobile.refusedSendTargets.length = 0;
+            mobile.sendRefusals = 0;
+            if (!isBareUserSendConfirmation(trimmedResponse) && mobile.judgeTask) {
+              mobile.judgeTask = combineSendCheckTask(mobile.judgeTask, trimmedResponse, sendCheckTaskFits);
+            }
+          }
+        }
         mobile.gestureCancelsAtMs = [];
         driver.resetForeignRefusals();
         return {

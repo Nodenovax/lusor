@@ -1,0 +1,31 @@
+[package]
+name = "lusor-cli"
+version = "0.2.9"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Standalone native Rust CLI for local Android and iPhone control, diagnostics, and Lusor skills."
+readme = "README.md"
+keywords = ["lusor", "cli", "android", "ios", "mobile"]
+categories = ["command-line-utilities"]
+
+[[bin]]
+name = "lusor"
+path = "src/main.rs"
+
+[dependencies]
+flate2.workspace = true
+lusor-drivers.workspace = true
+lusor-format.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

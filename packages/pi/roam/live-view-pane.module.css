@@ -183,13 +183,6 @@
   background: #0b0d10;
 }
 
-.cloudFrame {
-  inline-size: 100%;
-  block-size: 100%;
-  border: 0;
-  background: #0b0d10;
-}
-
 .screenImage,
 .screenInteractive {
   display: block;

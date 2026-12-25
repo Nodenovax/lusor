@@ -1,0 +1,328 @@
+---
+title: "Crawl"
+description: "실제 Android 및 iPhone 앱을 app:// 주소에서 여러 화면에 걸쳐 Markdown으로 크롤링하고, Map을 위해 화면 주소를 기록합니다."
+---
+
+Lusor Crawl은 실제 Android 또는 iPhone에서 `app://` 주소로 시작해, `limit` 페이지와 `maxDiscoveryDepth`까지 각 행과 탭을 열고, 방문한 모든 화면을 Markdown으로 반환합니다. 호스팅 화면 크롤링은 순회한 화면도 기록하므로, 이후 [Map](/ko/core/map)이 휴대폰을 건드리지 않고도 해당 `app://` 주소를 나열할 수 있습니다 (로컬 CLI에는 `map` 명령이 없고, 호스팅 비디오 피드 크롤링은 화면 워커를 사용하지 않습니다).
+
+각 페이지는 [Scrape](/ko/core/scrape)가 페이지 하나를 읽는 방식과 동일하게 읽힙니다. 앱의 한 섹션 전체를 수집하거나 아직 매핑하지 않은 앱을 파악하려면 Crawl을 사용하세요. 이미 주소를 알고 있는 페이지 하나를 읽으려면 [Scrape](/ko/core/scrape)를 사용하세요. 로그인이나 검색처럼 판단이 필요한 작업에는 [Agent](/ko/core/agent) 또는 [Interact](/ko/interact)를 사용하세요.
+
+## 앱 크롤링
+
+크롤링은 하나의 작업입니다. `POST /v1/crawl`로 시작한 다음 `GET /v1/crawl/{id}`로 읽습니다. TypeScript SDK의 `crawl()`은 두 가지를 모두 수행하고 크롤링이 끝날 때까지 기다립니다.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/crawl \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "app://settings/general",
+    "limit": 30,
+    "maxDiscoveryDepth": 1
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const general = await lusor.crawl("app://settings/general", {
+  limit: 30,
+  maxDiscoveryDepth: 1,
+});
+for (const page of general.data) {
+  console.log(page.metadata.url, page.markdown);
+}
+```
+
+</CodeGroup>
+
+요청은 작업의 id와 함께 `202`를 즉시 반환합니다:
+
+```json
+{
+  "success": true,
+  "id": "5d8e4990-…",
+  "url": "app://settings/general",
+  "liveViewUrl": "https://…"
+}
+```
+
+`status`가 더 이상 `scraping`이 아닐 때까지 작업을 읽습니다. `$TASK_ID`는 시작 호출이 반환한 `id`입니다:
+
+<CodeGroup>
+
+```bash cURL
+curl "https://api.lusor.ai/v1/crawl/$TASK_ID" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+```ts TypeScript
+const { id } = await lusor.startCrawl("app://settings/general", { limit: 30 });
+
+const job = await lusor.getCrawlStatus(id);
+console.log(job.status, job.completed, job.creditsUsed);
+```
+
+</CodeGroup>
+
+`crawl()`은 5초마다 상태를 읽고 최대 1시간까지 기다립니다. 이를 바꾸려면 세 번째 인자로 `pollIntervalSeconds`와 `timeoutSeconds`를 전달하세요. 실패하거나 취소된 크롤링은 `success: false`와 `error`와 함께 반환됩니다. SDK는 이에 대해 예외를 던지지 않습니다.
+
+### 응답
+
+```json
+{
+  "success": true,
+  "id": "5d8e4990-…",
+  "status": "completed",
+  "completed": 3,
+  "total": 3,
+  "creditsUsed": 12,
+  "expiresAt": "2026-12-24T14:20:00.000Z",
+  "next": null,
+  "data": [
+    {
+      "markdown": "# General\n- **About**\n- **Software Update**\n- **AirDrop**\n…",
+      "metadata": {
+        "url": "app://settings/general",
+        "sourceURL": "app://settings/general",
+        "title": "General",
+        "depth": 0,
+        "screensRead": 2,
+        "reachedEnd": true
+      }
+    },
+    {
+      "markdown": "# About\n- **Name**: iPhone\n- **iOS Version**: 26.1\n…",
+      "metadata": {
+        "url": "app://settings/general/about",
+        "sourceURL": "app://settings/general/about",
+        "title": "About",
+        "depth": 1,
+        "screensRead": 2,
+        "reachedEnd": true,
+        "handle": "app://settings/general~at(1)after()before(software-update)"
+      }
+    }
+  ],
+  "error": null
+}
+```
+
+응답과 각 페이지의 필드는 [Results](/ko/core/crawl/results)에 나열되어 있습니다.
+
+### 페이지
+
+`data`의 각 항목은 Markdown과 주소를 가진 페이지 하나입니다. [Pages](/ko/core/crawl/results#페이지)를 참고하세요.
+
+## 크롤링이 여는 대상
+
+| 옵션 | 기본값 | 의미 |
+| --- | --- | --- |
+| `limit` | `10` | 반환할 최대 페이지 수이며 시작 페이지를 포함합니다. `1` 이상. |
+| `maxDiscoveryDepth` | `2` | 시작 페이지에서 몇 단계까지 페이지를 열지, `0`에서 `2`까지. 행 또는 탭 하나가 한 단계입니다. |
+
+`0`은 시작 페이지만 읽습니다. 앱 자체 주소에서는 탭이 먼저 옵니다. 크롤링이 페이지를 여는 순서는 [Choose the rows](/ko/core/crawl/paths)에 있습니다.
+
+Crawl은 행과 탭을 따라갑니다. 다른 버튼은 따라가지 않습니다.
+
+### includePaths와 excludePaths로 행 선택하기
+
+`includePaths`와 `excludePaths`는 행이나 탭이 받게 될 주소의 경로에 적용되는 정규식 목록입니다. 여기서 제외된 행이나 탭은 열리지 않습니다. [Choose the rows](/ko/core/crawl/paths)를 참고하세요.
+
+<Warning>
+`includePaths`나 `excludePaths`가 없으면 크롤링은 모든 행을 엽니다. 탭하는 즉시 동작하는 행도 포함됩니다: 전화를 거는 전화번호, Shut Down, Sign Out, 결제 행 등입니다. Crawl은 행의 문구로 판단하지 않습니다. 해당 행은 직접 제외하세요.
+</Warning>
+
+## 크롤링이 절대 하지 않는 것
+
+- 스위치, 슬라이더, 피커를 탭하지 않습니다.
+- 타이핑하지 않으며, 키보드나 휴대폰의 암호 키패드를 건드리지 않습니다. 휴대폰 암호는 절대 입력되지 않습니다.
+- 매 동작 후 화면에 어떤 앱이 있는지 확인합니다. 화면에 다른 앱이 표시되거나 어떤 앱인지 알 수 없으면 크롤링은 그 지점에서 멈추고 해당 페이지를 반환하지 않습니다.
+- Android에서는 다른 앱을 여는 행이 페이지로 반환되지 않습니다. 크롤링은 탭이 아닌 Back 키로 해당 앱을 벗어나고, 그 행을 오류에 나열한 뒤 다음 행을 엽니다.
+- iPhone에서는 탭 시 암호 또는 Face ID 프롬프트가 열리는 행을 읽지 않습니다. 크롤링은 프롬프트의 닫기 컨트롤만 누르고, 그 행을 오류에 나열한 뒤 계속 진행합니다.
+
+### 방해 요소
+
+기본적으로 팝업, 알림, 시트, 휴대폰의 암호 또는 Face ID 프롬프트처럼 앱을 가리는 것이 있으면 크롤링은 한 번 빠져나옵니다. 화면에서 찾은 닫기 컨트롤을 누르고, 찾지 못하면 Android에서는 Back 키를 누른 뒤, 화면이 깨끗한지 확인하고 다음 페이지의 `warning`에 기록한 후 계속 진행합니다. 닫히지 않는 방해 요소는 이름을 명시한 오류와 함께 크롤링을 중단시킵니다.
+
+대신 첫 방해 요소에서 아무것도 누르지 않고 크롤링을 중단하려면 `haltOnInterruption: true`를 보내세요.
+
+화면 상단의 시스템 배너는 지나갈 때까지 기다립니다. 크롤링은 배너를 절대 탭하지 않습니다.
+
+## 화면을 읽는 방식
+
+`read`는 크롤링이 휴대폰을 읽는 방식을 설정합니다:
+
+| `read` | 의미 |
+| --- | --- |
+| `"hybrid"` | 기본값. 순회는 행, 목록의 끝, Back을 휴대폰의 접근성 트리에서 읽고, 화면 이미지가 각 열기와 각 Back을 확인합니다. 각 페이지는 트리에서 읽되, 페이지가 끝나는 지점은 이미지가 판단합니다. |
+| `"screen"` | 베타. 페이지를 읽고 목록을 순회하는 작업을 스크린샷만으로 수행합니다. 더 빠르고 저렴하지만, 이미지에 보이지 않는 행이나 레이블은 볼 수 없습니다. |
+
+Crawl은 `"tree"`를 받지 않습니다. 각 페이지가 끝나는 지점을 화면 이미지가 판단하므로 `read: "tree"`는 `400 bad_request`로 거부됩니다. 트리를 읽으면 문제가 생기는 것으로 알려진 앱은 이미지로 순회하고 읽습니다.
+
+## 앱을 콜드로 열기
+
+`app://` 주소는 앱이 남아 있던 위치에서 앱을 열고, 크롤링은 그곳에서 시작 페이지까지 빠져나옵니다. 대신 앱을 중지하고 콜드로 실행하려면 `freshLaunch: true`를 보내세요. 그러면 크롤링이 빠져나오지 않고 앱의 첫 화면에서 시작합니다. 휴대폰이 앱을 중지할 수 없거나(권한 있는 접근이 없는 Android 휴대폰), 중지가 실패하거나 거부되면 크롤링은 기본 방식대로 빠져나옵니다. 어느 경우든 크롤링은 행을 열기 전에 목록의 맨 위를 확인합니다.
+
+## 크롤링 재개
+
+목록 끝에 도달하기 전에 멈춘 크롤링은 `stoppedAt`을 응답합니다. 계속하려면 그 핸들을 `continueFrom`으로 전달하세요. [Resume a crawl](/ko/core/crawl/resume)을 참고하세요.
+
+## 시작과 상태
+
+| 단계 | 요청 | SDK | 반환 |
+| --- | --- | --- | --- |
+| 시작 | `POST /v1/crawl` | `startCrawl(url, options)` | `id`와 `url`이 포함된 `202`, 실행을 볼 수 있으면 `liveViewUrl`도 포함. |
+| 상태 | `GET /v1/crawl/{id}` | `getCrawlStatus(id)` | `status`, 지금까지의 페이지가 담긴 `data`, 그리고 `error`. |
+| 오류 | `GET /v1/crawl/{id}/errors` | `getCrawlErrors(id)` | 크롤링이 반환하지 않은 페이지. |
+| 시작 및 대기 | | `crawl(url, options)` | 모든 페이지가 포함된 크롤링의 마지막 상태. |
+
+`status`는 다음 중 하나입니다:
+
+| 상태 | 의미 |
+| --- | --- |
+| `scraping` | 크롤링이 휴대폰을 기다리거나 작업 중입니다. 계속 읽으세요. |
+| `completed` | 크롤링이 끝났습니다. `data`에는 집계된 페이지가 정확히 담겨 있습니다. |
+| `failed` | `error`가 이유를 알려줍니다. 크롤링은 저장한 페이지를 유지합니다. |
+| `cancelled` | 크롤링이 중지되었습니다. 저장한 페이지를 유지합니다. |
+
+`completed`를 반환하는 첫 번째 읽기에 모든 페이지가 담깁니다. 작업 id는 세션의 id이기도 하므로 [Follow a session](/ko/agents/follow-a-session)이 동작합니다. `interact`와 `GET /v1/scrape/{id}`는 크롤링 id를 받지 않습니다.
+
+### 반환하지 않은 페이지
+
+`GET /v1/crawl/{id}/errors`는 크롤링이 읽거나 저장하지 못한 각 페이지를 이유와 함께 나열합니다. [Pages it did not return](/ko/core/crawl/results#반환하지-못한-페이지)을 참고하세요.
+
+### 실행 과정 보기
+
+크롤링이 실행되는 동안 `liveViewUrl`은 휴대폰으로의 보기 전용 링크입니다. Lusor 로그인 없이 열거나 임베드할 수 있는 플레이어 페이지입니다. 이를 통한 탭과 타이핑은 거부되며, 크롤링이 끝나면 작동을 멈춥니다. 링크를 더 빨리 만료시키려면 본문에 `expiresIn`(초, 최소 30)을 보내거나 상태 읽기의 쿼리 파라미터로 전달하세요. 링크는 최대 6시간을 넘지 않습니다.
+
+### 사용 중인 휴대폰은 크롤링을 대기시킵니다
+
+휴대폰은 한 번에 하나의 작업만 실행합니다. 다른 작업을 실행 중인 휴대폰에 보낸 크롤링은 `scraping` 상태로 기다리다가 휴대폰이 비면 시작합니다. 15분이 지나도 계속 대기 중인 크롤링은 시작하지 않고 `queue_expired`로 실패합니다.
+
+### 속도 제한
+
+각 API 키는 분당 10개의 크롤링을 시작할 수 있습니다. 6초마다 시작 하나가 추가로 허용됩니다. 거부된 시작을 포함해 모든 시작이 집계됩니다. 한도를 넘으면 시작 요청은 초 단위의 `Retry-After` 헤더와 함께 `429 rate_limit_exceeded`를 반환합니다. 상태 및 오류 읽기는 집계되지 않습니다.
+
+### 안전하게 재시도하기
+
+직접 정한 값으로 `Idempotency-Key` 헤더를 보내세요. 같은 키로 재시도하면 두 번째 크롤링을 시작하지 않고 첫 요청의 작업 id를 반환합니다.
+
+## 크레딧
+
+크롤링은 사용한 AI(화면 확인과 아이콘 이름 지정)의 측정 비용의 두 배를 청구합니다. 화면당으로 청구되지 않습니다. 완료, 실패, 취소 또는 페이지를 하나도 저장하지 않은 경우에도 동일하게 청구됩니다. Lusor Phone 분, 녹화 분, Internet 데이터는 다른 작업과 동일하게 청구됩니다.
+
+`creditsUsed`는 지금까지 작업에 청구된 금액이므로 크롤링이 실행되는 동안 증가할 수 있습니다. [Credits and minutes](/ko/billing/credits-and-minutes)를 참고하세요.
+
+## 옵션
+
+| 필드 | 필수 | 의미 |
+| --- | --- | --- |
+| `url` | 예 | 시작할 페이지이며 `app://` 주소입니다. 최대 2,048자. [Scrape addresses](/ko/core/scrape#주소)를 참고하세요. |
+| `limit` | 아니요 | 반환할 최대 페이지 수, `1` 이상. 기본값은 `10`. |
+| `maxDiscoveryDepth` | 아니요 | 시작 페이지로부터의 단계, `0`에서 `2`. 기본값은 `2`. |
+| `includePaths` | 아니요 | 정규식. 경로가 하나라도 일치하는 행과 탭만 열립니다. |
+| `excludePaths` | 아니요 | 정규식. 경로가 하나라도 일치하는 행과 탭은 열리지 않습니다. |
+| `haltOnInterruption` | 아니요 | `true`이면 첫 방해 요소에서 아무것도 누르지 않고 중단합니다. 기본값은 `false`. |
+| `freshLaunch` | 아니요 | `true`이면 앱을 중지하고 콜드로 먼저 실행합니다. 휴대폰이 앱을 중지할 수 없거나 중지가 실패하거나 거부되면 크롤링은 기본 방식대로 빠져나옵니다. 기본값은 `false`. |
+| `read` | 아니요 | `"hybrid"`(기본값) 또는 `"screen"`(베타). |
+| `continueFrom` | 아니요 | 같은 `url`의 이전 크롤링에서 얻은 행 핸들. |
+| `resume` | 아니요 | `"continue"`(기본값), `"startOver"` 또는 `"goto"`. `continueFrom`과 함께 사용합니다. |
+| `scrapeOptions.formats` | 아니요 | 각 페이지가 반환하는 형식. 기본값은 `["markdown"]`이며, 활성화된 워크스페이스는 피드 크롤링에 한해 `["video"]` 또는 `[{ "type": "video", ... }]`만 단독으로도 허용합니다. |
+| `device` | 워크스페이스에 휴대폰이 두 대 이상일 때 | 실행할 휴대폰의 id. 휴대폰이 하나인 워크스페이스는 그 휴대폰을 사용합니다. |
+| `workspaceId` | 아니요 | 여러 워크스페이스에 접근할 수 있는 자격 증명을 위한 워크스페이스. API 키는 하나의 워크스페이스에 바인딩되므로 생략할 수 있습니다. |
+| `expiresIn` | 아니요 | 라이브 뷰 링크를 초 단위로 단축합니다. |
+
+그 밖의 필드는 휴대폰을 선택하기 전에 해당 필드 이름을 명시한 `400 unsupported_option`으로 거부됩니다.
+
+## 오류
+
+오류는 `error` 코드와 `message`가 담긴 JSON입니다. [Errors](/ko/billing/errors)를 참고하세요.
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `bad_request` | 본문이 잘못되었습니다: `url`이 `app://` 주소가 아니거나, `limit` 또는 `maxDiscoveryDepth`가 범위를 벗어났거나, 경로 패턴이 거부되었거나, `read`가 `"tree"`이거나, `continueFrom`이 행 핸들이 아니거나 다른 `url`의 크롤링에 속합니다. 아무것도 실행되지 않았습니다. |
+| `400` | `unsupported_option` | Crawl이 받지 않는 필드입니다. `unsupported`에 해당 필드가 나열됩니다. |
+| `400` | `unsupported_format` | `markdown`이 아닌 페이지 형식(또는 호스팅 비디오가 활성화되지 않은 워크스페이스의 `video`, 또는 다른 형식과 함께 지정한 `video`). |
+| `400` | `continue_unproven` | 크롤링이 멈춘 지점이 아닌 핸들에서 `resume: "continue"`를 사용했습니다. `"startOver"` 또는 `"goto"`로 재개하세요. |
+| `400` | `device_required` | 워크스페이스에 휴대폰이 여러 대인데 요청이 하나를 지정하지 않았습니다. `devices`에 해당 id가 나열됩니다. |
+| `400` | `no_device` | 워크스페이스에 휴대폰이 없습니다. |
+| `400` | `unknown_device` | `device`가 워크스페이스의 휴대폰 중 하나가 아닙니다. `devices`에 해당 id가 나열됩니다. |
+| `401` | `unauthenticated`, `invalid_api_key` | API 키가 없거나, 잘못되었거나, 폐기되었습니다. |
+| `402` | `credits_exhausted`, `billing_required` | 워크스페이스의 크레딧이 소진되었거나 Lusor Phone이 유료 플랜에 포함되지 않았습니다. 아무것도 실행되지 않았습니다. |
+| `403` | `tenant_paused` | 계정이 일시 중지되어 실행을 시작할 수 없습니다. 지원팀에 문의하세요. |
+| `404` | `handle_not_found` | 시작 시: `continueFrom`이 이 워크스페이스의 크롤링이 반환한 행을 가리키지 않습니다. |
+| `404` | `not_found` | `GET` 시: 키의 워크스페이스에 이 id의 크롤링이 없습니다. |
+| `429` | `rate_limit_exceeded` | 키에 남은 크롤링 시작 횟수가 없습니다. `Retry-After`초 후에 재시도하세요. |
+| `429` | `device_busy` | 휴대폰이 업데이트 중이라 아직 작업을 받을 수 없습니다. 잠시 후 다시 시도하세요. 다른 작업을 실행 중인 휴대폰은 대신 크롤링을 대기시킵니다. |
+| `503` | `crawl_unavailable` | 지금은 Crawl을 사용할 수 없습니다. |
+| `503` | `credits_unavailable` | 상태 조회 시: 크롤링에 청구된 금액을 읽을 수 없었습니다. 상태를 다시 읽으세요. |
+
+## 로컬 비디오 크롤링
+
+`lusor` CLI는 자신의 Android 휴대폰 또는 iPhone에서 자신의 비전 모델과 전사기를 사용해 피드 앱의 여러 비디오를 연속으로 시청할 수 있습니다. Lusor 계정이 필요 없고 크레딧도 사용하지 않습니다. 호스팅 REST(`POST /v1/crawl`)와 MCP(`lusor_crawl`)는 활성화된 워크스페이스에서 `video`를 지원하며(다른 워크스페이스는 `unsupported_format`을 받음), CLI의 `lusor crawl --cloud --formats video`는 `unsupported_format`으로 거부합니다. [Video Scraping](/ko/core/video-scraping)을 참고하세요.
+
+```bash
+export OPENAI_API_KEY="sk-..."
+
+npx lusor-ai crawl app://tiktok --formats video --limit 5 --prompt "Which product is shown?"
+```
+
+크롤링은 앱이 남아 있던 위치에서 앱을 열고, [local video scrape](/ko/core/scrape#로컬-비디오-스크레이핑)가 비디오를 보는 방식으로 화면의 비디오를 시청합니다. 그런 다음 위로 스와이프해 다음 비디오로 넘어가며 `--limit`개의 비디오를 시청할 때까지 반복합니다. 피드 탭을 탭하지 않으므로, 먼저 휴대폰에서 Reels 또는 Shorts 탭을 열어 두세요. `ffmpeg`가 `PATH`에 있어야 하며, `video`는 다른 형식 없이 단독으로 읽힙니다.
+
+| 플래그 | 의미 |
+| --- | --- |
+| `--formats video` | `app://tiktok`, `app://instagram/reels`, `app://youtube/shorts` 같은 피드 앱을 시청합니다. |
+| `--limit <n>` | 시청할 비디오 수, `1` 이상. 기본값은 `10`. |
+| `--max-seconds <n>` | 각 비디오 클립의 길이(초), `4`에서 `60`. 기본값은 `15`. |
+| `--prompt <text>` | 각 비디오에 묻는 질문, 최대 2,000자. `answer`와 `match`를 추가합니다. |
+| `--device <serial>`, `--wda-url <url>` | 시청할 휴대폰, 다른 로컬 명령과 동일합니다. |
+| `--record` | 각 클립을 `video-clips/` 아래에 보관하고, 각 비디오에 `clipPath`를 추가하며 `steps.json`을 작성합니다. |
+| `--artifacts <dir>` | 프레임과 클립이 저장되는 위치. 기본값은 `./lusor-artifacts`. |
+
+비디오 크롤링은 `--max-depth`, `--read`, `--model`을 거부합니다. 비전 모델과 전사기는 로컬 비디오 스크레이프와 같은 변수로 설정합니다.
+
+출력의 `data`에는 비디오당 문서 하나가 담깁니다. 각 문서에는 로컬 비디오 스크레이프가 반환하는 필드를 가진 `videos` 항목과, `videosRead: 1` 및 해당 비디오의 `videoSecondsWatched`가 담긴 `metadata`가 있습니다. 최상위 `videoSecondsWatched`는 크롤링 전체의 합계입니다.
+
+코드에서는 [`lusor-ai/lusor`](https://github.com/lusor-ai/lusor)의 `apps/agent-service`에 있는 하네스의 `runLocal`이 `formats: ["video"]`를 가진 스크레이프 스펙 또는 형식 객체 `{ type: "video", prompt, schema, stopWhen }`과 `crawl: { limit }`으로 같은 크롤링을 받습니다. 비디오 크롤링은 `crawl.limit`만 받습니다. `stopWhen`이 일치하면 다음 스와이프 전에 크롤링이 끝납니다.
+
+## 알려진 제한
+
+- **화면 크롤링 페이지는 Markdown만 지원하며, 호스팅 `video`는 활성화된 워크스페이스가 필요합니다.** `json`, `links`, 스크린샷 및 기타 비 Markdown 페이지 형식은 `400 unsupported_format`으로 거부됩니다. 호스팅 REST(`POST /v1/crawl`)와 MCP(`lusor_crawl`)는 활성화된 워크스페이스에서 `scrapeOptions.formats: ["video"]` 또는 `[{ "type": "video", ... }]`만 단독으로 허용합니다(다른 워크스페이스는 `unsupported_format`을 받음). CLI에서 `lusor crawl --cloud --formats video`는 여전히 `video`를 `unsupported_format`으로 거부하지만, 로컬 `npx lusor-ai crawl --formats video`는 자신의 휴대폰에서 피드 비디오를 시청합니다. [Video Scraping](/ko/core/video-scraping)을 참고하세요.
+- **행과 탭만.** Crawl은 다른 버튼을 따라가지 않으며, 행의 페이지에서 그 페이지 자체의 행을 순회하지 않습니다.
+- **주소는 화면의 문구입니다.** 해당 문구가 나온 플랫폼과 언어에서 동작합니다.
+- **이름이 같은 두 행은 주소를 공유합니다.** 두 번째 행은 열리지 않으며, 경로 패턴은 둘 다 일치하거나 둘 다 일치하지 않습니다.
+
+## FAQ
+
+### Crawl은 앱의 Map 주소를 어떻게 채우나요?
+
+호스팅 화면 크롤링이 탭과 목록 행을 순회하면서 Lusor는 방문한 각 `app://` 주소를 기록합니다. 이후 [Map](/ko/core/map)을 호출하면 휴대폰을 깨우거나 열지 않고도 알려진 주소를 즉시 반환합니다. 로컬 CLI 크롤링은 로컬 CLI에 `map` 명령이 없어 Map을 채우지 않으며, 호스팅 비디오 피드 크롤링은 화면 워커를 사용하지 않습니다.
+
+### Crawl이 로그아웃, 결제, 파괴적인 행을 탭하지 않게 하려면 어떻게 하나요?
+
+Crawl은 행 레이블을 의미로 판단하지 않으므로, Crawl이 여는 행과 탭을 제어하려면 `includePaths` 또는 `excludePaths` 정규식을 전달하세요. Crawl은 이미 스위치, 슬라이더, 피커, 키보드, 암호 키패드를 거부하며, `haltOnInterruption: true`는 화면 읽기 크롤링을 감지된 첫 팝업, 알림, 시트 또는 암호 프롬프트에서 아무것도 누르지 않고 중단시킵니다.
+
+### 내 휴대폰에서 앱을 로컬로 크롤링할 수 있나요?
+
+예. `npx lusor-ai crawl`을 사용한 로컬 Android 크롤링은 Mac이나 Lusor 계정이 필요 없으며, Wi-Fi `adb connect`, Wireless Debugging, USB `adb`, 또는 Android Emulators로 연결합니다. 로컬 iPhone 크롤링은 Xcode WebDriverAgent 러너가 있는 Mac이 필요합니다(`--wda-url`, USB `iproxy`, 또는 iOS Simulator). 로컬 클립과 `steps.json`을 보관하려면 `--record`를 전달하세요(로컬 녹화는 선택 사항입니다).
+
+## 관련 항목
+
+<CardGroup cols={3}>
+  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
+    크롤링이 반환한 페이지 하나를 주소로 다시 읽습니다.
+  </Card>
+  <Card title="Map" icon="sitemap" href="/ko/core/map">
+    크롤링이 기록한 주소를 나열합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    화면을 열고 그 위에서 단계를 실행합니다.
+  </Card>
+</CardGroup>
+
+마지막 업데이트: 2026-12-18

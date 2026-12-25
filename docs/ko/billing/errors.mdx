@@ -1,0 +1,78 @@
+---
+title: "오류"
+description: "Lusor가 오류를 보고하는 방식과 자주 발생하는 오류에 대한 대처 방법입니다."
+---
+
+오류는 기계가 읽을 수 있는 `error` 코드와 사람이 읽을 수 있는 `message`를 담은 JSON입니다.
+
+```json
+{ "error": "not_found", "message": "Agent '…' not found" }
+```
+
+`message`가 아니라 `error`를 기준으로 분기하세요. 메시지는 변경될 수 있습니다. 일부 오류는 `device_busy`의 `currentSessionId`처럼 추가 필드를 포함합니다.
+
+## 유효성 검사 오류
+
+유효성 검사를 통과하지 못한 요청은 엔드포인트에 따라 두 가지 형태 중 하나로 `400`을 반환합니다.
+
+<CodeGroup>
+
+```json validation_error
+{
+  "error": "validation_error",
+  "details": {
+    "formErrors": [],
+    "fieldErrors": { "prompt": ["Required"] }
+  }
+}
+```
+
+```json bad_request
+{
+  "error": "bad_request",
+  "message": "Required"
+}
+```
+
+</CodeGroup>
+
+- `validation_error`는 필드별 `details`를 포함합니다. 에이전트 없이 시작한 세션은 이 형태를 사용합니다.
+- `bad_request`는 `message` 하나를 포함합니다. 에이전트 엔드포인트, 후속 메시지, 에이전트에 대한 응답은 이 형태를 사용합니다.
+
+두 형태를 모두 처리하세요. `error`를 확인한 다음 `details` 또는 `message`를 읽으면 됩니다.
+
+## 자주 발생하는 오류
+
+| 상태 | `error` | 의미 | 대처 방법 |
+| --- | --- | --- | --- |
+| `400` | `bad_request`, `validation_error` | 요청이 유효하지 않습니다. | 요청을 수정하세요. 위 내용을 참고하세요. |
+| `400` | `model_hidden` | 해당 모델이 워크스페이스에서 꺼져 있습니다. | 다른 모델을 선택하세요. [모델 선택](/ko/agents/choose-a-model)을 참고하세요. |
+| `401` | `unauthenticated` | API 키가 전송되지 않았습니다. | 키를 전송하세요. [인증](/ko/authentication)을 참고하세요. |
+| `401` | `invalid_api_key` | 키가 잘못되었거나 폐기되었습니다. | 키를 확인하거나 새 키를 만드세요. |
+| `402` | `credits_exhausted` | 크레딧 또는 Lusor Phone 분(minute)이 소진되었습니다. | 크레딧을 충전하거나 Overages를 켜세요. [크레딧과 분](/ko/billing/credits-and-minutes)을 참고하세요. |
+| `402` | `billing_required` | Lusor Phone이 활성 유료 플랜에 포함되어 있지 않습니다. | **Settings → Billing**에서 Phone 플랜을 확인하세요. |
+| `402` | `upgrade_required` | 세션이 플랜의 기록 보관 기간보다 오래되었습니다. | 더 오래된 기록을 읽으려면 업그레이드하세요. |
+| `403` | `forbidden` | 해당 키로는 이 작업을 할 수 없습니다. | 이 작업은 Lusor 앱에서 수행하세요. |
+| `403` | `tenant_paused` | 계정이 일시 중지되었습니다. 새 작업, 구매, 전화 연결, 새 키 발급이 거부되며, 이미 보유한 것은 계속 작동합니다. | support@lusor.ai로 문의하세요. |
+| `403` | `secure_ask_dashboard_only` | 에이전트가 비밀번호나 코드를 요청했습니다. | Lusor 앱에서 응답하세요. [에이전트에 응답하기](/ko/agents/answer-the-agent#비밀번호와-코드)를 참고하세요. |
+| `404` | `not_found` | 리소스가 존재하지 않거나 다른 워크스페이스에 속합니다. | id와 키의 워크스페이스를 확인하세요. |
+| `409` | `device_releasing` | Phone 플랜에서 전화가 제거되는 중입니다. | 다른 전화를 사용하세요. |
+| `409` | `internet_route_inactive` | Lusor Phone의 인터넷 연결이 아직 활성화되지 않았습니다. | 활성화된 후 다시 시도하세요. |
+| `410` | `stale_hitl_request` | 응답한 질문이 더 이상 열려 있지 않습니다. | 세션의 최신 이벤트를 읽으세요. |
+| `429` | `device_busy` | 전화가 다른 세션에서 작업 중입니다. | `currentSessionId`가 끝날 때까지 기다리거나 중지하세요. |
+| `429` | `rate_limit_exceeded` | 요청이 너무 많습니다. | `Retry-After`초만큼 기다리세요. [속도 제한](/ko/billing/rate-limits)을 참고하세요. |
+| `500` | `internal_error`, `db_error` | Lusor 측에서 문제가 발생했습니다. | 잠시 후 다시 시도하세요. |
+| `502` | `upstream_error` | 전화 또는 Lusor 서비스에 연결할 수 없었습니다. | 잠시 후 다시 시도하세요. |
+| `502` | `dispatch_outcome_unknown` | Lusor가 요청이 수락되었는지 확인하지 못했습니다. | 동일한 `Idempotency-Key`로 다시 시도하세요. |
+| `503` | `meter_unavailable` | Lusor Phone의 계량이 시작되지 않아 작업이 전송되지 않았습니다. | 잠시 후 다시 시도하세요. |
+| `503` | `history_policy_unresolved` | 지금 플랜을 읽을 수 없었습니다. | 잠시 후 다시 시도하세요. |
+
+다른 워크스페이스에 있는 리소스는 존재하지 않는 리소스와 동일한 `404`를 반환하므로, `404`가 다른 워크스페이스의 데이터를 드러내는 일은 없습니다.
+
+## 세션 실패 코드
+
+실패한 세션은 상태가 `failed`이고 `error` 필드에 코드가 있습니다. [세션 따라가기](/ko/agents/follow-a-session#실패-코드)를 참고하세요.
+
+## 안전하게 재시도하기
+
+작업을 시작하는 요청(턴, 세션, 후속 메시지)은 `Idempotency-Key` 헤더를 받습니다. 동일한 키로 재시도하면 Lusor는 작업을 두 번 수행하지 않고 원래 결과를 반환합니다. 읽기 요청은 항상 재시도해도 안전합니다.

@@ -1,0 +1,185 @@
+---
+title: "TypeScript SDK"
+description: "@lusor/sdk를 설치하고, 인증하고, Lusor Core를 호출하고, lusor.device(id)로 휴대폰을 관리하고, lusor.session(id)로 실행을 추적하고, 오류와 타임아웃을 처리합니다."
+---
+
+`@lusor/sdk`는 Lusor API용 TypeScript 클라이언트입니다. [API reference](/ko/api-reference/introduction)의 모든 엔드포인트를 타입이 지정된 요청과 응답으로 다루며, Lusor Core 작업을 시작하고 결과를 기다리는 메서드를 추가로 제공합니다.
+
+## 설치
+
+```bash
+npm install @lusor/sdk
+```
+
+Node 18.17 이상 또는 `fetch`를 지원하는 런타임이 필요합니다. 이 페이지는 버전 2.0.0을 설명합니다.
+
+## 인증
+
+[Lusor app](https://app.lusor.ai)의 **Settings**, **API Keys**에서 API 키를 만들고 서버에 보관하세요. [Authentication](/ko/authentication)을 참고하세요.
+
+```ts
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+```
+
+클라이언트는 패키지의 기본 내보내기이기도 하므로 `import Lusor from "@lusor/sdk"`도 같은 클래스를 제공합니다. API 키는 하나의 워크스페이스에 속하므로 `workspaceId`는 나타나는 모든 곳에서 선택 사항입니다.
+
+## Lusor Core
+
+각 [Lusor Core](/ko/core/overview) 호출은 하나의 메서드입니다. `interact`, `scrape`, `crawl`, `agent`는 작업을 시작하고 결과를 기다립니다. `map`은 즉시 응답합니다.
+
+<CodeGroup>
+
+```ts Interact
+const turn = await lusor.interact("app://settings", {
+  code: 'await page.getByText("General").tap();',
+  formats: ["markdown"],
+});
+const next = await lusor.interact(turn.id, { prompt: "Open About and read the model name." });
+console.log(next.output);
+```
+
+```ts Scrape
+const doc = await lusor.scrape("app://settings/general/about", {
+  formats: ["markdown", "screenshot"],
+});
+console.log(doc.markdown, doc.screenshot);
+```
+
+```ts Map
+const map = await lusor.map("app://settings", { search: "about" });
+console.log(map.links);
+```
+
+```ts Crawl
+const general = await lusor.crawl("app://settings/general", { limit: 30, maxDiscoveryDepth: 1 });
+for (const page of general.data) console.log(page.metadata.url, page.markdown);
+```
+
+```ts Agent
+const task = await lusor.agent({
+  prompt: "Open Settings and tell me which software version this phone runs.",
+});
+console.log(task.data, task.recordingUrl);
+```
+
+</CodeGroup>
+
+워크스페이스에 휴대폰이 두 대 이상이면 휴대폰 id와 함께 `device`를 전달합니다.
+
+### 기다리지 않고 시작하기
+
+각 작업 호출에는 작업을 시작하고 id를 즉시 반환하는 메서드와, 나중에 읽기 위한 메서드가 짝을 이룹니다.
+
+| 호출 | 시작 | 조회 |
+| --- | --- | --- |
+| Interact | `startInteract(target, request)` | `getInteractStatus(id)` |
+| Scrape | `startScrape(request)` | `getScrapeStatus(id)` |
+| Crawl | `startCrawl(url, options)` | `getCrawlStatus(id)`, `getCrawlErrors(id)` |
+| Agent | `startAgent(request)` | `getAgentStatus(id)` |
+
+`stopInteraction(id)`는 Interact 턴을 중지합니다.
+
+```ts
+const { id } = await lusor.startScrape({ url: "app://settings/general/about" });
+const status = await lusor.getScrapeStatus(id);
+console.log(status.status);
+```
+
+### 호출이 기다리는 시간
+
+대기 호출은 작업이 끝날 때까지 일정 간격으로 작업 상태를 읽습니다. 마지막 인수에 `pollIntervalSeconds`와 `timeoutSeconds`를 전달해 변경합니다. `timeoutSeconds: 0`은 작업이 실행되는 동안 계속 기다립니다.
+
+| 호출 | 읽는 간격 | 최대 대기 |
+| --- | --- | --- |
+| `interact()`, `agent()`, `scrape()` | 2초 | 900초 |
+| `crawl()` | 5초 | 3,600초 |
+
+`agent()`와 `interact()`는 작업이 `awaiting_human` 상태가 되면 대기도 중지합니다. 대기가 시간 초과되면 `LusorTimeoutError`를 던지며, 오류에 작업 id가 포함되어 다시 읽을 수 있습니다.
+
+```ts
+const doc = await lusor.scrape(
+  "app://settings/privacy-&-security",
+  { maxScreens: 20 },
+  { pollIntervalSeconds: 5, timeoutSeconds: 1800 },
+);
+console.log(doc.metadata.screensRead);
+```
+
+## lusor.device(id)로 휴대폰 관리하기
+
+`lusor.device(id)`는 한 휴대폰에 대한 핸들입니다. 해당 휴대폰에 대해 API가 제공하는 모든 호출을 휴대폰의 워크스페이스와 id가 채워진 상태로 제공합니다. `lusor.devices.list()`는 워크스페이스의 각 휴대폰에 대한 핸들을 반환합니다.
+
+```ts
+const phone = lusor.device(deviceId);
+
+const { apps } = await phone.listApps();
+console.log(apps.map((app) => app.package));
+```
+
+핸들은 또한 `setInternetLocation()`, `rotateIp()` 등으로 휴대폰의 위치, 언어, 신원, 인터넷을 읽고 설정하며, 실행을 시작합니다. 핸들을 만드는 것은 아무것도 전송하지 않습니다. [Lusor Internet](/ko/phones/internet-and-static-ip)을 참고하세요.
+
+탭, 스와이프, 입력 또는 화면 읽기를 하려면 `interact()`로 `direct` 액션을 전송합니다. 이들은 모델과 스크립트 실행기 없이 추적되는 작업에서 실행됩니다. [Direct turns](/ko/interact/direct)를 참고하세요.
+
+```ts
+const turn = await lusor.interact({
+  device: deviceId,
+  direct: [{ type: "home" }, { type: "tap", x: 200, y: 640 }, { type: "screenshot" }],
+});
+await lusor.interact(turn.id, { direct: { type: "back" } });
+```
+
+## lusor.session(id)로 실행 추적하기
+
+`lusor.session(id)`는 Interact, Scrape, Crawl, Agent 작업 또는 에이전트 턴과 같은 하나의 실행에 대한 핸들입니다. 작업의 id는 세션의 id이기도 합니다.
+
+```ts
+const { id } = await lusor.startAgent({ prompt: "Open Settings and tap About" });
+const run = lusor.session(id);
+
+const { status } = await run.status();
+const { data: events } = await run.events();
+console.log(status, events.length);
+```
+
+핸들은 실행을 읽고(`get()`, `status()`, `events()`, `artifacts()`, `recording()`), 에이전트의 질문에 답하며(`answer()`), 실행을 중지합니다(`stop()`). [Follow a session](/ko/agents/follow-a-session)을 참고하세요.
+
+## 오류
+
+2xx가 아닌 상태의 응답은 `statusCode`와 파싱된 `body`를 가진 `LusorError`의 하위 클래스를 던집니다. 클래스는 `Lusor` 명명 내보내기에 있으며, 예를 들어 `Lusor.UnauthorizedError`, `Lusor.PaymentRequiredError`, `Lusor.NotFoundError`가 있습니다.
+
+```ts
+import { LusorClient, LusorError, LusorTimeoutError } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+try {
+  await lusor.scrape("app://settings/general/about");
+} catch (err) {
+  if (err instanceof LusorTimeoutError) console.log("timed out:", err.message);
+  else if (err instanceof LusorError) console.log(err.statusCode, err.body);
+  else throw err;
+}
+```
+
+| 오류 | 발생 시점 |
+| --- | --- |
+| `LusorError` | API가 오류 상태로 응답했거나 휴대폰이 실패한 액션을 보고한 경우. |
+| `LusorTimeoutError` | 요청 또는 작업 대기가 시간 초과된 경우. |
+
+`failed`로 끝난 작업은 `error`에 이유를 담으며, 이는 `app_not_installed: …`처럼 코드로 시작하는 문자열입니다. 첫 콜론 앞부분을 기준으로 분기합니다. `agent()`와 `crawl()`은 실패 상태를 반환합니다. `scrape()`는 해당 문자열을 오류 메시지로 던집니다. [Errors](/ko/billing/errors)를 참고하세요.
+
+### 재시도와 타임아웃
+
+| 클라이언트 옵션 | 기본값 | 의미 |
+| --- | --- | --- |
+| `apiKey` | 없음 | Lusor API 키입니다. |
+| `timeoutInSeconds` | 60 | 각 요청의 타임아웃입니다. |
+| `maxRetries` | 2 | `408`, `429`, `502`, `503`, `504`에서 읽기(`GET`)를 재시도하는 횟수입니다. |
+
+`timeoutInSeconds`와 `maxRetries`는 요청 옵션에서 개별 요청에 대해서도 설정할 수 있습니다. 쓰기는 기본적으로 한 번만 시도됩니다. 재시도된 탭은 두 번 탭하게 되기 때문이며, 생성된 메서드들은 이 제한을 유지합니다. `lusor.fetch()`는 예외입니다. 해당 요청의 옵션에서 `maxRetries`를 설정하면 쓰기도 읽기처럼 재시도되므로, 반복 실행이 안전하지 않은 요청이 두 번 실행될 수 있습니다. 타임아웃된 쓰기는 어쨌든 실행되었을 수 있습니다. 작업의 id가 있다면 다시 시작하지 말고 작업을 읽으세요. 시작을 직접 재시도하는 경우 두 번 모두 같은 `Idempotency-Key`를 전송하세요.
+
+## 참고
+
+패키지의 [README](https://www.npmjs.com/package/@lusor/sdk)에 모든 메서드가 나열되어 있습니다.

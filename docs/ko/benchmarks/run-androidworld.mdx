@@ -1,0 +1,135 @@
+---
+title: "Lusor로 AndroidWorld 실행하기"
+description: "AndroidWorld의 에뮬레이터를 설정하고 Lusor에 연결한 뒤, 각 태스크를 하나의 에이전트 턴으로 실행하고 두 채점기로 채점하는 방법을 Lusor의 2026년 11월 9일 실행과 같은 방식으로 설명합니다."
+---
+
+[AndroidWorld](https://github.com/google-research/android_world)는 Google Research의 공개 벤치마크입니다. Android 앱에서 수행하는 116개 태스크로 구성되며, 각 태스크는 실행 후 휴대폰의 상태 또는 에이전트의 답변을 확인하여 채점합니다. 이 페이지는 Lusor가 2026년 11월 9일에 AndroidWorld를 실행한 방식과 같은 방식으로 실행 환경을 설정하는 방법을 설명합니다. 전체 방법은 [METHOD.md](https://github.com/lusor-ai/androidworld/blob/main/METHOD.md)에 있습니다. 점수는 [AndroidWorld 결과](/ko/benchmarks/androidworld-results)에서 확인할 수 있습니다.
+
+<Note>
+Lusor의 실행을 구동한 벤치마크 러너는 공개되지 않았습니다. [lusor-ai/androidworld](https://github.com/lusor-ai/androidworld)에는 결과와 방법만 있고 러너 코드는 없습니다. 아래 단계는 공개된 구성 요소인 AndroidWorld 자체 코드, Lusor API, Lusor 앱을 사용합니다. 실행 과정에서 이 구성 요소들이 다루지 않는 부분이 있었다면 이 페이지에서 그 사실을 밝힙니다.
+</Note>
+
+## 필요한 것
+
+- KVM을 지원하는 Linux x86_64 머신. 실행에서는 이런 서버 한 대로 에뮬레이터 네 개를 운영했습니다.
+- Lusor 워크스페이스와 API 키. [인증](/ko/authentication)을 참고하세요.
+- AndroidWorld 체크아웃(1단계).
+
+## 1. AndroidWorld와 에뮬레이터 설정
+
+실행에서는 Mobilerun이 공개한 AndroidWorld 사본인 [droidrun/android-world](https://github.com/droidrun/android-world/tree/c5467e6)의 커밋 `c5467e6`에 포함된 태스크를 사용했습니다. 이를 설치하고 [README의 설치 단계](https://github.com/droidrun/android-world/tree/c5467e6#installation)에 따라 에뮬레이터를 생성하세요. Google의 원본인 [google-research/android_world](https://github.com/google-research/android_world/tree/30583e2)의 커밋 `30583e2`는 두 번째 채점기(5단계)입니다. README에 같은 단계가 있습니다.
+
+실행에 사용한 에뮬레이터:
+
+| 설정 | 값 |
+| --- | --- |
+| Android Emulator | 37.2.12 |
+| 기기 프로필 | Pixel 6 |
+| 시스템 이미지 | Android 13 (API 33), Google APIs, x86_64 |
+| 에뮬레이터당 | 4코어, 4GB RAM, 6GB 데이터 파티션 |
+| 병렬 실행 | 서버 한 대에서 에뮬레이터 4개 |
+
+모든 태스크에 한 가지 변경을 적용했습니다. Chrome을 `--disable-accelerated-2d-canvas` 옵션으로 시작한 것입니다. 이 옵션이 없으면 에뮬레이터의 GPU 캔버스가 그려진 획을 렌더링하지 않았습니다.
+
+AndroidWorld의 태스크는 인터넷 접근이 필요하지 않습니다.
+
+## 2. 에뮬레이터를 Lusor에 연결
+
+실행에서는 Lusor의 온폰 에이전트 버전 0.29.0으로 각 에뮬레이터를 연결했습니다. 이 버전은 에이전트 서비스와 같은 커밋에서 빌드되었으며 별도로 다운로드하는 빌드는 아닙니다.
+
+Android 기기를 연결하는 공개된 방법은 Lusor Launcher입니다. 이를 설치하고 [Android 휴대폰 연결](/ko/help/connect-your-android)의 안내에 따라 기기를 워크스페이스에 추가하세요. Lusor Launcher는 Android 12 이상이 필요하며, 실행에 사용한 시스템 이미지는 Android 13입니다. 벤치마크 실행에서는 Lusor Launcher를 사용하지 않았습니다.
+
+연결되면 기기는 `GET /v1/devices`에 나타나며 `tier`가 `byod`로 설정됩니다. [휴대폰 개요](/ko/phones/overview)를 참고하세요.
+
+## 3. 에이전트 설정
+
+점수는 Lusor의 프로덕션 에이전트인 Lusor Harness의 2026년 11월 9일 프로덕션 빌드에서 나왔습니다. 오늘 실행하는 에이전트는 이후 빌드이므로 결과가 다를 수 있습니다. 하네스의 오픈소스 릴리스는 벤치마크되지 않았습니다.
+
+실행에 사용한 에이전트의 구성:
+
+- **모델.** DeepSeek V4.1 Flash를 낮은 추론 노력(reasoning effort)으로 사용해 모든 동작을 선택했습니다. 모델 id는 `deepseek/deepseek-flash`입니다. [모델 선택](/ko/agents/choose-a-model)을 참고하세요. 추론 노력은 Lusor 앱의 **Settings › Models**에서 워크스페이스별로 설정합니다. `model` 없이 생성한 에이전트는 워크스페이스의 기본 모델과 노력을 사용합니다.
+- **검사 모델.** Lusor의 소형 검사 모델이 목록과 저장된 변경 사항을 검증했습니다. 이 비용은 실행 비용에 포함됩니다.
+- **태스크마다 새 에이전트.** 각 태스크는 새 세션에서 새 에이전트로 실행했습니다. [에이전트 생성](/ko/agents/create-an-agent)을 참고하세요.
+- **메모리 없음.** 에이전트의 메모리는 아무것도 저장하지 않는 대체 구현으로 교체했습니다.
+- **스킬.** 해당 빌드에 포함된 앱 스킬 카탈로그는 아홉 개의 스킬로 구성되었습니다. 그중 여섯 개는 AndroidWorld의 테스트 앱용으로 작성되었으며 [skills/](https://github.com/lusor-ai/androidworld/tree/main/skills)에 공개되어 있습니다. 에이전트는 스킬의 설명이 태스크와 일치할 때 해당 스킬을 열었습니다. 태스크에 스킬을 직접 첨부하지는 않았습니다.
+- **화면 매핑 도구.** Lusor의 호스팅 서비스에서 제공하는 도구로 앱의 화면을 매핑합니다. 116개 태스크 중 37개에서 호출되었으며 `steps.json`에 `map_app`으로 표시됩니다.
+
+여섯 개의 스킬과 에이전트의 일반 지침 및 도구 변경 사항은 이전 AndroidWorld 실행을 검토하여 나온 것입니다. 그 이전 실행은 점수에 포함되지 않습니다.
+
+## 4. 각 태스크 실행
+
+116개 태스크 각각에 대해:
+
+<Steps>
+  <Step title="태스크 생성">
+    AndroidWorld는 시드로부터 각 태스크의 매개변수를 생성합니다. 실행에서는 시드 42를 사용했으며 태스크당 인스턴스 하나를 생성했습니다.
+  </Step>
+  <Step title="휴대폰 초기화">
+    모든 태스크 전에 실행에서는 에뮬레이터의 앱, 파일, 연락처, 메시지, 캘린더, 미디어, 시스템 설정을 깨끗한 스냅샷으로 초기화한 뒤 깨끗한 사본의 지문과 대조하여 확인했습니다. 116개 검사가 모두 일치했습니다. 초기화는 Markor의 새 파일 확장자를 기본값으로 되돌리고 OsmAnd의 즐겨찾기, 트랙, 검색 기록도 지웠습니다.
+  </Step>
+  <Step title="목표를 한 턴으로 전송">
+    프롬프트는 태스크의 목표 뒤에 모든 태스크에 동일한 두 문장을 붙인 형태입니다.
+
+    ```text
+    If the task asks a question, return exactly one row whose column "answer" holds only the answer.
+    No human is available during this task; if blocked, try alternatives, then finish with done() and report the blocker.
+    ```
+
+    첫 문장은 Lusor의 출력에서 에이전트가 답을 어디에 넣어야 하는지 알려 줍니다. 두 번째 문장은 벤치마크가 답할 수 없는 사람에게 질문하는 동작을 대체합니다. 프롬프트는 [턴 전송](/ko/agents/send-a-turn)으로 보냅니다. 각 태스크의 [task.json](https://github.com/lusor-ai/androidworld/tree/main/data)에 있는 `goal`이 에이전트가 받은 정확한 목표 텍스트입니다.
+  </Step>
+  <Step title="세션 종료 대기">
+    실행에서는 3초마다 세션 상태를 확인했습니다. [세션 추적](/ko/agents/follow-a-session)을 참고하세요.
+  </Step>
+  <Step title="최종 휴대폰 상태 채점">
+    아래의 두 채점기로 채점합니다.
+  </Step>
+</Steps>
+
+각 태스크는 한 번만 실행합니다. 실행에서는 어떤 태스크도 다시 실행하지 않았습니다.
+
+## 5. 두 채점기로 채점
+
+| 채점기 | 커밋 | 실행에서 사용한 방식 | 결과 |
+| --- | --- | --- | --- |
+| Mobilerun의 채점기 포크, [droidrun/android-world](https://github.com/droidrun/android-world/tree/c5467e6) | `c5467e6` | 각 태스크를 실시간으로 채점했습니다. Lusor가 보고하는 점수입니다. | 116 / 116 |
+| Google의 원본 채점기, [google-research/android_world](https://github.com/google-research/android_world/tree/30583e2) | `30583e2` | 같은 최종 휴대폰 상태를 나중에 수정 없이 다시 채점했습니다. | 114 / 116 |
+
+포크는 원본의 설정 및 채점 버그를 수정합니다. 변경 사항은 [docs/benchmark-fixes.md](https://github.com/droidrun/android-world/blob/c5467e6/docs/benchmark-fixes.md)에 나열되어 있습니다. 또한 세 개의 태스크 목표 문구를 바꿉니다. Markor의 노트 및 SMS 목표와 두 개의 날짜 목표입니다. 실행에서는 포크의 문구를 에이전트에게 제공했습니다.
+
+두 채점기가 의견이 다른 두 태스크에 대해서는 [AndroidWorld 결과](/ko/benchmarks/androidworld-results#채점기가-다른-지점)에서 설명합니다.
+
+## 실행에 사용한 설정
+
+| 설정 | 값 |
+| --- | --- |
+| 시도 횟수 | 태스크당 한 번(pass@1). 어떤 태스크도 다시 실행하지 않았습니다. |
+| 시간 제한 | 세션당 30분 |
+| 모델 비용 상한 | 세션당 $0.60, 이 실행을 위해 설정했습니다. 프로덕션의 상한은 더 높습니다. |
+| 스텝 예산 | 적용하지 않았습니다. AndroidWorld는 태스크마다 하나를 설정합니다. 태스크 복잡도의 10배입니다. |
+| 태스크 시드 | 42, 태스크당 인스턴스 하나 |
+
+세션은 에이전트가 완료했을 때, 30분이 지났을 때, 또는 비용 상한에 도달했을 때 종료되었습니다. 어떤 세션도 두 제한에 도달하지 않았습니다. 가장 긴 세션은 354초가 걸렸고 가장 비싼 세션은 $0.158이었습니다.
+
+스텝 예산을 적용하지 않았기 때문에 116개 태스크 중 22개가 예산보다 많은 기기 동작을 사용했습니다. 22개 모두 통과했습니다. Mobilerun의 공개 실행은 모든 태스크에서 예산을 지켰습니다. [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv)와 [comparison/step-budget.json](https://github.com/lusor-ai/androidworld/blob/main/comparison/step-budget.json)에 각 태스크의 예산과 동작 횟수가 나열되어 있습니다.
+
+## 시간과 비용 측정 방식
+
+- **태스크당 시간:** 에이전트 세션을 시작한 요청부터 세션이 완료된 것을 처음 확인한 상태 검사까지입니다. 세션 시작, 모든 모델 호출, 휴대폰 동작, 검사를 포함합니다. 태스크 설정, 초기화, 채점은 제외합니다.
+- **비용:** 모델 제공자가 각 요청에 대해 보고한 비용으로, 동작을 선택하는 모델과 Lusor의 검사 모델을 포함합니다. 프로덕션과 마찬가지로 프롬프트 캐싱이 적용되었습니다. 채점에는 모델을 사용하지 않습니다. 에뮬레이터와 서버 시간은 포함되지 않습니다.
+
+## Lusor의 실행과 비교하기
+
+저장소에는 모든 태스크의 기록이 있습니다.
+
+| 파일 | 내용 |
+| --- | --- |
+| [results.csv](https://github.com/lusor-ai/androidworld/blob/main/results.csv) | 태스크당 한 행: 두 채점기 결과, 시간, 비용, 도구 호출, 메모, 스텝 예산, 기기 동작. |
+| [data/\<task\>/task.json](https://github.com/lusor-ai/androidworld/tree/main/data) | 목표, 두 채점기 결과, 시간, 비용, 도구 호출, 에이전트의 최종 요약, 에이전트가 연 스킬. |
+| [data/\<task\>/steps.json](https://github.com/lusor-ai/androidworld/tree/main/data) | 각 스텝의 도구, 동영상 시작 기준 초 단위의 시작과 종료 시각, 성공 여부, 에이전트의 메모. |
+| [actions/\<task\>/actions.json](https://github.com/lusor-ai/androidworld/tree/main/actions) | 에이전트가 보낸 각 스텝의 인수이며 `steps.json`과 대응됩니다. |
+
+저장소 루트에서 데이터 파일을 공개된 체크섬과 대조하려면:
+
+```bash
+cd data && sha256sum -c --ignore-missing SHA256SUMS
+```

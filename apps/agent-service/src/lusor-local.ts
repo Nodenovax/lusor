@@ -16,6 +16,7 @@ import type { LocalRunOutcome } from "./run-local.js";
 import { MAX_SECONDS_LIMIT, MAX_SECONDS_MIN, VIDEO_READER_ENV, videoReaderConfig, videoTranscriberConfig } from "./local-video-scrape.js";
 import { isVideoFormat, parseAddress, SCRAPE_MAX_SCREENS_LIMIT, type ScrapeFormat, type ScrapeSpec } from "./scrape.js";
 import { codedFailure } from "./task-error.js";
+import type { SkillLanguage } from "./skill-paths.js";
 import type { RunConfig } from "./types.js";
 import type { ReadMode } from "@lusor/local/read-gate";
 
@@ -27,7 +28,7 @@ iPhone over WebDriverAgent.
 
 Usage:
   lusor-local devices [--wda-url <url>]
-  lusor-local run "<task>" [--device <serial>] [--wda-url <url>] [--read tree|hybrid|screen] [--record]
+  lusor-local run "<task>" [--device <serial>] [--wda-url <url>] [--read tree|hybrid|screen] [--lang en|ko] [--record]
                   [--artifacts <dir>] [--model <id>]
   lusor-local scrape <app://address> [--device <serial>] [--wda-url <url>] [--formats markdown,screenshot]
                      [--read tree|hybrid|screen] [--max-screens <1-${SCRAPE_MAX_SCREENS_LIMIT}>] [--record] [--artifacts <dir>] [--model <id>]
@@ -40,10 +41,10 @@ Usage:
                     [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--prompt <text>] [--device <serial>] [--wda-url <url>]
                     [--record] [--artifacts <dir>]
   lusor-local interact [<address>] --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
-                       [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen]
+                       [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen] [--lang en|ko]
                        [--fresh-launch] [--device <serial>] [--wda-url <url>] [--record] [--artifacts <dir>] [--model <id>]
   lusor-local interact --id <id> --direct <json> | --code <js> | --code-file <path|-> | --prompt <text> [--formats markdown,screenshot|video]
-                       [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen]
+                       [--max-seconds <${MAX_SECONDS_MIN}-${MAX_SECONDS_LIMIT}>] [--video-prompt <text>] [--read tree|hybrid|screen] [--lang en|ko]
                        [--artifacts <dir>] [--model <id>]
   lusor-local interact --id <id> --stop [--artifacts <dir>]
 
@@ -64,6 +65,7 @@ model you run with, which must accept images. The screenshot format needs --read
 --read screen; with --read screen a scrape takes the app's first screen and returns its screenshot
 only. Each screenshot is saved under --artifacts and its path returned. crawl reads the UI tree on Android phones
 and emulators; crawl --formats video works on Android and iPhone.
+--lang en|ko selects one app-skill language for run and interact (default en; LUSOR_SKILL_LANG sets the default when --lang is omitted).
 --record saves a video of the run (recording.mp4) and the list of its steps (steps.json) under
 <artifacts>/sessions/<session id>/, and adds "recording" and "stepsPath" to the output. Nothing
 is uploaded. On an iPhone, --record takes the runner's own H.264 stream from the runner's host:
@@ -117,6 +119,7 @@ const FLAGS = {
   model: { type: "string" },
   formats: { type: "string" },
   read: { type: "string" },
+  lang: { type: "string" },
   "max-screens": { type: "string" },
   limit: { type: "string" },
   "max-depth": { type: "string" },
@@ -142,11 +145,11 @@ type BooleanFlag = Exclude<Flag, StringFlag>;
 
 const COMMAND_FLAGS: Record<Command, readonly Flag[]> = {
   devices: ["wda-url"],
-  run: ["device", "wda-url", "artifacts", "model", "read", "record"],
+  run: ["device", "wda-url", "artifacts", "model", "read", "lang", "record"],
   scrape: ["device", "wda-url", "artifacts", "model", "formats", "read", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
   crawl: ["device", "wda-url", "artifacts", "model", "formats", "read", "limit", "max-depth", "max-screens", "max-videos", "max-seconds", "prompt", "record"],
   interact: [
-    "device", "wda-url", "artifacts", "model", "formats", "read", "record", "direct", "code", "code-file", "prompt", "url", "fresh-launch", "id", "stop",
+    "device", "wda-url", "artifacts", "model", "formats", "read", "lang", "record", "direct", "code", "code-file", "prompt", "url", "fresh-launch", "id", "stop",
     "max-seconds", "video-prompt", "max-videos",
   ],
 };
@@ -350,6 +353,11 @@ function readMode(raw: string | undefined): ReadMode | undefined {
   throw new Refusal("bad_request", `read must be tree, hybrid or screen, not "${raw}"`);
 }
 
+function skillLanguage(raw: string | undefined): SkillLanguage | undefined {
+  if (raw === undefined || raw === "en" || raw === "ko") return raw;
+  throw new Refusal("bad_request", `lang must be en or ko, not "${raw}"`);
+}
+
 function treeRead(raw: string | undefined): undefined {
   if ((readMode(raw) ?? "tree") === "tree") return undefined;
   throw new Refusal("unsupported_option", `read "${raw}": lusor-local crawl reads the UI tree only (--read tree)`);
@@ -539,7 +547,16 @@ function agentRequest(p: Parsed): LocalRequest {
   const task = p.positionals.join(" ").trim();
   if (!task) throw new Refusal("bad_request", 'run needs a task, for example lusor-local run "Turn on Wi-Fi"');
   const read = everyGiven(p, "read", readMode);
-  return { kind: "agent", task, request: { ...(read ? { read } : {}), ...modelOf(p) } };
+  const lang = everyGiven(p, "lang", skillLanguage);
+  return {
+    kind: "agent",
+    task,
+    request: {
+      ...(read ? { read } : {}),
+      ...(lang ? { skill_language: lang } : {}),
+      ...modelOf(p),
+    },
+  };
 }
 
 function modelOf(p: Parsed): Partial<RunConfig> {
@@ -1382,7 +1399,7 @@ async function interact(p: Parsed): Promise<number> {
   const freshLaunch = p.flags["fresh-launch"] === true;
   if (p.flags.stop) {
     if (id === undefined) throw new Refusal("bad_request", "--stop needs --id, the id of the interact to end");
-    const other = (["direct", "code", "code-file", "prompt", "url", "formats", "read", "model", "device", "wda-url", "max-seconds", "video-prompt", "max-videos"] as const)
+    const other = (["direct", "code", "code-file", "prompt", "url", "formats", "read", "lang", "model", "device", "wda-url", "max-seconds", "video-prompt", "max-videos"] as const)
       .find((flag) => p.values[flag]);
     if (turnSpec || url || freshLaunch || other || p.flags.record) throw new Refusal("bad_request", "--stop takes only --id and --artifacts");
     const artifactDir = await artifactsOf(p);
@@ -1415,6 +1432,7 @@ async function interact(p: Parsed): Promise<number> {
   const parsedDirect = turnSpec.kind === "direct" ? parseDirectTurn(turnSpec.raw) : null;
   const directHasScreenshot = parsedDirect !== null && parsedDirect.actions.some((a) => a.type === "screenshot");
   const read = everyGiven(p, "read", (raw) => interactRead(raw, directHasScreenshot, formats));
+  const lang = everyGiven(p, "lang", skillLanguage);
   const turn = parsedDirect ?? await resolveInteractTurn(turnSpec);
   if (turn.kind === "code") {
     const { interactCodeProblem } = await import("./interact-code.js");
@@ -1443,6 +1461,7 @@ async function interact(p: Parsed): Promise<number> {
       ...(video ? { interact_formats: video.formats } : formats.length ? { interact_formats: formats } : {}),
       ...(freshLaunch ? { interact_fresh_launch: true } : {}),
       read,
+      ...(lang ? { skill_language: lang } : {}),
       session_jsonl_path: session.sessionJsonlPath,
       ...(saved ? { is_continuation: true } : {}),
       ...modelOf(p),

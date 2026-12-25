@@ -7,6 +7,7 @@ import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { imageSize, mapEmulatorTouchPoint } from "./device.mjs";
+import { sanitizedChildEnv } from "./lusor.mjs";
 
 const FRAME_MAX_BYTES = 32 * 1024 * 1024;
 const MAX_DECODER_BACKLOG = 2 * 1024 * 1024;
@@ -43,6 +44,16 @@ const DECODER_ARGS = [
   "-f", "h264", "-i", "pipe:0", "-vf", "scale='min(720,iw)':-2",
   "-threads", "2", "-thread_type", "slice", "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "5", "pipe:1",
 ];
+const DECODER_PNG_ARGS = [
+  "-hide_banner", "-loglevel", "error", "-flags", "low_delay",
+  "-probesize", "32", "-analyzeduration", "0",
+  "-f", "h264", "-i", "pipe:0", "-vf", "scale='min(720,iw)':-2",
+  "-threads", "2", "-thread_type", "slice", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+];
+
+export function decoderArgs(preferPng = false) {
+  return preferPng ? DECODER_PNG_ARGS : DECODER_ARGS;
+}
 
 function envPort(name, fallback) {
   const value = Number(process.env[name]);
@@ -529,10 +540,11 @@ function stopDecoder(child) {
 }
 
 export class FrameProducer {
-  constructor(target, { onFrame, onStatus }) {
+  constructor(target, { onFrame, onStatus, preferPng = false }) {
     this.target = target;
     this.onFrame = onFrame;
     this.onStatus = onStatus;
+    this.preferPng = Boolean(preferPng);
     this.running = false;
     this.stopping = false;
     this.noDecoder = false;
@@ -573,12 +585,18 @@ export class FrameProducer {
     this.decoder?.kill("SIGKILL");
   }
 
+  captureOnce() {
+    if (this.target.route === "adb") return this.screencap();
+    if (this.target.route === "wda") return this.wdaShot();
+    return Promise.resolve(null);
+  }
+
   screencap() {
     return new Promise((resolve) => {
       execFile(
         this.target.adb,
         ["-s", this.target.serial, "exec-out", "screencap", "-p"],
-        { encoding: "buffer", maxBuffer: FRAME_MAX_BYTES, timeout: SHOT_MS },
+        { encoding: "buffer", maxBuffer: FRAME_MAX_BYTES, timeout: SHOT_MS, env: sanitizedChildEnv() },
         (error, stdout) => resolve(!error && isPng(stdout) ? stdout : null),
       );
     });
@@ -759,7 +777,10 @@ export class FrameProducer {
 
   async h264Preview(port, silentMs) {
     const host = new URL(this.target.url).hostname.replace(/^\[|\]$/g, "");
-    const child = spawn("ffmpeg", DECODER_ARGS, { stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn("ffmpeg", decoderArgs(this.preferPng), {
+      stdio: ["pipe", "pipe", "ignore"],
+      env: sanitizedChildEnv(),
+    });
     this.decoder = child;
     const abort = new AbortController();
     let streamed = false;
@@ -798,15 +819,21 @@ export class FrameProducer {
     });
     child.on("exit", finish);
     child.stdin.on("error", finish);
-    child.stdout.on("data", createJpegFrameParser((jpeg) => {
-      if (settled || !isJpeg(jpeg)) return;
+    const onDecodedFrame = (frame) => {
+      if (settled || !(this.preferPng ? isPng(frame) : isJpeg(frame))) return;
       if (!streamed) {
         streamed = true;
         clearTimeout(firstFrame);
       }
       unanswered = 0;
-      this.onFrame(jpeg);
-    }, finish));
+      this.onFrame(frame);
+    };
+    child.stdout.on(
+      "data",
+      this.preferPng
+        ? createPngFrameParser(onDecodedFrame, finish)
+        : createJpegFrameParser(onDecodedFrame, finish),
+    );
     const feed = (payload, picture) => {
       if (settled) return;
       if (child.stdin.writableLength > MAX_DECODER_BACKLOG) {

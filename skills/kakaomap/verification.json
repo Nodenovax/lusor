@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search KakaoMap in Korean for 서울역 while signed out and read place details, rating, and address",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "6.34.1"
+    }
+  ]
+}

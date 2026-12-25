@@ -14,7 +14,7 @@ import { mapShotImage } from "../../map-shot.js";
 import { knownMapRoute } from "../../app-map.js";
 import { foregroundId } from "@lusor/local/device-driver";
 import type { ProgressFieldInput } from "./arguments.js";
-import type { MobileSession } from "./session.js";
+import { PICTURE_ONLY_TOOLS, type MobileSession } from "./session.js";
 import { reapplyScreenTypedProjection } from "./typing.js";
 
 type ShotFetchResult =
@@ -170,7 +170,7 @@ export function createDeviceHooks(mobile: MobileSession) {
     sessionLocates, readIsCurrent, elementRevisions, a11yEngine, readPolicy, sessionCheckerProblem,
     byokScreen, egress, dispatchContext, screenReaderNow, iosMeasuredPoints, jevAskEgress,
     onJudgeUsage, pictureReader, screenReaderFor, readScreenWithApp, commitScreenRead, viewIntent, processProgressField,
-    knownApp, foregroundAnswerNow, appMap, registerToolMU, toolCallContext,
+    knownApp, foregroundAnswerNow, appMap, registerToolMU, toolCallContext, picturesDisabled,
   } = mobile;
 
   /** A fresh screenshot for Android crawl's screen checker, sized as the iPhone's shot() (at most 590x1280: the
@@ -229,6 +229,7 @@ export function createDeviceHooks(mobile: MobileSession) {
     sessionId: config.session_id,
     a11yEngine,
     get readMode() { return readPolicy.base; },
+    get omitPictures() { return picturesDisabled(); },
     get checkerConfigured() { return sessionCheckerProblem() === null; },
     requireChecker: hasScreenReaderProvider() || jevConfigProblem() === null,
     byokScreen,
@@ -375,7 +376,11 @@ export function createDeviceHooks(mobile: MobileSession) {
     const runs = createDeviceRuns(hooks);
     mobile.interactDeviceRuns = runs;
     mobile.directScreen = { els, size: hooks.size };
-    for (const tool of runs.tools) registerToolMU(tool as ToolDefinition<TSchema, Record<string, unknown>, unknown>);
+    const omitPictureTools = picturesDisabled();
+    for (const tool of runs.tools) {
+      if (omitPictureTools && PICTURE_ONLY_TOOLS.has(tool.name)) continue;
+      registerToolMU(tool as ToolDefinition<TSchema, Record<string, unknown>, unknown>);
+    }
     mobile.deviceReadNote = (toolCallId, text, source) => {
       const cur = hooks.engine.currentRead;
       const listed = source === "screen" ? pictureReader?.current() : null;
@@ -420,7 +425,9 @@ export function createDeviceHooks(mobile: MobileSession) {
     };
     const missingHint = (text: string): string | null => {
       const name = /ReferenceError: (\w+) is not defined/u.exec(text)?.[1];
-      const call = name === undefined ? undefined : DEVICE_FOR_MISSING[name];
+      const call = name === undefined || (name === "screenshot" && picturesDisabled())
+        ? undefined
+        : DEVICE_FOR_MISSING[name];
       return call ? `\n\n\`${name}\` is not defined here: ${call}.` : null;
     };
     pi.on("tool_execution_end", (event) => {

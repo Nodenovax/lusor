@@ -1,0 +1,835 @@
+namespace lusor_blood
+
+priv const ADB_TIMEOUT_NS: u64 = 20_000_000_000
+priv const KEYCODE_HOME: u32 = 3
+priv const KEYCODE_BACK: u32 = 4
+priv const KEYCODE_ENTER: u32 = 66
+priv const KEYCODE_DEL: u32 = 67
+priv const KEYCODE_APP_SWITCH: u32 = 187
+priv const KEYCODE_MOVE_END: u32 = 123
+priv const KEYCODE_PASTE: u32 = 279
+
+/// Transport classification for an attached adb device.
+@derive(Copy, Eq, Show)
+pub enum AdbConnection {
+    Emulator,
+    Wifi,
+    Usb,
+}
+
+/// Returns lowercase wire string for AdbConnection.
+pub fn AdbConnection.as_str(c: AdbConnection) -> str {
+    match c {
+        AdbConnection.Emulator => "emulator",
+        AdbConnection.Wifi => "wifi",
+        AdbConnection.Usb => "usb",
+    }
+}
+
+/// Authorization and connectivity state reported by adb devices -l.
+@derive(Eq, Show)
+pub enum AdbDeviceState {
+    Device,
+    Offline,
+    Unauthorized,
+    NoPermissions,
+    Other { state: str },
+}
+
+/// Returns wire string for AdbDeviceState.
+pub fn AdbDeviceState.as_str(s: AdbDeviceState) -> str {
+    match s {
+        AdbDeviceState.Device => "device",
+        AdbDeviceState.Offline => "offline",
+        AdbDeviceState.Unauthorized => "unauthorized",
+        AdbDeviceState.NoPermissions => "no permissions",
+        AdbDeviceState.Other { state } => state.clone(),
+    }
+}
+
+/// Returns true when the device is authorized and ready.
+pub fn AdbDeviceState.is_authorized(s: AdbDeviceState) -> bool {
+    s is AdbDeviceState.Device
+}
+
+/// One device entry parsed from adb devices -l.
+@derive(Eq)
+pub struct AdbDevice {
+    pub serial: str,
+    pub state: AdbDeviceState,
+    pub connection: AdbConnection,
+    pub model: Option<str> = .None,
+    pub product: Option<str> = .None,
+    pub device: Option<str> = .None,
+    pub transport_id: Option<str> = .None,
+}
+
+/// Captured Android UI hierarchy with parsed nodes and formatted element tree.
+pub struct AndroidUiCapture {
+    pub nodes: Vec<StructuredNode>,
+    pub formatted: FormatResult,
+    pub screen: Option<ScreenSize>,
+    pub package_name: Option<str>,
+    pub rotation: u32,
+}
+
+/// Classifies an adb serial into emulator, Wi-Fi, or USB transport.
+pub fn classify_adb_connection(serial: str) -> AdbConnection {
+    if serial.starts_with("emulator-") {
+        return AdbConnection.Emulator
+    }
+    if serial.contains("_adb-tls-connect._tcp") {
+        return AdbConnection.Wifi
+    }
+    let colon_opt: Option<u64> = try { .Some(serial.rfind(":")?) } catch { NotFound { .. } => .None }
+    if colon_opt is .Some(colon) {
+        let port = serial[colon + 1..serial.len()]
+        if !port.is_empty() {
+            let all_digits = true
+            let i: u64 = 0
+            while i < port.len() {
+                if !std.text.is_ascii_digit(port.byte(i)) {
+                    all_digits = false
+                    break
+                }
+                i += 1
+            }
+            if all_digits {
+                return AdbConnection.Wifi
+            }
+        }
+    }
+    AdbConnection.Usb
+}
+
+/// Returns a plain-English recovery step matching lusor doctor for a non-ready adb state.
+pub fn adb_recovery_hint(state: AdbDeviceState) -> str {
+    match state {
+        AdbDeviceState.Unauthorized => "Accept the debugging authorization prompt on your Android phone (Wireless Debugging over Wi-Fi or USB debugging)",
+        AdbDeviceState.Offline => "Reconnect the offline Android phone over USB, re-establish Wireless Debugging or adb connect, or restart the emulator",
+        AdbDeviceState.NoPermissions => "Give your user permission to access the phone over USB (on Linux, install the Android udev rules and add your user to the plugdev group)",
+        AdbDeviceState.Device | AdbDeviceState.Other { .. } => "Check the state adb reports for the phone, then reconnect it over USB or Wi-Fi, or restart the emulator",
+    }
+}
+
+/// Collects deduplicated recovery steps for unauthorized or offline adb devices.
+pub fn adb_recovery_steps(devices: Vec<AdbDevice>) -> Vec<str> {
+    let steps: Vec<str> = []
+    for dev in devices {
+        if dev.state.is_authorized() {
+            continue
+        }
+        let hint = adb_recovery_hint(dev.state)
+        if !steps.contains(hint) {
+            steps.push(move hint)
+        }
+    }
+    steps
+}
+
+/// Parses stdout from adb devices -l into structured AdbDevice records.
+pub fn parse_adb_devices(stdout: str) -> Vec<AdbDevice> {
+    let devices: Vec<AdbDevice> = []
+    let lines = stdout.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() || trimmed.starts_with("List of devices") || trimmed.starts_with("*") {
+            continue
+        }
+        let words = std.text.split_whitespace(trimmed)
+        if words.len() < 2 {
+            continue
+        }
+        let serial = words[0].clone()
+        let is_no_perm = words.len() >= 3 && words[1] == "no" && words[2] == "permissions"
+        let state = if is_no_perm {
+            AdbDeviceState.NoPermissions
+        } else {
+            match words[1] {
+                "device" => AdbDeviceState.Device,
+                "offline" => AdbDeviceState.Offline,
+                "unauthorized" => AdbDeviceState.Unauthorized,
+                _ => AdbDeviceState.Other { state: words[1].clone() },
+            }
+        }
+        let start_idx: u64 = if is_no_perm { 3 } else { 2 }
+        let model: Option<str> = .None
+        let product: Option<str> = .None
+        let device: Option<str> = .None
+        let transport_id: Option<str> = .None
+
+        let idx = start_idx
+        while idx < words.len() {
+            let tok = words[idx]
+            let colon_opt: Option<u64> = try { .Some(tok.find(":")?) } catch { NotFound { .. } => .None }
+            if colon_opt is .Some(c) {
+                let k = tok[0..c]
+                let v = tok[c + 1..tok.len()]
+                if !v.is_empty() {
+                    if k == "model" {
+                        model = .Some(v.clone())
+                    } else if k == "product" {
+                        product = .Some(v.clone())
+                    } else if k == "device" {
+                        device = .Some(v.clone())
+                    } else if k == "transport_id" {
+                        transport_id = .Some(v.clone())
+                    }
+                }
+            }
+            idx += 1
+        }
+
+        let conn = classify_adb_connection(serial)
+        devices.push(AdbDevice {
+            serial,
+            state,
+            connection: conn,
+            model,
+            product,
+            device,
+            transport_id,
+        })
+    }
+    devices
+}
+
+priv fn parse_wm_size_prefix(stdout: str, prefix: str) -> Option<ScreenSize> {
+    let lines = stdout.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if !trimmed.starts_with(prefix) {
+            continue
+        }
+        let rest = trimmed[prefix.len()..trimmed.len()].trim()
+        let x_opt: Option<u64> = try { .Some(rest.find("x")?) } catch { NotFound { .. } => .None }
+        let .Some(xpos) = x_opt else { continue }
+        let w = std.num.parse_u32(rest[0..xpos].trim()) catch {
+            std.Malformed { .. } => return .None,
+            std.Overflow { .. } => return .None,
+        }
+        let h = std.num.parse_u32(rest[xpos + 1..rest.len()].trim()) catch {
+            std.Malformed { .. } => return .None,
+            std.Overflow { .. } => return .None,
+        }
+        if w > 0 && h > 0 {
+            return .Some(ScreenSize { width: w, height: h })
+        }
+    }
+    .None
+}
+
+/// Parses stdout from adb shell wm size, preferring Override size over Physical size.
+pub fn parse_wm_size(stdout: str) -> Option<ScreenSize> {
+    if parse_wm_size_prefix(stdout, "Override size:") is .Some(ov) {
+        return .Some(ov)
+    }
+    parse_wm_size_prefix(stdout, "Physical size:")
+}
+
+priv fn encode_adb_chunk(chunk: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(chunk.len() + 8)
+    let pos: u64 = 0
+    let n = chunk.len()
+    while pos < n {
+        let d = std.text.decode_char(chunk, pos)
+        if d.c == 32 {
+            out.push_str("%s")
+        } else if d.c >= 128 || std.text.is_ascii_alnum(d.c.to_u8()) {
+            out.push_str(chunk[pos..pos + d.len])
+        } else {
+            out.push_byte('\\')
+            out.push_byte(d.c.to_u8())
+        }
+        pos += d.len
+    }
+    out.to_str() catch { std.Malformed { .. } => chunk.clone() }
+}
+
+/// Encodes one ASCII line into adb shell input text argument chunks, splitting literal %s.
+pub fn encode_adb_text_args(text: str) -> Vec<str> {
+    let parts = text.split("%s")
+    let count = parts.len()
+    let out: Vec<str> = Vec.with_capacity(count)
+    let i: u64 = 0
+    while i < count {
+        let combined = std.text.Builder.with_capacity(parts[i].len() + 2)
+        if i > 0 {
+            combined.push_byte('s')
+        }
+        combined.push_str(parts[i])
+        if i + 1 < count {
+            combined.push_byte('%')
+        }
+        out.push(encode_adb_chunk(combined.finish()))
+        i += 1
+    }
+    out
+}
+
+/// Validates an Android reverse-DNS package name before passing it to adb.
+pub fn validate_package_name(pkg: str) -> bool {
+    let n = pkg.len()
+    if n == 0 || n > 255 {
+        return false
+    }
+    let segs: u64 = 0
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= n {
+        if i == n || pkg.byte(i) == '.' {
+            if i == start {
+                return false
+            }
+            if segs == 0 && !std.text.is_ascii_alpha(pkg.byte(start)) {
+                return false
+            }
+            let j = start
+            while j < i {
+                let b = pkg.byte(j)
+                if !(std.text.is_ascii_alnum(b) || b == '_') {
+                    return false
+                }
+                j += 1
+            }
+            segs += 1
+            start = i + 1
+        }
+        i += 1
+    }
+    segs >= 2
+}
+
+/// Validates an Android activity name (such as .MainActivity or com.example.Main).
+pub fn validate_activity_name(activity: str) -> bool {
+    let stripped = if activity.starts_with(".") {
+        activity[1..activity.len()]
+    } else {
+        activity[0..activity.len()]
+    }
+    let n = stripped.len()
+    if n == 0 {
+        return false
+    }
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= n {
+        if i == n || stripped.byte(i) == '.' {
+            if i == start {
+                return false
+            }
+            let first = stripped.byte(start)
+            if !(std.text.is_ascii_alpha(first) || first == '_' || first == '$') {
+                return false
+            }
+            let j = start + 1
+            while j < i {
+                let b = stripped.byte(j)
+                if !(std.text.is_ascii_alnum(b) || b == '_' || b == '$') {
+                    return false
+                }
+                j += 1
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    true
+}
+
+/// Parses resolved package/activity line from cmd package resolve-activity --brief.
+pub fn parse_resolved_launcher_activity(stdout: str, expected_pkg: str) -> Option<str> {
+    let lines = stdout.lines()
+    let last: str = ""
+    for line in lines {
+        let t = line.trim()
+        if !t.is_empty() {
+            last = t
+        }
+    }
+    if last.is_empty() {
+        return .None
+    }
+    let slash_opt: Option<u64> = try { .Some(last.find("/")?) } catch { NotFound { .. } => .None }
+    let .Some(slash) = slash_opt else { return .None }
+    let pkg = last[0..slash]
+    let act = last[slash + 1..last.len()]
+    if pkg != expected_pkg || act.contains("/") {
+        return .None
+    }
+    if !validate_activity_name(act) {
+        return .None
+    }
+    .Some(act.clone())
+}
+
+priv fn single_quote_sh(value: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(value.len() + 2)
+    out.push_byte('\'')
+    let n = value.len()
+    let i: u64 = 0
+    while i < n {
+        let b = value.byte(i)
+        if b == '\'' {
+            out.push_str("'\\''")
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.push_byte('\'')
+    out.to_str() catch { std.Malformed { .. } => "''" }
+}
+
+priv fn exit_is_ok(exit: std.sys.Exit) -> bool {
+    match exit {
+        std.sys.Exit.Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+priv fn first_diag_line(stdout: str, stderr: str, exit: std.sys.Exit) -> str {
+    for line in stdout.lines() {
+        let t = line.trim()
+        if !t.is_empty() {
+            return t
+        }
+    }
+    for line in stderr.lines() {
+        let t = line.trim()
+        if !t.is_empty() {
+            return t
+        }
+    }
+    match exit {
+        std.sys.Exit.Code { code } => "exit $code",
+        std.sys.Exit.Signal { number } => "killed by signal $number",
+        std.sys.Exit.Unknown => "unknown exit status",
+    }
+}
+
+priv fn has_word_ascii(text: str, word: str) -> bool {
+    let hlen = text.len()
+    let nlen = word.len()
+    if nlen == 0 || hlen < nlen {
+        return false
+    }
+    let i: u64 = 0
+    while i + nlen <= hlen {
+        if std.text.matches_at(text, i, word) {
+            let before_ok = i == 0 || !std.text.is_ascii_alnum(text.byte(i - 1))
+            let after = i + nlen
+            let after_ok = after == hlen || !std.text.is_ascii_alnum(text.byte(after))
+            if before_ok && after_ok {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn has_android_shell_error(output: str) -> bool {
+    output.contains("monkey aborted")
+        || has_word_ascii(output, "Exception")
+        || has_word_ascii(output, "Error")
+}
+
+/// Invokes adb with a fixed argument array (never shell string interpolation).
+priv fn adb_run_raw(serial: Option<str>, args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { TransportError } {
+    let cmd = std.sys.command("adb")
+    std.sys.timeout(mut cmd, ADB_TIMEOUT_NS)
+    if serial is .Some(s) {
+        std.sys.arg(mut cmd, "-s")
+        std.sys.arg(mut cmd, s)
+    }
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { kind, path } => {
+            if kind == std.sys.IoKind.NotFound {
+                fail TransportError { message: "adb binary not found on PATH" }
+            }
+            let msg = kind.message()
+            fail TransportError { message: "adb process error ($path): $msg" }
+        }
+    }
+}
+
+priv fn adb_run_shell_checked(
+    serial: str,
+    shell_args: Vec<str>,
+    label: str,
+) -> str needs { std.sys.Process } fails { TransportError } {
+    let args: Vec<str> = Vec.with_capacity(shell_args.len() + 1)
+    args.push("shell")
+    for a in shell_args {
+        args.push(a.clone())
+    }
+    let out = adb_run_raw(.Some(serial.clone()), args)?
+    let combined = "${out.stdout}\n${out.stderr}"
+    if !exit_is_ok(out.status) || has_android_shell_error(combined) {
+        let detail = first_diag_line(out.stdout, out.stderr, out.status)
+        fail TransportError { message: "adb $label failed: $detail" }
+    }
+    out.stdout
+}
+
+/// Lists all local Android devices reported by adb devices -l.
+pub fn adb_list_devices() -> Vec<AdbDevice> needs { std.sys.Process } fails { TransportError } {
+    let args: Vec<str> = []
+    args.push("devices")
+    args.push("-l")
+    let out = adb_run_raw(.None, args)?
+    if !exit_is_ok(out.status) {
+        let detail = first_diag_line(out.stdout, out.stderr, out.status)
+        fail TransportError { message: "adb devices -l failed: $detail" }
+    }
+    parse_adb_devices(out.stdout)
+}
+
+/// Reads display size via adb shell wm size.
+pub fn adb_wm_size(serial: str) -> Option<ScreenSize> needs { std.sys.Process } {
+    let args: Vec<str> = []
+    args.push("shell")
+    args.push("wm")
+    args.push("size")
+    let out = adb_run_raw(.Some(serial.clone()), args) catch { TransportError { .. } => return .None }
+    if !exit_is_ok(out.status) {
+        return .None
+    }
+    parse_wm_size(out.stdout)
+}
+
+/// Dumps raw Android accessibility XML via uiautomator dump.
+pub fn adb_dump_ui_xml(serial: str) -> str needs { std.sys.Process } fails { TransportError } {
+    let direct_args: Vec<str> = []
+    direct_args.push("exec-out")
+    direct_args.push("uiautomator")
+    direct_args.push("dump")
+    direct_args.push("/dev/tty")
+    let direct = adb_run_raw(.Some(serial.clone()), direct_args)?
+    let start_opt: Option<u64> = try { .Some(direct.stdout.find("<")?) } catch { NotFound { .. } => .None }
+    let end_opt: Option<u64> = try { .Some(direct.stdout.rfind("</hierarchy>")?) } catch { NotFound { .. } => .None }
+    if start_opt is .Some(s) {
+        if end_opt is .Some(e) {
+            if s < e {
+                return direct.stdout[s..e + 12].clone()
+            }
+        }
+    }
+
+    let pid = std.sys.Process.pid()
+    let dump_path = "/data/local/tmp/lusor-ui-$pid.xml"
+    let dump_args: Vec<str> = []
+    dump_args.push("uiautomator")
+    dump_args.push("dump")
+    dump_args.push(dump_path.clone())
+
+    let rm_args: Vec<str> = []
+    rm_args.push("shell")
+    rm_args.push("rm")
+    rm_args.push("-f")
+    rm_args.push(dump_path.clone())
+
+    let _ = adb_run_shell_checked(serial, dump_args, "shell uiautomator dump") catch {
+        TransportError { message } => {
+            let _ = try { adb_run_raw(.Some(serial.clone()), rm_args)? } catch { TransportError { .. } => std.sys.Output { status: std.sys.Exit.Unknown, stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 } }
+            fail TransportError { message }
+        }
+    }
+
+    let cat_args: Vec<str> = []
+    cat_args.push("exec-out")
+    cat_args.push("cat")
+    cat_args.push(dump_path.clone())
+    let cat_out = try adb_run_raw(.Some(serial.clone()), cat_args)
+    let _ = try { adb_run_raw(.Some(serial.clone()), rm_args)? } catch { TransportError { .. } => std.sys.Output { status: std.sys.Exit.Unknown, stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 } }
+    let out = match cat_out {
+        .Ok(v) => v,
+        .Err(e) => fail e,
+    }
+    if !out.stdout.contains("<hierarchy") {
+        fail TransportError { message: "uiautomator dump returned no hierarchy" }
+    }
+    out.stdout
+}
+
+/// Captures, parses, and formats the Android UI tree.
+pub fn adb_capture_ui(serial: str) -> AndroidUiCapture needs { std.sys.Process } fails { TransportError } {
+    let xml = adb_dump_ui_xml(serial)?
+    let physical = adb_wm_size(serial)
+    let rotation = uiautomator_rotation(xml)
+    let screen: Option<ScreenSize> = if physical is .Some(sz) {
+        if rotation % 2 == 1 {
+            .Some(ScreenSize { width: sz.height, height: sz.width })
+        } else {
+            .Some(sz)
+        }
+    } else {
+        .None
+    }
+    let effective = screen ?? ScreenSize { width: 1_000_000, height: 1_000_000 }
+    let nodes = parse_uiautomator_xml(xml, effective)
+    let package_name = uiautomator_package(xml, effective)
+    let formatted = format_elements(nodes, FormatOptions {})
+    AndroidUiCapture {
+        nodes,
+        formatted,
+        screen,
+        package_name,
+        rotation,
+    }
+}
+
+/// Dispatches adb shell input tap x y.
+pub fn adb_tap(serial: str, point: Point) needs { std.sys.Process } fails { TransportError } {
+    let args: Vec<str> = []
+    args.push("input")
+    args.push("tap")
+    args.push("${point.x}")
+    args.push("${point.y}")
+    let _ = adb_run_shell_checked(serial, args, "shell input tap")?
+}
+
+/// Dispatches adb shell input swipe x1 y1 x2 y2 duration_ms.
+pub fn adb_swipe(serial: str, start: Point, end: Point, duration_ms: u32) needs { std.sys.Process } fails { TransportError } {
+    let ms = std.num.clamp(duration_ms, 1u32, 60_000u32)
+    let args: Vec<str> = []
+    args.push("input")
+    args.push("swipe")
+    args.push("${start.x}")
+    args.push("${start.y}")
+    args.push("${end.x}")
+    args.push("${end.y}")
+    args.push("$ms")
+    let _ = adb_run_shell_checked(serial, args, "shell input swipe")?
+}
+
+/// Dispatches adb shell input keyevent code.
+pub fn adb_keyevent(serial: str, keycode: u32) needs { std.sys.Process } fails { TransportError } {
+    let args: Vec<str> = []
+    args.push("input")
+    args.push("keyevent")
+    args.push("$keycode")
+    let _ = adb_run_shell_checked(serial, args, "shell input keyevent")?
+}
+
+/// Clears the currently focused Android text field.
+pub fn adb_clear_focused(serial: str) needs { std.sys.Process } fails { TransportError } {
+    let combo: Vec<str> = []
+    combo.push("input")
+    combo.push("keycombination")
+    combo.push("113")
+    combo.push("29")
+    let combo_ok = try {
+        let _ = adb_run_shell_checked(serial, combo, "shell input keycombination")?
+        true
+    } catch {
+        TransportError { .. } => false,
+    }
+    if combo_ok {
+        adb_keyevent(serial, KEYCODE_DEL)?
+        return
+    }
+    adb_keyevent(serial, KEYCODE_MOVE_END)?
+    let dels: Vec<str> = Vec.with_capacity(66)
+    dels.push("input")
+    dels.push("keyevent")
+    let i: u64 = 0
+    while i < 64 {
+        dels.push("67")
+        i += 1
+    }
+    let _ = adb_run_shell_checked(serial, dels, "shell input keyevent")?
+}
+
+/// Validates text input before any clear or type dispatch hits the device.
+pub fn validate_adb_text(text: str) fails { TransportError } {
+    if text.is_empty() {
+        fail TransportError { message: "text must not be empty" }
+    }
+    if contains_nul_byte(text) {
+        fail TransportError { message: "text must not contain NUL bytes" }
+    }
+}
+
+/// Types text into the focused Android field using fixed-argv adb commands.
+pub fn adb_type_text(serial: str, text: str) needs { std.sys.Process } fails { TransportError } {
+    validate_adb_text(text)?
+    let lines = text.split("\n")
+    let idx: u64 = 0
+    while idx < lines.len() {
+        let raw_line = lines[idx]
+        let line = if raw_line.ends_with("\r") {
+            raw_line[0..raw_line.len() - 1]
+        } else {
+            raw_line[0..raw_line.len()]
+        }
+        if idx > 0 {
+            adb_keyevent(serial, KEYCODE_ENTER)?
+        }
+        if !line.is_empty() {
+            if std.text.is_ascii(line) {
+                let chunks = encode_adb_text_args(line)
+                for chunk in chunks {
+                    let args: Vec<str> = []
+                    args.push("input")
+                    args.push("text")
+                    args.push(chunk.clone())
+                    let _ = adb_run_shell_checked(serial, args, "shell input text")?
+                }
+            } else {
+                let quoted = single_quote_sh(line)
+                let args: Vec<str> = []
+                args.push("cmd")
+                args.push("clipboard")
+                args.push("set-text")
+                args.push(move quoted)
+                let _ = adb_run_shell_checked(serial, args, "shell cmd clipboard set-text")?
+                adb_keyevent(serial, KEYCODE_PASTE)?
+            }
+        }
+        idx += 1
+    }
+}
+
+/// Launches an Android application via am start or monkey fallback.
+pub fn adb_open_app(serial: str, app: str, activity: Option<str>) needs { std.sys.Process } fails { TransportError } {
+    if !validate_package_name(app) {
+        fail TransportError { message: "'$app' is not a valid Android package id" }
+    }
+    if activity is .Some(act) {
+        if !validate_activity_name(act) {
+            fail TransportError { message: "'$act' is not a valid Android activity name" }
+        }
+        let component = single_quote_sh("$app/$act")
+        let args: Vec<str> = []
+        args.push("am")
+        args.push("start")
+        args.push("-W")
+        args.push("-n")
+        args.push(move component)
+        let _ = adb_run_shell_checked(serial, args, "shell am start")?
+        return
+    }
+
+    let res_args: Vec<str> = []
+    res_args.push("shell")
+    res_args.push("cmd")
+    res_args.push("package")
+    res_args.push("resolve-activity")
+    res_args.push("--brief")
+    res_args.push("-a")
+    res_args.push("android.intent.action.MAIN")
+    res_args.push("-c")
+    res_args.push("android.intent.category.LAUNCHER")
+    res_args.push(app.clone())
+    let resolved_opt: Option<str> = try {
+        let out = adb_run_raw(.Some(serial.clone()), res_args)?
+        if exit_is_ok(out.status) {
+            parse_resolved_launcher_activity(out.stdout, app)
+        } else {
+            .None
+        }
+    } catch {
+        TransportError { .. } => .None,
+    }
+
+    if resolved_opt is .Some(resolved_act) {
+        let component = single_quote_sh("$app/$resolved_act")
+        let start_args: Vec<str> = []
+        start_args.push("am")
+        start_args.push("start")
+        start_args.push("-W")
+        start_args.push("-a")
+        start_args.push("android.intent.action.MAIN")
+        start_args.push("-c")
+        start_args.push("android.intent.category.LAUNCHER")
+        start_args.push("-n")
+        start_args.push(move component)
+        let started = try {
+            let _ = adb_run_shell_checked(serial, start_args, "shell am start")?
+            true
+        } catch {
+            TransportError { .. } => false,
+        }
+        if started {
+            return
+        }
+    }
+
+    let monkey_args: Vec<str> = []
+    monkey_args.push("monkey")
+    monkey_args.push("-p")
+    monkey_args.push(app.clone())
+    monkey_args.push("-c")
+    monkey_args.push("android.intent.category.LAUNCHER")
+    monkey_args.push("1")
+    let _ = adb_run_shell_checked(serial, monkey_args, "shell monkey")?
+}
+
+/// Blood effect layer binding DeviceTransport to a local Android device over fixed-argv adb.
+pub layer AdbTransport(move serial: str): DeviceTransport needs { std.sys.Process } {
+    fn platform() -> Platform {
+        Platform.Android
+    }
+    fn read_screen() -> RawScreen fails { TransportError } {
+        let cap = adb_capture_ui(serial)?
+        let els: Vec<InteractElement> = Vec.with_capacity(cap.nodes.len())
+        for node in cap.nodes {
+            els.push(InteractElement.from_structured_node(node))
+        }
+        RawScreen {
+            size: cap.screen,
+            app: cap.package_name,
+            elements: move els,
+            formatted: .Some(cap.formatted.elements),
+        }
+    }
+    fn tap(point: Point) fails { TransportError } {
+        adb_tap(serial, point)?
+    }
+    fn type_text(text: str, clear: bool) fails { TransportError } {
+        validate_adb_text(text)?
+        if clear {
+            adb_clear_focused(serial)?
+        }
+        adb_type_text(serial, text)?
+    }
+    fn set_value(_frame: Frame, _value: str) fails { TransportError } {
+        fail TransportError { message: "set_value is not supported on Android" }
+    }
+    fn swipe(start: Point, end: Point, duration_ms: u32) fails { TransportError } {
+        adb_swipe(serial, start, end, duration_ms)?
+    }
+    fn key(key_name: Option<str>, key_code: Option<u32>) fails { TransportError } {
+        let code: u32 = if key_code is .Some(kc) {
+            kc
+        } else if key_name is .Some(name) {
+            if parse_press_key(name) is .Some(pk) {
+                android_keycode_for_press_key(pk)
+            } else if android_keycode_for_name(name) is .Some(kc) {
+                kc
+            } else {
+                fail TransportError { message: "unknown Android key '$name'" }
+            }
+        } else {
+            fail TransportError { message: "key requires key or keyCode" }
+        }
+        adb_keyevent(serial, code)?
+    }
+    fn back() fails { TransportError } {
+        adb_keyevent(serial, KEYCODE_BACK)?
+    }
+    fn home() fails { TransportError } {
+        adb_keyevent(serial, KEYCODE_HOME)?
+    }
+    fn recent() fails { TransportError } {
+        adb_keyevent(serial, KEYCODE_APP_SWITCH)?
+    }
+    fn open_app(app: str, activity: Option<str>) fails { TransportError } {
+        adb_open_app(serial, app, activity)?
+    }
+}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
-import { LusorApiError, LusorCloudClient, validateDirectActions } from "../lusor-client.ts";
+import { formatCloudControlError, LusorApiError, LusorCloudClient, validateDirectActions } from "../lusor-client.ts";
 
 const TEST_KEY = "lusor_test_secret_key_99999";
 
@@ -196,6 +196,423 @@ describe("LusorCloudClient", () => {
       assert.equal(sinkAuthHeader, undefined);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+    }
+  });
+
+  it("fetches Cloud device screenshots with workspace or device route, validates image bytes and size cap, and blocks redirects", async () => {
+    const pngBytes = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 10, 0, 0, 0, 20, 8,
+      2, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const seenPaths: string[] = [];
+    const client = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async (input) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        seenPaths.push(url.pathname);
+        return new Response(pngBytes, {
+          status: 200,
+          headers: { "content-type": "image/png", "content-length": String(pngBytes.byteLength) },
+        });
+      },
+    });
+
+    const withWs = await client.getDeviceScreenshot("dev-1", "ws-1");
+    assert.equal(withWs.mime, "image/png");
+    assert.deepEqual(Buffer.from(withWs.bytes), pngBytes);
+
+    const withoutWs = await client.getDeviceScreenshot("dev-1");
+    assert.equal(withoutWs.mime, "image/png");
+    assert.deepEqual(seenPaths, ["/v1/workspaces/ws-1/devices/dev-1/screenshot", "/v1/devices/dev-1/screenshot"]);
+
+    const badTypeClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("<html>nope</html>", { status: 200, headers: { "content-type": "text/html" } }),
+    });
+    await assert.rejects(() => badTypeClient.getDeviceScreenshot("dev-1"), /unsupported content-type/);
+
+    const badBytesClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("not-a-png", { status: 200, headers: { "content-type": "image/png" } }),
+    });
+    await assert.rejects(() => badBytesClient.getDeviceScreenshot("dev-1"), /valid PNG or JPEG/);
+
+    await assert.rejects(() => client.getDeviceScreenshot("dev-1", undefined, undefined, 8), /maximum frame size/);
+
+    const redirectClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => new Response("", { status: 302, headers: { location: "https://evil.example/steal" } }),
+    });
+    await assert.rejects(
+      () => redirectClient.getDeviceScreenshot("dev-1"),
+      (error: unknown) => error instanceof LusorApiError && error.code === "redirect_not_allowed",
+    );
+  });
+
+  it("dispatches strictly 1 HTTP request on getDeviceScreenshot when maxRetries is 0 vs 3 by default", async () => {
+    let singleAttempts = 0;
+    const singleClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        singleAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => singleClient.getDeviceScreenshot("dev-1", undefined, undefined, undefined, 0),
+      (error: unknown) => error instanceof LusorApiError && error.statusCode === 503,
+    );
+    assert.equal(singleAttempts, 1);
+
+    let defaultAttempts = 0;
+    const defaultClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        defaultAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => defaultClient.getDeviceScreenshot("dev-1"),
+      (error: unknown) => error instanceof LusorApiError && error.statusCode === 503,
+    );
+    assert.equal(defaultAttempts, 3);
+
+    let abortedAttempts = 0;
+    const abortController = new AbortController();
+    abortController.abort();
+    const abortClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        abortedAttempts += 1;
+        return jsonResponse({ error: "temporary", message: "try again" }, 503);
+      },
+    });
+    await assert.rejects(
+      () => abortClient.getDeviceScreenshot("dev-1", undefined, abortController.signal, undefined, 0),
+      /aborted/,
+    );
+    assert.equal(abortedAttempts, 0);
+  });
+
+  it("mints watch-only v3 stream tickets, fails closed on missing or non-watchOnly fields, blocks redirects, and formats 409 cleanly", async () => {
+    let seenUrl = "";
+    let seenMethod = "";
+    let seenBody: unknown;
+    let seenHeader: string | null = null;
+    const client = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async (input, init) => {
+        seenUrl = typeof input === "string" ? input : input.toString();
+        seenMethod = init?.method ?? "GET";
+        seenHeader = new Headers(init?.headers).get("x-api-key");
+        seenBody = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+        return jsonResponse({
+          data: {
+            ticket: "watch-ticket-v3-secret",
+            wsUrl: "wss://stream.lusor.ai",
+            workspaceId: "ws-cloud-1",
+            watchOnly: true,
+            expiresAt: 1_800_000_000,
+            expiresIn: 60,
+          },
+        });
+      },
+    });
+
+    const minted = await client.mintCloudWatchStreamTicket("dev/cloud 1", "pi-roam-viewer-1");
+    assert.equal(seenMethod, "POST");
+    assert.equal(seenUrl, "https://api.example.test/v1/devices/dev%2Fcloud%201/stream/ticket");
+    assert.equal(seenHeader, TEST_KEY);
+    assert.deepEqual(seenBody, { viewer_id: "pi-roam-viewer-1" });
+    assert.deepEqual(minted, {
+      ticket: "watch-ticket-v3-secret",
+      wsUrl: "wss://stream.lusor.ai",
+      workspaceId: "ws-cloud-1",
+      watchOnly: true,
+      expiresAt: 1_800_000_000,
+      expiresIn: 60,
+    });
+
+    const nonWatchClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      fetchFn: async () =>
+        jsonResponse({
+          data: {
+            ticket: "v1-personal-ticket-secret",
+            wsUrl: "wss://stream.lusor.ai",
+            workspaceId: "ws-1",
+            watchOnly: false,
+          },
+        }),
+    });
+    await assert.rejects(
+      () => nonWatchClient.mintCloudWatchStreamTicket("dev-1", "viewer-1"),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("Watch-only live streaming is not available") &&
+        !error.message.includes("v1-personal-ticket-secret"),
+    );
+
+    const incompleteClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      fetchFn: async () =>
+        jsonResponse({
+          data: { ticket: "secret-ticket", wsUrl: "", workspaceId: "ws-1", watchOnly: true },
+        }),
+    });
+    await assert.rejects(
+      () => incompleteClient.mintCloudWatchStreamTicket("dev-1", "viewer-1"),
+      (error: unknown) =>
+        error instanceof Error &&
+        error.message.includes("incomplete payload") &&
+        !error.message.includes("secret-ticket"),
+    );
+
+    let pausedAttempts = 0;
+    const pausedClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        pausedAttempts += 1;
+        return jsonResponse(
+          {
+            error: "device_paused",
+            message: `This timed Cloud Android phone is paused (${TEST_KEY}).`,
+          },
+          409,
+        );
+      },
+    });
+    let pausedErr: unknown;
+    try {
+      await pausedClient.mintCloudWatchStreamTicket("dev-paused", "viewer-1");
+    } catch (error) {
+      pausedErr = error;
+    }
+    assert.equal(pausedAttempts, 1);
+    assert.ok(pausedErr instanceof LusorApiError);
+    assert.equal(pausedErr.statusCode, 409);
+    assert.equal(pausedErr.code, "device_paused");
+    assert.equal(pausedErr.message.includes(TEST_KEY), false);
+    const formattedPaused = formatCloudControlError(pausedErr, [TEST_KEY]);
+    assert.ok(formattedPaused.toLowerCase().includes("paused"));
+    assert.equal(formattedPaused.includes(TEST_KEY), false);
+
+    let redirectAttempts = 0;
+    const redirectClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      fetchFn: async () => {
+        redirectAttempts += 1;
+        return new Response("", { status: 307, headers: { location: "https://evil.example/steal" } });
+      },
+    });
+    await assert.rejects(
+      () => redirectClient.mintCloudWatchStreamTicket("dev-1", "viewer-1"),
+      (error: unknown) => error instanceof LusorApiError && error.code === "redirect_not_allowed",
+    );
+    assert.equal(redirectAttempts, 1);
+  });
+
+  it("sends metered Cloud tap, Back, and Home as single-attempt POSTs and formats 402 credits_exhausted cleanly", async () => {
+    const requests: { method: string; url: string; body: unknown; key: string | null }[] = [];
+    const client = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async (input, init) => {
+        requests.push({
+          method: init?.method ?? "GET",
+          url: typeof input === "string" ? input : input.toString(),
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+          key: new Headers(init?.headers).get("x-api-key"),
+        });
+        return jsonResponse({ ok: true });
+      },
+    });
+
+    await client.tapCloudDevice("ws/1", "dev 1", 539.6, 1200.4);
+    await client.pressCloudDeviceKey("ws/1", "dev 1", "back");
+    await client.pressCloudDeviceKey("ws/1", "dev 1", "home");
+
+    assert.deepEqual(requests, [
+      {
+        method: "POST",
+        url: "https://api.example.test/v1/workspaces/ws%2F1/devices/dev%201/tap",
+        body: { x: 540, y: 1200 },
+        key: TEST_KEY,
+      },
+      {
+        method: "POST",
+        url: "https://api.example.test/v1/workspaces/ws%2F1/devices/dev%201/back",
+        body: {},
+        key: TEST_KEY,
+      },
+      {
+        method: "POST",
+        url: "https://api.example.test/v1/workspaces/ws%2F1/devices/dev%201/home",
+        body: {},
+        key: TEST_KEY,
+      },
+    ]);
+
+    await assert.rejects(() => client.tapCloudDevice("ws-1", "dev-1", -1, 10), /non-negative/);
+    await assert.rejects(() => client.tapCloudDevice("ws-1", "dev-1", Number.NaN, 10), /non-negative/);
+    await assert.rejects(() => client.tapCloudDevice("", "dev-1", 10, 10), /required/);
+
+    let exhaustedAttempts = 0;
+    const exhaustedClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        exhaustedAttempts += 1;
+        return jsonResponse(
+          {
+            error: "credits_exhausted",
+            message: `Workspace is out of phone minutes (${TEST_KEY}).`,
+          },
+          402,
+        );
+      },
+    });
+    let exhaustedErr: unknown;
+    try {
+      await exhaustedClient.tapCloudDevice("ws-1", "dev-1", 100, 200);
+    } catch (error) {
+      exhaustedErr = error;
+    }
+    assert.equal(exhaustedAttempts, 1);
+    assert.ok(exhaustedErr instanceof LusorApiError);
+    assert.equal(exhaustedErr.statusCode, 402);
+    assert.equal(exhaustedErr.code, "credits_exhausted");
+    assert.equal(exhaustedErr.message.includes(TEST_KEY), false);
+    const formattedCredits = formatCloudControlError(exhaustedErr, [TEST_KEY]);
+    assert.ok(formattedCredits.includes("Out of Lusor Cloud phone credits"));
+    assert.equal(formattedCredits.includes(TEST_KEY), false);
+
+    let post500Attempts = 0;
+    const failingKeyClient = new LusorCloudClient({
+      apiKey: TEST_KEY,
+      baseUrl: "https://api.example.test",
+      retryDelayMs: 1,
+      fetchFn: async () => {
+        post500Attempts += 1;
+        return jsonResponse({ error: "server_error", message: "boom" }, 500);
+      },
+    });
+    await assert.rejects(() => failingKeyClient.pressCloudDeviceKey("ws-1", "dev-1", "back"), /500/);
+    assert.equal(post500Attempts, 1);
+
+    const deletingErr = new LusorApiError(
+      409,
+      { error: "device_deleting", message: `Deleting with Bearer secret_tok and ${TEST_KEY}` },
+      TEST_KEY,
+    );
+    const formattedDeleting = formatCloudControlError(deletingErr, [TEST_KEY]);
+    assert.ok(formattedDeleting.includes("being deleted"));
+    assert.equal(formattedDeleting.includes(TEST_KEY), false);
+  });
+
+  it("throws a redacted LusorApiError without retrying when HTTP 200 tap, Back, or Home returns ok: false or an error", async () => {
+    const scenarios: {
+      readonly label: string;
+      readonly body: unknown;
+      readonly invoke: (client: LusorCloudClient) => Promise<void>;
+      readonly expectedCode: string;
+      readonly expectedMatch: RegExp;
+    }[] = [
+      {
+        label: "tap ok:false with secret in message",
+        body: {
+          ok: false,
+          exit_code: 1,
+          status: "failed",
+          message: `Input rejected for Bearer raw_tok_abc and lus_leak_123 and ${TEST_KEY}`,
+        },
+        invoke: (c) => c.tapCloudDevice("ws-1", "dev-1", 100, 200),
+        expectedCode: "device_action_failed",
+        expectedMatch: /Input rejected/,
+      },
+      {
+        label: "back ok:false with status only",
+        body: { ok: false, exit_code: 1, status: "dispatch_failed" },
+        invoke: (c) => c.pressCloudDeviceKey("ws-1", "dev-1", "back"),
+        expectedCode: "device_action_failed",
+        expectedMatch: /Back failed \(dispatch_failed\)/,
+      },
+      {
+        label: "home ok:false with exit_code only",
+        body: { ok: false, exit_code: 2 },
+        invoke: (c) => c.pressCloudDeviceKey("ws-1", "dev-1", "home"),
+        expectedCode: "device_action_failed",
+        expectedMatch: /Home failed \(exit code 2\)/,
+      },
+      {
+        label: "tap explicit error field on HTTP 200",
+        body: { ok: true, error: "device_timeout", message: `Timed out with ${TEST_KEY}` },
+        invoke: (c) => c.tapCloudDevice("ws-1", "dev-1", 10, 20),
+        expectedCode: "device_timeout",
+        expectedMatch: /Timed out/,
+      },
+      {
+        label: "home missing ok field on HTTP 200",
+        body: {},
+        invoke: (c) => c.pressCloudDeviceKey("ws-1", "dev-1", "home"),
+        expectedCode: "device_action_failed",
+        expectedMatch: /Home failed/,
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      let attempts = 0;
+      const client = new LusorCloudClient({
+        apiKey: TEST_KEY,
+        baseUrl: "https://api.example.test",
+        retryDelayMs: 1,
+        fetchFn: async () => {
+          attempts += 1;
+          return jsonResponse(scenario.body, 200);
+        },
+      });
+      let caught: unknown;
+      try {
+        await scenario.invoke(client);
+      } catch (error) {
+        caught = error;
+      }
+      assert.equal(attempts, 1, `${scenario.label}: must not retry POST`);
+      assert.ok(caught instanceof LusorApiError, `${scenario.label}: must throw LusorApiError`);
+      assert.equal(caught.statusCode, 200, `${scenario.label}: statusCode`);
+      assert.equal(caught.code, scenario.expectedCode, `${scenario.label}: code`);
+      assert.match(caught.message, scenario.expectedMatch, `${scenario.label}: message`);
+      assert.equal(caught.message.includes(TEST_KEY), false, `${scenario.label}: must redact api key`);
+      assert.equal(caught.message.includes("raw_tok_abc"), false, `${scenario.label}: must redact bearer token`);
+      assert.equal(caught.message.includes("lus_leak_123"), false, `${scenario.label}: must redact lus_ token`);
+      const formatted = formatCloudControlError(caught, [TEST_KEY]);
+      assert.equal(formatted.includes(TEST_KEY), false);
+      assert.equal(formatted.includes("raw_tok_abc"), false);
+      assert.equal(formatted.includes("lus_leak_123"), false);
     }
   });
 });

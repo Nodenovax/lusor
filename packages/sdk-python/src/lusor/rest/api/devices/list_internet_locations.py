@@ -70,8 +70,10 @@ def sync_detailed(
 
      `rotating`: the countries a phone can be bought in or moved to on the
     residential route. `persistent`: the countries a static IP is sold in.
-    ISO 3166-1 alpha-2 codes, lowercase. Any other country answers 400
-    `unsupported_country` at purchase and on a location change.
+    `cloudAndroidRegions`: the approved countries for Cloud Android device
+    regions (monthly and pay-as-you-go). ISO 3166-1 alpha-2 codes,
+    lowercase. Any other country answers 400 `unsupported_country` at
+    purchase and on a location change.
 
     Args:
         workspace_id (UUID):
@@ -104,8 +106,10 @@ def sync(
 
      `rotating`: the countries a phone can be bought in or moved to on the
     residential route. `persistent`: the countries a static IP is sold in.
-    ISO 3166-1 alpha-2 codes, lowercase. Any other country answers 400
-    `unsupported_country` at purchase and on a location change.
+    `cloudAndroidRegions`: the approved countries for Cloud Android device
+    regions (monthly and pay-as-you-go). ISO 3166-1 alpha-2 codes,
+    lowercase. Any other country answers 400 `unsupported_country` at
+    purchase and on a location change.
 
     Args:
         workspace_id (UUID):
@@ -133,8 +137,10 @@ async def asyncio_detailed(
 
      `rotating`: the countries a phone can be bought in or moved to on the
     residential route. `persistent`: the countries a static IP is sold in.
-    ISO 3166-1 alpha-2 codes, lowercase. Any other country answers 400
-    `unsupported_country` at purchase and on a location change.
+    `cloudAndroidRegions`: the approved countries for Cloud Android device
+    regions (monthly and pay-as-you-go). ISO 3166-1 alpha-2 codes,
+    lowercase. Any other country answers 400 `unsupported_country` at
+    purchase and on a location change.
 
     Args:
         workspace_id (UUID):
@@ -165,8 +171,10 @@ async def asyncio(
 
      `rotating`: the countries a phone can be bought in or moved to on the
     residential route. `persistent`: the countries a static IP is sold in.
-    ISO 3166-1 alpha-2 codes, lowercase. Any other country answers 400
-    `unsupported_country` at purchase and on a location change.
+    `cloudAndroidRegions`: the approved countries for Cloud Android device
+    regions (monthly and pay-as-you-go). ISO 3166-1 alpha-2 codes,
+    lowercase. Any other country answers 400 `unsupported_country` at
+    purchase and on a location change.
 
     Args:
         workspace_id (UUID):

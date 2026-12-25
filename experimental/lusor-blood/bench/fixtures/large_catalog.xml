@@ -1,0 +1,605 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[0,0][1080,2400]">
+    <node index="0" text="9:41" resource-id="com.android.systemui:id/clock" class="android.widget.TextView" package="com.android.systemui" content-desc="" clickable="false" enabled="true" bounds="[48,24][160,72]" />
+    <node index="1" text="" resource-id="com.example.shop:id/root_container" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[0,84][1080,2400]">
+      <node index="0" text="" resource-id="com.example.shop:id/header" class="android.widget.RelativeLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[0,84][1080,224]">
+        <node index="0" text="" resource-id="com.example.shop:id/back" class="android.widget.ImageButton" package="com.example.shop" content-desc="Back" clickable="true" enabled="true" focusable="true" bounds="[24,104][120,200]" />
+        <node index="1" text="Mechanical keyboards" resource-id="com.example.shop:id/query" class="android.widget.EditText" package="com.example.shop" content-desc="Search catalog" clickable="true" enabled="true" focusable="true" focused="false" bounds="[136,104][820,200]" />
+        <node index="2" text="Filter" resource-id="com.example.shop:id/filter_btn" class="android.widget.Button" package="com.example.shop" content-desc="Filter results" clickable="true" enabled="true" focusable="true" bounds="[836,104][948,200]" />
+        <node index="3" text="" resource-id="com.example.shop:id/cart_btn" class="android.widget.ImageButton" package="com.example.shop" content-desc="Cart (3 items)" clickable="true" enabled="true" focusable="true" bounds="[960,104][1056,200]" />
+      </node>
+      <node index="1" text="" resource-id="com.example.shop:id/filters" class="android.widget.HorizontalScrollView" package="com.example.shop" content-desc="" clickable="false" enabled="true" scrollable="true" bounds="[0,228][1080,324]">
+        <node index="0" text="In stock" resource-id="com.example.shop:id/filter_0" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="true" selected="true" clickable="true" enabled="true" focusable="true" bounds="[24,240][152,312]" />
+        <node index="1" text="Prime" resource-id="com.example.shop:id/filter_1" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[164,240][292,312]" />
+        <node index="2" text="Under $150" resource-id="com.example.shop:id/filter_2" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[304,240][432,312]" />
+        <node index="3" text="Hot-swap" resource-id="com.example.shop:id/filter_3" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="true" selected="false" clickable="true" enabled="true" focusable="true" bounds="[444,240][572,312]" />
+        <node index="4" text="Wireless" resource-id="com.example.shop:id/filter_4" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[584,240][712,312]" />
+        <node index="5" text="Low profile" resource-id="com.example.shop:id/filter_5" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[724,240][852,312]" />
+        <node index="6" text="TKL" resource-id="com.example.shop:id/filter_6" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[864,240][992,312]" />
+        <node index="7" text="65%" resource-id="com.example.shop:id/filter_7" class="android.widget.Button" package="com.example.shop" content-desc="" checkable="true" checked="false" selected="false" clickable="true" enabled="true" focusable="true" bounds="[1004,240][1132,312]" />
+      </node>
+      <node index="2" text="" resource-id="com.example.shop:id/grid_scroll" class="androidx.recyclerview.widget.RecyclerView" package="com.example.shop" content-desc="" clickable="false" enabled="true" focusable="true" scrollable="true" bounds="[0,332][1080,2244]">
+        <node index="0" text="" resource-id="com.example.shop:id/card_0" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="1" bounds="[24,340][528,424]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_0" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,344][520,420]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_0" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 1" clickable="false" enabled="true" bounds="[36,348][108,416]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_0" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,348][420,416]">
+              <node index="0" text="KeyForge Pro #1 &amp; Switch Kit" resource-id="com.example.shop:id/name_0" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,350][416,382]" />
+              <node index="1" text="$69.00 · 4.1 stars (42)" resource-id="com.example.shop:id/price_0" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,384][416,414]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_0" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 1" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,354][470,410]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_0" class="android.widget.Button" package="com.example.shop" content-desc="Add item 1 to cart" clickable="true" enabled="false" focusable="true" bounds="[474,354][518,410]" />
+          </node>
+        </node>
+        <node index="1" text="" resource-id="com.example.shop:id/card_1" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="2" bounds="[552,340][1056,424]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_1" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,344][1048,420]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_1" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 2" clickable="false" enabled="true" bounds="[564,348][636,416]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_1" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,348][948,416]">
+              <node index="0" text="KeyForge Pro #2 &amp; Switch Kit" resource-id="com.example.shop:id/name_1" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,350][944,382]" />
+              <node index="1" text="$86.00 · 4.2 stars (49)" resource-id="com.example.shop:id/price_1" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,384][944,414]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_1" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 2" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,354][998,410]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_1" class="android.widget.Button" package="com.example.shop" content-desc="Add item 2 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,354][1046,410]" />
+          </node>
+        </node>
+        <node index="2" text="" resource-id="com.example.shop:id/card_2" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="3" bounds="[24,432][528,516]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_2" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,436][520,512]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_2" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 3" clickable="false" enabled="true" bounds="[36,440][108,508]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_2" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,440][420,508]">
+              <node index="0" text="KeyForge Pro #3 &amp; Switch Kit" resource-id="com.example.shop:id/name_2" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,442][416,474]" />
+              <node index="1" text="$103.00 · 4.3 stars (56)" resource-id="com.example.shop:id/price_2" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,476][416,506]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_2" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 3" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,446][470,502]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_2" class="android.widget.Button" package="com.example.shop" content-desc="Add item 3 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,446][518,502]" />
+          </node>
+        </node>
+        <node index="3" text="" resource-id="com.example.shop:id/card_3" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="4" bounds="[552,432][1056,516]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_3" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,436][1048,512]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_3" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 4" clickable="false" enabled="true" bounds="[564,440][636,508]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_3" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,440][948,508]">
+              <node index="0" text="KeyForge Pro #4 &amp; Switch Kit" resource-id="com.example.shop:id/name_3" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,442][944,474]" />
+              <node index="1" text="$120.00 · 4.4 stars (63)" resource-id="com.example.shop:id/price_3" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,476][944,506]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_3" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 4" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,446][998,502]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_3" class="android.widget.Button" package="com.example.shop" content-desc="Add item 4 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,446][1046,502]" />
+          </node>
+        </node>
+        <node index="4" text="" resource-id="com.example.shop:id/card_4" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="5" bounds="[24,524][528,608]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_4" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,528][520,604]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_4" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 5" clickable="false" enabled="true" bounds="[36,532][108,600]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_4" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,532][420,600]">
+              <node index="0" text="KeyForge Pro #5 &amp; Switch Kit" resource-id="com.example.shop:id/name_4" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,534][416,566]" />
+              <node index="1" text="$137.00 · 4.5 stars (70)" resource-id="com.example.shop:id/price_4" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,568][416,598]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_4" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 5" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,538][470,594]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_4" class="android.widget.Button" package="com.example.shop" content-desc="Add item 5 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,538][518,594]" />
+          </node>
+        </node>
+        <node index="5" text="" resource-id="com.example.shop:id/card_5" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="6" bounds="[552,524][1056,608]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_5" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,528][1048,604]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_5" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 6" clickable="false" enabled="true" bounds="[564,532][636,600]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_5" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,532][948,600]">
+              <node index="0" text="KeyForge Pro #6 &amp; Switch Kit" resource-id="com.example.shop:id/name_5" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,534][944,566]" />
+              <node index="1" text="$154.00 · 4.6 stars (77)" resource-id="com.example.shop:id/price_5" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,568][944,598]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_5" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 6" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[954,538][998,594]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_5" class="android.widget.Button" package="com.example.shop" content-desc="Add item 6 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,538][1046,594]" />
+          </node>
+        </node>
+        <node index="6" text="" resource-id="com.example.shop:id/card_6" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="7" bounds="[24,616][528,700]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_6" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,620][520,696]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_6" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 7" clickable="false" enabled="true" bounds="[36,624][108,692]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_6" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,624][420,692]">
+              <node index="0" text="KeyForge Pro #7 &amp; Switch Kit" resource-id="com.example.shop:id/name_6" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,626][416,658]" />
+              <node index="1" text="$171.00 · 4.7 stars (84)" resource-id="com.example.shop:id/price_6" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,660][416,690]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_6" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 7" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,630][470,686]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_6" class="android.widget.Button" package="com.example.shop" content-desc="Add item 7 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,630][518,686]" />
+          </node>
+        </node>
+        <node index="7" text="" resource-id="com.example.shop:id/card_7" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="8" bounds="[552,616][1056,700]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_7" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,620][1048,696]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_7" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 8" clickable="false" enabled="true" bounds="[564,624][636,692]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_7" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,624][948,692]">
+              <node index="0" text="KeyForge Pro #8 &amp; Switch Kit" resource-id="com.example.shop:id/name_7" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,626][944,658]" />
+              <node index="1" text="$188.00 · 4.8 stars (91)" resource-id="com.example.shop:id/price_7" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,660][944,690]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_7" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 8" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,630][998,686]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_7" class="android.widget.Button" package="com.example.shop" content-desc="Add item 8 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,630][1046,686]" />
+          </node>
+        </node>
+        <node index="8" text="" resource-id="com.example.shop:id/card_8" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="9" bounds="[24,708][528,792]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_8" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,712][520,788]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_8" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 9" clickable="false" enabled="true" bounds="[36,716][108,784]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_8" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,716][420,784]">
+              <node index="0" text="KeyForge Pro #9 &amp; Switch Kit" resource-id="com.example.shop:id/name_8" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,718][416,750]" />
+              <node index="1" text="$205.00 · 4.9 stars (98)" resource-id="com.example.shop:id/price_8" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,752][416,782]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_8" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 9" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,722][470,778]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_8" class="android.widget.Button" package="com.example.shop" content-desc="Add item 9 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,722][518,778]" />
+          </node>
+        </node>
+        <node index="9" text="" resource-id="com.example.shop:id/card_9" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="10" bounds="[552,708][1056,792]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_9" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,712][1048,788]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_9" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 10" clickable="false" enabled="true" bounds="[564,716][636,784]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_9" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,716][948,784]">
+              <node index="0" text="KeyForge Pro #10 &amp; Switch Kit" resource-id="com.example.shop:id/name_9" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,718][944,750]" />
+              <node index="1" text="$222.00 · 4.1 stars (105)" resource-id="com.example.shop:id/price_9" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,752][944,782]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_9" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 10" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,722][998,778]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_9" class="android.widget.Button" package="com.example.shop" content-desc="Add item 10 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,722][1046,778]" />
+          </node>
+        </node>
+        <node index="10" text="" resource-id="com.example.shop:id/card_10" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="11" bounds="[24,800][528,884]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_10" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,804][520,880]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_10" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 11" clickable="false" enabled="true" bounds="[36,808][108,876]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_10" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,808][420,876]">
+              <node index="0" text="KeyForge Pro #11 &amp; Switch Kit" resource-id="com.example.shop:id/name_10" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,810][416,842]" />
+              <node index="1" text="$239.00 · 4.2 stars (112)" resource-id="com.example.shop:id/price_10" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,844][416,874]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_10" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 11" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,814][470,870]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_10" class="android.widget.Button" package="com.example.shop" content-desc="Add item 11 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,814][518,870]" />
+          </node>
+        </node>
+        <node index="11" text="" resource-id="com.example.shop:id/card_11" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="12" bounds="[552,800][1056,884]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_11" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,804][1048,880]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_11" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 12" clickable="false" enabled="true" bounds="[564,808][636,876]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_11" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,808][948,876]">
+              <node index="0" text="KeyForge Pro #12 &amp; Switch Kit" resource-id="com.example.shop:id/name_11" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,810][944,842]" />
+              <node index="1" text="$76.00 · 4.3 stars (119)" resource-id="com.example.shop:id/price_11" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,844][944,874]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_11" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 12" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,814][998,870]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_11" class="android.widget.Button" package="com.example.shop" content-desc="Add item 12 to cart" clickable="true" enabled="false" focusable="true" bounds="[1002,814][1046,870]" />
+          </node>
+        </node>
+        <node index="12" text="" resource-id="com.example.shop:id/card_12" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="13" bounds="[24,892][528,976]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_12" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,896][520,972]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_12" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 13" clickable="false" enabled="true" bounds="[36,900][108,968]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_12" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,900][420,968]">
+              <node index="0" text="KeyForge Pro #13 &amp; Switch Kit" resource-id="com.example.shop:id/name_12" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,902][416,934]" />
+              <node index="1" text="$93.00 · 4.4 stars (126)" resource-id="com.example.shop:id/price_12" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,936][416,966]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_12" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 13" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,906][470,962]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_12" class="android.widget.Button" package="com.example.shop" content-desc="Add item 13 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,906][518,962]" />
+          </node>
+        </node>
+        <node index="13" text="" resource-id="com.example.shop:id/card_13" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="14" bounds="[552,892][1056,976]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_13" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,896][1048,972]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_13" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 14" clickable="false" enabled="true" bounds="[564,900][636,968]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_13" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,900][948,968]">
+              <node index="0" text="KeyForge Pro #14 &amp; Switch Kit" resource-id="com.example.shop:id/name_13" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,902][944,934]" />
+              <node index="1" text="$110.00 · 4.5 stars (133)" resource-id="com.example.shop:id/price_13" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,936][944,966]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_13" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 14" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,906][998,962]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_13" class="android.widget.Button" package="com.example.shop" content-desc="Add item 14 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,906][1046,962]" />
+          </node>
+        </node>
+        <node index="14" text="" resource-id="com.example.shop:id/card_14" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="15" bounds="[24,984][528,1068]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_14" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,988][520,1064]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_14" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 15" clickable="false" enabled="true" bounds="[36,992][108,1060]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_14" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,992][420,1060]">
+              <node index="0" text="KeyForge Pro #15 &amp; Switch Kit" resource-id="com.example.shop:id/name_14" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,994][416,1026]" />
+              <node index="1" text="$127.00 · 4.6 stars (140)" resource-id="com.example.shop:id/price_14" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1028][416,1058]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_14" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 15" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,998][470,1054]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_14" class="android.widget.Button" package="com.example.shop" content-desc="Add item 15 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,998][518,1054]" />
+          </node>
+        </node>
+        <node index="15" text="" resource-id="com.example.shop:id/card_15" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="16" bounds="[552,984][1056,1068]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_15" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,988][1048,1064]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_15" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 16" clickable="false" enabled="true" bounds="[564,992][636,1060]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_15" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,992][948,1060]">
+              <node index="0" text="KeyForge Pro #16 &amp; Switch Kit" resource-id="com.example.shop:id/name_15" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,994][944,1026]" />
+              <node index="1" text="$144.00 · 4.7 stars (147)" resource-id="com.example.shop:id/price_15" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1028][944,1058]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_15" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 16" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[954,998][998,1054]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_15" class="android.widget.Button" package="com.example.shop" content-desc="Add item 16 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,998][1046,1054]" />
+          </node>
+        </node>
+        <node index="16" text="" resource-id="com.example.shop:id/card_16" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="17" bounds="[24,1076][528,1160]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_16" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1080][520,1156]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_16" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 17" clickable="false" enabled="true" bounds="[36,1084][108,1152]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_16" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1084][420,1152]">
+              <node index="0" text="KeyForge Pro #17 &amp; Switch Kit" resource-id="com.example.shop:id/name_16" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1086][416,1118]" />
+              <node index="1" text="$161.00 · 4.8 stars (154)" resource-id="com.example.shop:id/price_16" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1120][416,1150]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_16" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 17" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1090][470,1146]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_16" class="android.widget.Button" package="com.example.shop" content-desc="Add item 17 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1090][518,1146]" />
+          </node>
+        </node>
+        <node index="17" text="" resource-id="com.example.shop:id/card_17" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="18" bounds="[552,1076][1056,1160]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_17" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1080][1048,1156]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_17" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 18" clickable="false" enabled="true" bounds="[564,1084][636,1152]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_17" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1084][948,1152]">
+              <node index="0" text="KeyForge Pro #18 &amp; Switch Kit" resource-id="com.example.shop:id/name_17" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1086][944,1118]" />
+              <node index="1" text="$178.00 · 4.9 stars (161)" resource-id="com.example.shop:id/price_17" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1120][944,1150]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_17" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 18" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1090][998,1146]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_17" class="android.widget.Button" package="com.example.shop" content-desc="Add item 18 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1090][1046,1146]" />
+          </node>
+        </node>
+        <node index="18" text="" resource-id="com.example.shop:id/card_18" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="19" bounds="[24,1168][528,1252]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_18" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1172][520,1248]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_18" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 19" clickable="false" enabled="true" bounds="[36,1176][108,1244]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_18" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1176][420,1244]">
+              <node index="0" text="KeyForge Pro #19 &amp; Switch Kit" resource-id="com.example.shop:id/name_18" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1178][416,1210]" />
+              <node index="1" text="$195.00 · 4.1 stars (168)" resource-id="com.example.shop:id/price_18" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1212][416,1242]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_18" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 19" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1182][470,1238]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_18" class="android.widget.Button" package="com.example.shop" content-desc="Add item 19 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1182][518,1238]" />
+          </node>
+        </node>
+        <node index="19" text="" resource-id="com.example.shop:id/card_19" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="20" bounds="[552,1168][1056,1252]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_19" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1172][1048,1248]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_19" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 20" clickable="false" enabled="true" bounds="[564,1176][636,1244]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_19" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1176][948,1244]">
+              <node index="0" text="KeyForge Pro #20 &amp; Switch Kit" resource-id="com.example.shop:id/name_19" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1178][944,1210]" />
+              <node index="1" text="$212.00 · 4.2 stars (175)" resource-id="com.example.shop:id/price_19" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1212][944,1242]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_19" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 20" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1182][998,1238]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_19" class="android.widget.Button" package="com.example.shop" content-desc="Add item 20 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1182][1046,1238]" />
+          </node>
+        </node>
+        <node index="20" text="" resource-id="com.example.shop:id/card_20" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="21" bounds="[24,1260][528,1344]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_20" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1264][520,1340]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_20" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 21" clickable="false" enabled="true" bounds="[36,1268][108,1336]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_20" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1268][420,1336]">
+              <node index="0" text="KeyForge Pro #21 &amp; Switch Kit" resource-id="com.example.shop:id/name_20" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1270][416,1302]" />
+              <node index="1" text="$229.00 · 4.3 stars (182)" resource-id="com.example.shop:id/price_20" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1304][416,1334]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_20" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 21" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,1274][470,1330]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_20" class="android.widget.Button" package="com.example.shop" content-desc="Add item 21 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1274][518,1330]" />
+          </node>
+        </node>
+        <node index="21" text="" resource-id="com.example.shop:id/card_21" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="22" bounds="[552,1260][1056,1344]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_21" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1264][1048,1340]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_21" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 22" clickable="false" enabled="true" bounds="[564,1268][636,1336]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_21" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1268][948,1336]">
+              <node index="0" text="KeyForge Pro #22 &amp; Switch Kit" resource-id="com.example.shop:id/name_21" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1270][944,1302]" />
+              <node index="1" text="$246.00 · 4.4 stars (189)" resource-id="com.example.shop:id/price_21" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1304][944,1334]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_21" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 22" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1274][998,1330]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_21" class="android.widget.Button" package="com.example.shop" content-desc="Add item 22 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1274][1046,1330]" />
+          </node>
+        </node>
+        <node index="22" text="" resource-id="com.example.shop:id/card_22" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="23" bounds="[24,1352][528,1436]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_22" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1356][520,1432]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_22" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 23" clickable="false" enabled="true" bounds="[36,1360][108,1428]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_22" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1360][420,1428]">
+              <node index="0" text="KeyForge Pro #23 &amp; Switch Kit" resource-id="com.example.shop:id/name_22" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1362][416,1394]" />
+              <node index="1" text="$83.00 · 4.5 stars (196)" resource-id="com.example.shop:id/price_22" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1396][416,1426]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_22" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 23" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1366][470,1422]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_22" class="android.widget.Button" package="com.example.shop" content-desc="Add item 23 to cart" clickable="true" enabled="false" focusable="true" bounds="[474,1366][518,1422]" />
+          </node>
+        </node>
+        <node index="23" text="" resource-id="com.example.shop:id/card_23" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="24" bounds="[552,1352][1056,1436]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_23" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1356][1048,1432]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_23" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 24" clickable="false" enabled="true" bounds="[564,1360][636,1428]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_23" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1360][948,1428]">
+              <node index="0" text="KeyForge Pro #24 &amp; Switch Kit" resource-id="com.example.shop:id/name_23" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1362][944,1394]" />
+              <node index="1" text="$100.00 · 4.6 stars (203)" resource-id="com.example.shop:id/price_23" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1396][944,1426]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_23" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 24" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1366][998,1422]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_23" class="android.widget.Button" package="com.example.shop" content-desc="Add item 24 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1366][1046,1422]" />
+          </node>
+        </node>
+        <node index="24" text="" resource-id="com.example.shop:id/card_24" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="25" bounds="[24,1444][528,1528]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_24" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1448][520,1524]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_24" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 25" clickable="false" enabled="true" bounds="[36,1452][108,1520]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_24" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1452][420,1520]">
+              <node index="0" text="KeyForge Pro #25 &amp; Switch Kit" resource-id="com.example.shop:id/name_24" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1454][416,1486]" />
+              <node index="1" text="$117.00 · 4.7 stars (210)" resource-id="com.example.shop:id/price_24" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1488][416,1518]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_24" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 25" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1458][470,1514]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_24" class="android.widget.Button" package="com.example.shop" content-desc="Add item 25 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1458][518,1514]" />
+          </node>
+        </node>
+        <node index="25" text="" resource-id="com.example.shop:id/card_25" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="26" bounds="[552,1444][1056,1528]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_25" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1448][1048,1524]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_25" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 26" clickable="false" enabled="true" bounds="[564,1452][636,1520]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_25" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1452][948,1520]">
+              <node index="0" text="KeyForge Pro #26 &amp; Switch Kit" resource-id="com.example.shop:id/name_25" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1454][944,1486]" />
+              <node index="1" text="$134.00 · 4.8 stars (217)" resource-id="com.example.shop:id/price_25" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1488][944,1518]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_25" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 26" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[954,1458][998,1514]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_25" class="android.widget.Button" package="com.example.shop" content-desc="Add item 26 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1458][1046,1514]" />
+          </node>
+        </node>
+        <node index="26" text="" resource-id="com.example.shop:id/card_26" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="27" bounds="[24,1536][528,1620]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_26" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1540][520,1616]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_26" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 27" clickable="false" enabled="true" bounds="[36,1544][108,1612]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_26" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1544][420,1612]">
+              <node index="0" text="KeyForge Pro #27 &amp; Switch Kit" resource-id="com.example.shop:id/name_26" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1546][416,1578]" />
+              <node index="1" text="$151.00 · 4.9 stars (224)" resource-id="com.example.shop:id/price_26" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1580][416,1610]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_26" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 27" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1550][470,1606]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_26" class="android.widget.Button" package="com.example.shop" content-desc="Add item 27 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1550][518,1606]" />
+          </node>
+        </node>
+        <node index="27" text="" resource-id="com.example.shop:id/card_27" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="28" bounds="[552,1536][1056,1620]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_27" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1540][1048,1616]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_27" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 28" clickable="false" enabled="true" bounds="[564,1544][636,1612]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_27" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1544][948,1612]">
+              <node index="0" text="KeyForge Pro #28 &amp; Switch Kit" resource-id="com.example.shop:id/name_27" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1546][944,1578]" />
+              <node index="1" text="$168.00 · 4.1 stars (231)" resource-id="com.example.shop:id/price_27" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1580][944,1610]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_27" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 28" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1550][998,1606]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_27" class="android.widget.Button" package="com.example.shop" content-desc="Add item 28 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1550][1046,1606]" />
+          </node>
+        </node>
+        <node index="28" text="" resource-id="com.example.shop:id/card_28" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="29" bounds="[24,1628][528,1712]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_28" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1632][520,1708]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_28" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 29" clickable="false" enabled="true" bounds="[36,1636][108,1704]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_28" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1636][420,1704]">
+              <node index="0" text="KeyForge Pro #29 &amp; Switch Kit" resource-id="com.example.shop:id/name_28" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1638][416,1670]" />
+              <node index="1" text="$185.00 · 4.2 stars (238)" resource-id="com.example.shop:id/price_28" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1672][416,1702]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_28" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 29" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1642][470,1698]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_28" class="android.widget.Button" package="com.example.shop" content-desc="Add item 29 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1642][518,1698]" />
+          </node>
+        </node>
+        <node index="29" text="" resource-id="com.example.shop:id/card_29" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="30" bounds="[552,1628][1056,1712]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_29" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1632][1048,1708]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_29" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 30" clickable="false" enabled="true" bounds="[564,1636][636,1704]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_29" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1636][948,1704]">
+              <node index="0" text="KeyForge Pro #30 &amp; Switch Kit" resource-id="com.example.shop:id/name_29" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1638][944,1670]" />
+              <node index="1" text="$202.00 · 4.3 stars (245)" resource-id="com.example.shop:id/price_29" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1672][944,1702]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_29" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 30" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1642][998,1698]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_29" class="android.widget.Button" package="com.example.shop" content-desc="Add item 30 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1642][1046,1698]" />
+          </node>
+        </node>
+        <node index="30" text="" resource-id="com.example.shop:id/card_30" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="31" bounds="[24,1720][528,1804]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_30" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1724][520,1800]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_30" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 31" clickable="false" enabled="true" bounds="[36,1728][108,1796]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_30" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1728][420,1796]">
+              <node index="0" text="KeyForge Pro #31 &amp; Switch Kit" resource-id="com.example.shop:id/name_30" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1730][416,1762]" />
+              <node index="1" text="$219.00 · 4.4 stars (252)" resource-id="com.example.shop:id/price_30" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1764][416,1794]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_30" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 31" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,1734][470,1790]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_30" class="android.widget.Button" package="com.example.shop" content-desc="Add item 31 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1734][518,1790]" />
+          </node>
+        </node>
+        <node index="31" text="" resource-id="com.example.shop:id/card_31" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="32" bounds="[552,1720][1056,1804]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_31" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1724][1048,1800]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_31" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 32" clickable="false" enabled="true" bounds="[564,1728][636,1796]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_31" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1728][948,1796]">
+              <node index="0" text="KeyForge Pro #32 &amp; Switch Kit" resource-id="com.example.shop:id/name_31" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1730][944,1762]" />
+              <node index="1" text="$236.00 · 4.5 stars (259)" resource-id="com.example.shop:id/price_31" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1764][944,1794]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_31" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 32" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1734][998,1790]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_31" class="android.widget.Button" package="com.example.shop" content-desc="Add item 32 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1734][1046,1790]" />
+          </node>
+        </node>
+        <node index="32" text="" resource-id="com.example.shop:id/card_32" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="33" bounds="[24,1812][528,1896]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_32" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1816][520,1892]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_32" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 33" clickable="false" enabled="true" bounds="[36,1820][108,1888]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_32" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1820][420,1888]">
+              <node index="0" text="KeyForge Pro #33 &amp; Switch Kit" resource-id="com.example.shop:id/name_32" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1822][416,1854]" />
+              <node index="1" text="$73.00 · 4.6 stars (266)" resource-id="com.example.shop:id/price_32" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1856][416,1886]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_32" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 33" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1826][470,1882]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_32" class="android.widget.Button" package="com.example.shop" content-desc="Add item 33 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1826][518,1882]" />
+          </node>
+        </node>
+        <node index="33" text="" resource-id="com.example.shop:id/card_33" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="34" bounds="[552,1812][1056,1896]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_33" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1816][1048,1892]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_33" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 34" clickable="false" enabled="true" bounds="[564,1820][636,1888]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_33" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1820][948,1888]">
+              <node index="0" text="KeyForge Pro #34 &amp; Switch Kit" resource-id="com.example.shop:id/name_33" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1822][944,1854]" />
+              <node index="1" text="$90.00 · 4.7 stars (273)" resource-id="com.example.shop:id/price_33" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1856][944,1886]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_33" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 34" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,1826][998,1882]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_33" class="android.widget.Button" package="com.example.shop" content-desc="Add item 34 to cart" clickable="true" enabled="false" focusable="true" bounds="[1002,1826][1046,1882]" />
+          </node>
+        </node>
+        <node index="34" text="" resource-id="com.example.shop:id/card_34" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="35" bounds="[24,1904][528,1988]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_34" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,1908][520,1984]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_34" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 35" clickable="false" enabled="true" bounds="[36,1912][108,1980]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_34" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,1912][420,1980]">
+              <node index="0" text="KeyForge Pro #35 &amp; Switch Kit" resource-id="com.example.shop:id/name_34" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1914][416,1946]" />
+              <node index="1" text="$107.00 · 4.8 stars (280)" resource-id="com.example.shop:id/price_34" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,1948][416,1978]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_34" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 35" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,1918][470,1974]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_34" class="android.widget.Button" package="com.example.shop" content-desc="Add item 35 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,1918][518,1974]" />
+          </node>
+        </node>
+        <node index="35" text="" resource-id="com.example.shop:id/card_35" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="36" bounds="[552,1904][1056,1988]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_35" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,1908][1048,1984]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_35" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 36" clickable="false" enabled="true" bounds="[564,1912][636,1980]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_35" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,1912][948,1980]">
+              <node index="0" text="KeyForge Pro #36 &amp; Switch Kit" resource-id="com.example.shop:id/name_35" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1914][944,1946]" />
+              <node index="1" text="$124.00 · 4.9 stars (287)" resource-id="com.example.shop:id/price_35" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,1948][944,1978]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_35" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 36" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[954,1918][998,1974]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_35" class="android.widget.Button" package="com.example.shop" content-desc="Add item 36 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,1918][1046,1974]" />
+          </node>
+        </node>
+        <node index="36" text="" resource-id="com.example.shop:id/card_36" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="37" bounds="[24,1996][528,2080]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_36" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2000][520,2076]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_36" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 37" clickable="false" enabled="true" bounds="[36,2004][108,2072]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_36" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2004][420,2072]">
+              <node index="0" text="KeyForge Pro #37 &amp; Switch Kit" resource-id="com.example.shop:id/name_36" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2006][416,2038]" />
+              <node index="1" text="$141.00 · 4.1 stars (294)" resource-id="com.example.shop:id/price_36" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2040][416,2070]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_36" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 37" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2010][470,2066]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_36" class="android.widget.Button" package="com.example.shop" content-desc="Add item 37 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2010][518,2066]" />
+          </node>
+        </node>
+        <node index="37" text="" resource-id="com.example.shop:id/card_37" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="38" bounds="[552,1996][1056,2080]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_37" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2000][1048,2076]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_37" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 38" clickable="false" enabled="true" bounds="[564,2004][636,2072]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_37" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2004][948,2072]">
+              <node index="0" text="KeyForge Pro #38 &amp; Switch Kit" resource-id="com.example.shop:id/name_37" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2006][944,2038]" />
+              <node index="1" text="$158.00 · 4.2 stars (301)" resource-id="com.example.shop:id/price_37" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2040][944,2070]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_37" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 38" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2010][998,2066]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_37" class="android.widget.Button" package="com.example.shop" content-desc="Add item 38 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2010][1046,2066]" />
+          </node>
+        </node>
+        <node index="38" text="" resource-id="com.example.shop:id/card_38" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="39" bounds="[24,2088][528,2172]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_38" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2092][520,2168]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_38" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 39" clickable="false" enabled="true" bounds="[36,2096][108,2164]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_38" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2096][420,2164]">
+              <node index="0" text="KeyForge Pro #39 &amp; Switch Kit" resource-id="com.example.shop:id/name_38" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2098][416,2130]" />
+              <node index="1" text="$175.00 · 4.3 stars (308)" resource-id="com.example.shop:id/price_38" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2132][416,2162]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_38" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 39" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2102][470,2158]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_38" class="android.widget.Button" package="com.example.shop" content-desc="Add item 39 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2102][518,2158]" />
+          </node>
+        </node>
+        <node index="39" text="" resource-id="com.example.shop:id/card_39" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="40" bounds="[552,2088][1056,2172]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_39" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2092][1048,2168]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_39" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 40" clickable="false" enabled="true" bounds="[564,2096][636,2164]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_39" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2096][948,2164]">
+              <node index="0" text="KeyForge Pro #40 &amp; Switch Kit" resource-id="com.example.shop:id/name_39" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2098][944,2130]" />
+              <node index="1" text="$192.00 · 4.4 stars (315)" resource-id="com.example.shop:id/price_39" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2132][944,2162]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_39" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 40" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2102][998,2158]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_39" class="android.widget.Button" package="com.example.shop" content-desc="Add item 40 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2102][1046,2158]" />
+          </node>
+        </node>
+        <node index="40" text="" resource-id="com.example.shop:id/card_40" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="41" bounds="[24,2180][528,2264]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_40" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2184][520,2260]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_40" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 41" clickable="false" enabled="true" bounds="[36,2188][108,2256]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_40" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2188][420,2256]">
+              <node index="0" text="KeyForge Pro #41 &amp; Switch Kit" resource-id="com.example.shop:id/name_40" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2190][416,2222]" />
+              <node index="1" text="$209.00 · 4.5 stars (322)" resource-id="com.example.shop:id/price_40" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2224][416,2254]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_40" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 41" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,2194][470,2250]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_40" class="android.widget.Button" package="com.example.shop" content-desc="Add item 41 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2194][518,2250]" />
+          </node>
+        </node>
+        <node index="41" text="" resource-id="com.example.shop:id/card_41" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="42" bounds="[552,2180][1056,2264]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_41" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2184][1048,2260]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_41" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 42" clickable="false" enabled="true" bounds="[564,2188][636,2256]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_41" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2188][948,2256]">
+              <node index="0" text="KeyForge Pro #42 &amp; Switch Kit" resource-id="com.example.shop:id/name_41" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2190][944,2222]" />
+              <node index="1" text="$226.00 · 4.6 stars (329)" resource-id="com.example.shop:id/price_41" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2224][944,2254]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_41" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 42" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2194][998,2250]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_41" class="android.widget.Button" package="com.example.shop" content-desc="Add item 42 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2194][1046,2250]" />
+          </node>
+        </node>
+        <node index="42" text="" resource-id="com.example.shop:id/card_42" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="43" bounds="[24,2272][528,2356]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_42" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2276][520,2352]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_42" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 43" clickable="false" enabled="true" bounds="[36,2280][108,2348]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_42" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2280][420,2348]">
+              <node index="0" text="KeyForge Pro #43 &amp; Switch Kit" resource-id="com.example.shop:id/name_42" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2282][416,2314]" />
+              <node index="1" text="$243.00 · 4.7 stars (336)" resource-id="com.example.shop:id/price_42" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2316][416,2346]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_42" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 43" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2286][470,2342]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_42" class="android.widget.Button" package="com.example.shop" content-desc="Add item 43 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2286][518,2342]" />
+          </node>
+        </node>
+        <node index="43" text="" resource-id="com.example.shop:id/card_43" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="44" bounds="[552,2272][1056,2356]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_43" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2276][1048,2352]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_43" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 44" clickable="false" enabled="true" bounds="[564,2280][636,2348]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_43" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2280][948,2348]">
+              <node index="0" text="KeyForge Pro #44 &amp; Switch Kit" resource-id="com.example.shop:id/name_43" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2282][944,2314]" />
+              <node index="1" text="$80.00 · 4.8 stars (343)" resource-id="com.example.shop:id/price_43" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2316][944,2346]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_43" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 44" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2286][998,2342]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_43" class="android.widget.Button" package="com.example.shop" content-desc="Add item 44 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2286][1046,2342]" />
+          </node>
+        </node>
+        <node index="44" text="" resource-id="com.example.shop:id/card_44" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="45" bounds="[24,2364][528,2448]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_44" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2368][520,2444]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_44" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 45" clickable="false" enabled="true" bounds="[36,2372][108,2440]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_44" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2372][420,2440]">
+              <node index="0" text="KeyForge Pro #45 &amp; Switch Kit" resource-id="com.example.shop:id/name_44" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2374][416,2406]" />
+              <node index="1" text="$97.00 · 4.9 stars (350)" resource-id="com.example.shop:id/price_44" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2408][416,2438]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_44" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 45" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2378][470,2434]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_44" class="android.widget.Button" package="com.example.shop" content-desc="Add item 45 to cart" clickable="true" enabled="false" focusable="true" bounds="[474,2378][518,2434]" />
+          </node>
+        </node>
+        <node index="45" text="" resource-id="com.example.shop:id/card_45" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="46" bounds="[552,2364][1056,2448]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_45" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2368][1048,2444]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_45" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 46" clickable="false" enabled="true" bounds="[564,2372][636,2440]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_45" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2372][948,2440]">
+              <node index="0" text="KeyForge Pro #46 &amp; Switch Kit" resource-id="com.example.shop:id/name_45" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2374][944,2406]" />
+              <node index="1" text="$114.00 · 4.1 stars (357)" resource-id="com.example.shop:id/price_45" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2408][944,2438]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_45" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 46" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[954,2378][998,2434]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_45" class="android.widget.Button" package="com.example.shop" content-desc="Add item 46 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2378][1046,2434]" />
+          </node>
+        </node>
+        <node index="46" text="" resource-id="com.example.shop:id/card_46" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="47" bounds="[24,2456][528,2540]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_46" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2460][520,2536]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_46" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 47" clickable="false" enabled="true" bounds="[36,2464][108,2532]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_46" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2464][420,2532]">
+              <node index="0" text="KeyForge Pro #47 &amp; Switch Kit" resource-id="com.example.shop:id/name_46" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2466][416,2498]" />
+              <node index="1" text="$131.00 · 4.2 stars (364)" resource-id="com.example.shop:id/price_46" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2500][416,2530]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_46" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 47" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2470][470,2526]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_46" class="android.widget.Button" package="com.example.shop" content-desc="Add item 47 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2470][518,2526]" />
+          </node>
+        </node>
+        <node index="47" text="" resource-id="com.example.shop:id/card_47" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="48" bounds="[552,2456][1056,2540]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_47" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2460][1048,2536]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_47" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 48" clickable="false" enabled="true" bounds="[564,2464][636,2532]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_47" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2464][948,2532]">
+              <node index="0" text="KeyForge Pro #48 &amp; Switch Kit" resource-id="com.example.shop:id/name_47" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2466][944,2498]" />
+              <node index="1" text="$148.00 · 4.3 stars (371)" resource-id="com.example.shop:id/price_47" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2500][944,2530]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_47" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 48" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2470][998,2526]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_47" class="android.widget.Button" package="com.example.shop" content-desc="Add item 48 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2470][1046,2526]" />
+          </node>
+        </node>
+        <node index="48" text="" resource-id="com.example.shop:id/card_48" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="49" bounds="[24,2548][528,2632]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_48" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2552][520,2628]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_48" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 49" clickable="false" enabled="true" bounds="[36,2556][108,2624]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_48" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2556][420,2624]">
+              <node index="0" text="KeyForge Pro #49 &amp; Switch Kit" resource-id="com.example.shop:id/name_48" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2558][416,2590]" />
+              <node index="1" text="$165.00 · 4.4 stars (378)" resource-id="com.example.shop:id/price_48" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2592][416,2622]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_48" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 49" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[426,2562][470,2618]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_48" class="android.widget.Button" package="com.example.shop" content-desc="Add item 49 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2562][518,2618]" />
+          </node>
+        </node>
+        <node index="49" text="" resource-id="com.example.shop:id/card_49" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="50" bounds="[552,2548][1056,2632]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_49" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2552][1048,2628]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_49" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 50" clickable="false" enabled="true" bounds="[564,2556][636,2624]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_49" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2556][948,2624]">
+              <node index="0" text="KeyForge Pro #50 &amp; Switch Kit" resource-id="com.example.shop:id/name_49" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2558][944,2590]" />
+              <node index="1" text="$182.00 · 4.5 stars (385)" resource-id="com.example.shop:id/price_49" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2592][944,2622]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_49" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 50" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2562][998,2618]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_49" class="android.widget.Button" package="com.example.shop" content-desc="Add item 50 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2562][1046,2618]" />
+          </node>
+        </node>
+        <node index="50" text="" resource-id="com.example.shop:id/card_50" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="51" bounds="[24,2640][528,2724]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_50" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[32,2644][520,2720]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_50" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 51" clickable="false" enabled="true" bounds="[36,2648][108,2716]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_50" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[116,2648][420,2716]">
+              <node index="0" text="KeyForge Pro #51 &amp; Switch Kit" resource-id="com.example.shop:id/name_50" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2650][416,2682]" />
+              <node index="1" text="$199.00 · 4.6 stars (392)" resource-id="com.example.shop:id/price_50" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[120,2684][416,2714]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_50" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 51" checkable="true" checked="true" clickable="true" enabled="true" focusable="true" bounds="[426,2654][470,2710]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_50" class="android.widget.Button" package="com.example.shop" content-desc="Add item 51 to cart" clickable="true" enabled="true" focusable="true" bounds="[474,2654][518,2710]" />
+          </node>
+        </node>
+        <node index="51" text="" resource-id="com.example.shop:id/card_51" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" clickable="true" enabled="true" focusable="true" drawing-order="52" bounds="[552,2640][1056,2724]">
+          <node index="0" text="" resource-id="com.example.shop:id/card_inner_51" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[560,2644][1048,2720]">
+            <node index="0" text="" resource-id="com.example.shop:id/img_51" class="android.widget.ImageView" package="com.example.shop" content-desc="Product photo 52" clickable="false" enabled="true" bounds="[564,2648][636,2716]" />
+            <node index="1" text="" resource-id="com.example.shop:id/details_51" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[644,2648][948,2716]">
+              <node index="0" text="KeyForge Pro #52 &amp; Switch Kit" resource-id="com.example.shop:id/name_51" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2650][944,2682]" />
+              <node index="1" text="$216.00 · 4.7 stars (399)" resource-id="com.example.shop:id/price_51" class="android.widget.TextView" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[648,2684][944,2714]" />
+            </node>
+            <node index="2" text="" resource-id="com.example.shop:id/fav_51" class="android.widget.ImageButton" package="com.example.shop" content-desc="Save item 52" checkable="true" checked="false" clickable="true" enabled="true" focusable="true" bounds="[954,2654][998,2710]" />
+            <node index="3" text="Add" resource-id="com.example.shop:id/add_51" class="android.widget.Button" package="com.example.shop" content-desc="Add item 52 to cart" clickable="true" enabled="true" focusable="true" bounds="[1002,2654][1046,2710]" />
+          </node>
+        </node>
+      </node>
+      <node index="3" text="" resource-id="com.example.shop:id/footer_nav" class="android.widget.LinearLayout" package="com.example.shop" content-desc="" clickable="false" enabled="true" bounds="[0,2248][1080,2392]">
+        <node index="0" text="Home" resource-id="com.example.shop:id/nav_home" class="android.widget.Button" package="com.example.shop" content-desc="Home" selected="false" clickable="true" enabled="true" focusable="true" bounds="[0,2256][216,2384]" />
+        <node index="1" text="Deals" resource-id="com.example.shop:id/nav_deals" class="android.widget.Button" package="com.example.shop" content-desc="Deals" selected="false" clickable="true" enabled="true" focusable="true" bounds="[216,2256][432,2384]" />
+        <node index="2" text="Categories" resource-id="com.example.shop:id/nav_categories" class="android.widget.Button" package="com.example.shop" content-desc="Categories" selected="true" clickable="true" enabled="true" focusable="true" bounds="[432,2256][648,2384]" />
+        <node index="3" text="Orders" resource-id="com.example.shop:id/nav_orders" class="android.widget.Button" package="com.example.shop" content-desc="Orders" selected="false" clickable="true" enabled="true" focusable="true" bounds="[648,2256][864,2384]" />
+        <node index="4" text="Account" resource-id="com.example.shop:id/nav_account" class="android.widget.Button" package="com.example.shop" content-desc="Account" selected="false" clickable="true" enabled="true" focusable="true" bounds="[864,2256][1080,2384]" />
+      </node>
+    </node>
+  </node>
+</hierarchy>

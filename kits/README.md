@@ -1,6 +1,8 @@
 # Lusor Kits
 
-Lusor Kits are runnable, outcome-first mobile automation jobs. Each Kit pairs an installable `SKILL.md` with a typed `@lusor/sdk` runner (`run.ts`), a JSON Schema (`output.schema.json`), and verified real-phone output (`sample-output.json`).
+**English** | [한국어 (Korean)](README.ko.md)
+
+Simulators test the apps you build. Lusor runs the real apps people actually live in. iOS Simulators run apps you compile yourself without App Store installs or signed-in consumer state; Lusor Kits are runnable, outcome-first mobile automation jobs that run on real Android and iPhone apps. Each Kit pairs an installable `SKILL.md` with a typed `@lusor/sdk` runner (`run.ts`), a JSON Schema (`output.schema.json`), and verified real-phone output (`sample-output.json`).
 
 ## Kits and skills
 

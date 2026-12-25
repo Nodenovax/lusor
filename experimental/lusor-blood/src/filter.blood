@@ -1,0 +1,108 @@
+namespace lusor_blood
+
+priv fn contains_ascii_ci(haystack: str, needle: str) -> bool {
+    let hlen = haystack.len()
+    let nlen = needle.len()
+    if nlen == 0 {
+        return true
+    }
+    if hlen < nlen {
+        return false
+    }
+    let i: u64 = 0
+    while i + nlen <= hlen {
+        let j: u64 = 0
+        let ok = true
+        while j < nlen {
+            if std.text.ascii_lower(haystack.byte(i + j)) != std.text.ascii_lower(needle.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+priv fn is_js_word_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_'
+}
+
+priv fn contains_word_editable(haystack: str) -> bool {
+    let needle = "editable"
+    let hlen = haystack.len()
+    let nlen = needle.len()
+    if hlen < nlen {
+        return false
+    }
+    let i: u64 = 0
+    while i + nlen <= hlen {
+        let j: u64 = 0
+        let ok = true
+        while j < nlen {
+            if std.text.ascii_lower(haystack.byte(i + j)) != needle.byte(j) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok {
+            let before_ok = i == 0 || !is_js_word_byte(haystack.byte(i - 1))
+            let after_idx = i + nlen
+            let after_ok = after_idx == hlen || !is_js_word_byte(haystack.byte(after_idx))
+            if before_ok && after_ok {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}
+
+/// Returns true when the node can be acted on, enabled or not.
+pub fn is_actionable(node: StructuredNode) -> bool {
+    let f = node.flags
+    f.clickable || f.long_clickable || f.scrollable || f.focusable || f.checkable
+}
+
+/// Returns true when the node should receive a 1-based [N] interactive index.
+pub fn is_interactive(node: StructuredNode) -> bool {
+    node.flags.enabled && is_actionable(node)
+}
+
+/// Returns true when node.class_name matches the editable widget class rule.
+pub fn is_editable(node: StructuredNode) -> bool {
+    let c = node.class_name
+    contains_ascii_ci(c, "EditText")
+        || contains_ascii_ci(c, "TextField")
+        || contains_ascii_ci(c, "SearchField")
+        || contains_ascii_ci(c, "SecureTextField")
+        || contains_ascii_ci(c, "AutoCompleteTextView")
+        || contains_ascii_ci(c, "TextInput")
+        || contains_word_editable(c)
+}
+
+/// Returns true when node matches the given OnlyFilter.
+pub fn matches_only(node: StructuredNode, only: OnlyFilter) -> bool {
+    match only {
+        OnlyFilter.All => true,
+        OnlyFilter.Clickable => is_interactive(node),
+        OnlyFilter.Focused => node.flags.focused,
+        OnlyFilter.Editable => is_editable(node),
+    }
+}
+
+/// Filters a node list by only, preserving relative order.
+pub fn filter_by_type(nodes: Vec<StructuredNode>, only: OnlyFilter) -> Vec<StructuredNode> {
+    let out: Vec<StructuredNode> = Vec.with_capacity(nodes.len())
+    for node in nodes {
+        if matches_only(node, only) {
+            out.push(node.clone())
+        }
+    }
+    out
+}

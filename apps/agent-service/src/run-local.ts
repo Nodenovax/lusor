@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
+import { statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { CRAWL_LIMIT_DEFAULT } from "@lusor/local/crawl";
@@ -29,6 +31,30 @@ import { startLocalCodeRunner, type LocalCodeRunner } from "./interact-runner/lo
 const READ_MODES: readonly string[] = ["tree", "hybrid", "screen"];
 const NO_SERIAL = "local";
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+function existingDirectory(dir: string): string | undefined {
+  const resolved = resolve(dir);
+  try {
+    return statSync(resolved).isDirectory() ? resolved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolves the default approved app-skill catalog directory for local runs.
+ * Prefers `MOBILE_USE_APP_SKILLS_DIR` when it points to an existing directory,
+ * otherwise falls back to the package-relative approved `skills` catalog.
+ */
+export function defaultLocalSkillPaths(env: Record<string, string | undefined> = process.env): string[] {
+  const configured = env.MOBILE_USE_APP_SKILLS_DIR?.trim();
+  if (configured) {
+    const dir = existingDirectory(configured);
+    if (dir) return [dir];
+  }
+  const bundled = existingDirectory(resolve(dirname(fileURLToPath(import.meta.url)), "../../../skills"));
+  return bundled ? [bundled] : [];
+}
 
 function checkedRead(request: Partial<RunConfig> | undefined): string {
   const read = request?.read ?? "tree";
@@ -353,6 +379,7 @@ async function runAlone(opts: LocalRunOptions, read: string, config: LocalRunCon
   const { interact_formats: _video, ...turnRequest } = opts.request ?? {};
   const req: RunConfig = {
     ...(videoFormat ? turnRequest : opts.request),
+    ...(opts.request?.skill_paths === undefined ? { skill_paths: defaultLocalSkillPaths() } : {}),
     read,
     session_id: id,
     task: config.task,

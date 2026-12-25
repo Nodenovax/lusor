@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search CatchTable in Korean for 강남 as a guest and read restaurant name, cuisine, and rating without booking",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "1.0.10.12211"
+    }
+  ]
+}

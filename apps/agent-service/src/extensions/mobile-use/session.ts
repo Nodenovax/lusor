@@ -68,7 +68,7 @@ import { mapShotImage } from "../../map-shot.js";
 import {
   ANDROID_LOCK_CHECK, isSystemSurface, nodesHaveSystemUi, parseAndroidLockScreenAnswer,
   SCREENSHOT_EXPOSURE_ERROR, SEND_CHECKED_TOOLS, SYSTEM_UI,
-  type AndroidLockJudgment, type GuardedPhoneDriver,
+  type AndroidLockJudgment, type GuardedPhoneDriver, type ScreenActionRequest,
 } from "../../screen-guard.js";
 import { createReadPolicy } from "../../read-policy.js";
 import { sessionReadMode, frameTrackerOn, readEnvironment } from "./environment.js";
@@ -84,7 +84,7 @@ import {
 } from "./registry.js";
 import {
   DEVICE_SNAPSHOT_TOOL, CODEMODE_SCRIPT_TOOLS, DEVICE_MUTATING_TOOLS, DEVICE_TOOL_SET, namingReadTool,
-  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS, setWatchVideoAvailable,
+  DEVICE_SCRIPT_ONLY_TOOLS, TOOL_SNIPPETS, setWatchVideoAvailable, setPicturesBlocked,
 } from "./prompt.js";
 import { normalizeMobileUseArgs, normalizeCapture, ProgressField, type ProgressFieldInput } from "./arguments.js";
 import type {
@@ -152,6 +152,7 @@ export function createMobileUseExtension(
   {
     catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel,
     systemProbeJudge, deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt,
+    sendCheckModel,
   }: MobileUseExtensionOptions = {},
 ) {
   return async function mobileUseExtension(pi: ExtensionAPI) {
@@ -185,6 +186,7 @@ export function createMobileUseExtension(
     await createSession(pi, environment, vault, {
       catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel,
       systemProbeJudge, deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt,
+      sendCheckModel,
     });
   };
 }
@@ -198,6 +200,7 @@ async function createSession(
   {
     catalogInstaller, stopSignal, onBilledGeneration, screenshotSink, piRetriesModel, systemProbeJudge,
     deviceDriver, transcript, requestAudit, startupUsage, sessionStartedAt: openedAt,
+    sendCheckModel,
   }: MobileUseExtensionOptions,
 ) {
   const {
@@ -225,7 +228,9 @@ async function createSession(
     reads[read.kind]++;
     console.info(`[read] ${JSON.stringify({ session_id: config.session_id, ...read })}`);
   };
-  const driver: GuardedPhoneDriver = createGuardedPhoneDriver(
+  const SHELL_NAV_COMMAND_RE =
+    /(?:^|\s)(?:am\s+(?:start|force-stop)|input\s+keyevent\s+(?:3|4|187|KEYCODE_HOME|KEYCODE_BACK|KEYCODE_APP_SWITCH))\b/i;
+  const rawDriver: GuardedPhoneDriver = createGuardedPhoneDriver(
     {
       deviceDriver,
       deviceApiUrl: config.device_api_url,
@@ -286,6 +291,45 @@ async function createSession(
       noteDeviceAnswer: () => noteDeviceAnswer(),
     },
   );
+  function wrapNavActionRequest<T extends ScreenActionRequest>(req: T): T {
+    if (!hasArmedSendOverride()) return req;
+    if (req.kind === "dispatch") {
+      const origBeforeSend = req.beforeSend;
+      return {
+        ...req,
+        beforeSend: async () => {
+          revokeSendOverrideIfNavigated({ verb: req.verb, params: req.dispatchParams ?? req.params });
+          if (origBeforeSend) await origBeforeSend();
+        },
+      };
+    }
+    if (req.kind === "open_intent") {
+      const origBeforeSend = req.beforeSend;
+      return {
+        ...req,
+        beforeSend: async () => {
+          revokeSendOverrideIfNavigated({ verb: "open_app" });
+          if (origBeforeSend) await origBeforeSend();
+        },
+      };
+    }
+    if (req.kind === "shell" && SHELL_NAV_COMMAND_RE.test(req.command)) {
+      const origBeforeSend = req.beforeSend;
+      return {
+        ...req,
+        beforeSend: async () => {
+          revokeSendOverrideIfNavigated({ verb: "open_app" });
+          if (origBeforeSend) await origBeforeSend();
+        },
+      };
+    }
+    return req;
+  }
+  const driver: GuardedPhoneDriver = {
+    ...rawDriver,
+    guardedScreenAction: ((req: ScreenActionRequest) =>
+      rawDriver.guardedScreenAction(wrapNavActionRequest(req) as never)) as GuardedPhoneDriver["guardedScreenAction"],
+  };
   async function launching<R>(app: string, launch: () => Promise<R>, launched: (r: R) => boolean): Promise<R> {
     const before = readPolicy.front;
     knowApp(app);
@@ -432,7 +476,7 @@ async function createSession(
 
   type StreamStop = { readonly code: "stream_unavailable"; readonly message: string };
   const STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because the phone's screen stream isn't reaching us right now (a problem on our side). Nothing on your phone needs to change. Please try again later." };
-  const IOS_NO_STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because your iPhone's screen stream isn't reaching Lusor right now. Restart the Lusor app on your Mac and try again." };
+  const IOS_NO_STREAM_STOP: StreamStop = { code: "stream_unavailable", message: "The task stopped because your iPhone's screen stream isn't reaching Lusor right now. Reconnect your iPhone or restart the Lusor app and try again." };
   let streamStop: StreamStop | undefined;
   const streamDown = { misses: 0, sinceMs: 0 };
   const STREAM_MISS_BACKOFF_MS = [250, 500];
@@ -465,6 +509,8 @@ async function createSession(
     : driver.guardedScreenRead({ kind: "capture", request: { captureType: "sidecar_get_ui_state", sessionId: config.session_id }, signal })
       .then((r) => r.answered && !r.reply.error && Boolean(r.reply.nodes?.length || r.reply.elements), () => false);
   let picturesGone = false;
+  const picturesDisabled = (): boolean => readMode === "tree" || picturesGone;
+  if (readMode === "tree") setPicturesBlocked(config, true);
   let pendingTreeDowngradeNotice: string | null = null;
   function streamPicturesGone(reason: string): void {
     if (mechanicalRun || !readPolicy.pictureGone()) return;
@@ -472,6 +518,7 @@ async function createSession(
     pictureMissed = false;
     pendingTreeDowngradeNotice = TREE_DOWNGRADE_NOTICE;
     setWatchVideoAvailable(config, false);
+    setPicturesBlocked(config, true);
     noteStreamFrame();
     const active = typeof pi.getActiveTools === "function" ? pi.getActiveTools() : [];
     if (active.length > 0 && typeof pi.setActiveTools === "function") {
@@ -659,7 +706,7 @@ async function createSession(
   const {
     sendLike, refuseSend, hostedSendGate, transferPositions, transferOrder, runTransferReadback,
     sendApproved, refusedSendTargets, extractSession, SCREEN_READ_FAILED_TEXT, forgetTransferField,
-    noteTransferTyped,
+    noteTransferTyped, noteUserSendReply, hasPendingSendRefusal, hasArmedSendOverride, revokeSendOverrideIfNavigated,
   } = send;
   function noteDeviceAction(): void {
     taskActedOnDevice = true;
@@ -668,6 +715,7 @@ async function createSession(
   function noteScreenRead(tree: string, pkg = ""): void {
     treeRevision++;
     lastReadTree = tree;
+    revokeSendOverrideIfNavigated({ tree });
     noteRepeatScreenRead(tree);
     if (committedTrees.at(-1) !== tree) { committedTrees.push(tree); if (committedTrees.length > 6) committedTrees.shift(); }
     lastReadAtMs = performance.now();
@@ -779,6 +827,7 @@ async function createSession(
       prepareArguments?: (args: unknown) => unknown;
     },
   ): void {
+    if (picturesDisabled() && PICTURE_ONLY_TOOLS.has(def.name)) return;
     const userPrepare = def.prepareArguments;
     const officialMode = config.output_schema !== null;
     const prepareArguments = ((args: unknown) => {
@@ -868,6 +917,9 @@ async function createSession(
     }) as typeof def.execute;
     pi.registerTool<TParams, TDetails, unknown>({
       ...def,
+      ...(picturesDisabled() && def.namespace?.name === "device"
+        ? { namespace: deviceNamespace(false, a11yEngine, true) }
+        : {}),
       ...(DEVICE_MUTATING_TOOLS.has(def.name) && !codemodeScheduled(def.name)
         ? { executionMode: "sequential" as const }
         : {}),
@@ -1712,8 +1764,15 @@ async function createSession(
     (config.request_secret_enabled && !config.deviceless
       ? "call request_secret() for the secret instead."
       : "say the phone will ask for the password securely when the task runs again.");
+  let internalContinuationPending = 0;
+  function consumeInternalContinuation(): boolean {
+    if (internalContinuationPending <= 0) return false;
+    internalContinuationPending--;
+    return true;
+  }
   async function continueTask(message: (screen: string | null | false) => string): Promise<void> {
     if (config.deviceless) {
+      internalContinuationPending++;
       pi.sendUserMessage(message(false), { deliverAs: "followUp" });
       return;
     }
@@ -1722,6 +1781,7 @@ async function createSession(
       const read = await chainUiRead("(read to continue the task)", AbortSignal.timeout(10_000), 0, false).catch(() => null);
       if (read && !("error" in read)) screen = read.summary;
     }
+    internalContinuationPending++;
     pi.sendUserMessage(message(screen), { deliverAs: "followUp" });
   }
 
@@ -2048,7 +2108,7 @@ async function createSession(
       "for it to come back, then returns the screen so you carry on with the task; apps that were open are closed. " +
       "An iPhone or an Android phone in limited access is not restarted: the result says so, and you ask the owner to " +
       "restart the phone (and unlock an iPhone), then stop. Never call it twice in a task.",
-    namespace: deviceNamespace(screenSession, a11yEngine),
+    namespace: deviceNamespace(screenSession, a11yEngine, picturesDisabled()),
     outputSchema: Type.Object({ ok: Type.Literal(true) }),
     parameters: Type.Object({ progress: Type.Optional(ProgressField) }),
     async execute(_toolCallId, params, signal) {
@@ -2244,9 +2304,10 @@ async function createSession(
 
   registerIos(mobile);
 
-  registerImageCheck(mobile);
+  if (!picturesDisabled()) registerImageCheck(mobile);
 
-  registerVideoWatch(mobile);
+  if (!picturesDisabled()) registerVideoWatch(mobile);
+  else setWatchVideoAvailable(config, false);
 
   pi.on("tool_result", (event) => {
     if (event.parentToolCallId || event.toolName === "done" || pendingTreeDowngradeNotice === null) return undefined;
@@ -2264,7 +2325,7 @@ async function createSession(
   function sessionBindings() {
     return {
       transcript, stopSignal, systemProbeJudge, requestAudit, openedAt, deviceDriver, piRetriesModel,
-      screenshotSink, pi, popupAnswers, console, env, envFlagSession, interactCodeRun,
+      screenshotSink, sendCheckModel, pi, popupAnswers, console, env, envFlagSession, interactCodeRun,
       interactDirectRun, modelFreeTurn, interactUrlRun, systemScrape, scrapeSpec, interactTurn,
       interactFormats, videoCrawl, crawlSpec, aiBilled, config, a11yEngine, a11yKeyRefusal,
       mechanicalRun, readMode, readPolicy, byokVision, byokScreen, byokRead, knownApp, knowApp, reads,
@@ -2278,7 +2339,7 @@ async function createSession(
       journalJudgeVerdict, journalTokenRate, billCarriedJudgeUsage, eventScreen, readElementIds,
       withWebRows, noteScreen, typedTaskRefusal, postActionFrame, matchTypedField, recordJudgeStep,
       recordUsage, recordHitlAsk, noteRepeatScreenRead, applyRepeatVerdict, endForNoProgress,
-      parkForHuman, continueTask, drainPendingReplayCapturesBeforeExposure,
+      parkForHuman, continueTask, consumeInternalContinuation, drainPendingReplayCapturesBeforeExposure,
       awaitReplayCapturesBeforeMutation, toolMayCaptureUi, settleMechanical, withPartialOutput,
       buildCompletionResult, deviceVaultCapability, streamAskRefusal, streamStillDown, sleepWithAbort,
       chainUiRead, androidScreenSize, keepMapShot, keepMapShotUploaded, keepStreamShot, mapListing,
@@ -2293,6 +2354,7 @@ async function createSession(
       get pictureMissed() { return pictureMissed; },
       set pictureMissed(value: typeof pictureMissed) { pictureMissed = value; },
       get picturesGone() { return picturesGone; },
+      picturesDisabled,
       get abortRun() { return abortRun; },
       set abortRun(value: typeof abortRun) { abortRun = value; },
       get recordingStartedAt() { return recordingStartedAt; },
@@ -2371,10 +2433,16 @@ async function createSession(
       get sendScreens() { return sendScreens; },
       get sendScreenPkgs() { return sendScreenPkgs; },
       get lastReadTree() { return lastReadTree; },
-      set lastReadTree(value: typeof lastReadTree) { lastReadTree = value; },
+      set lastReadTree(value: typeof lastReadTree) {
+        lastReadTree = value;
+        if (value !== null) revokeSendOverrideIfNavigated({ tree: value });
+      },
       get sendRefusals() { return send.sendRefusals; },
       set sendRefusals(value: typeof send.sendRefusals) { send.sendRefusals = value; },
       get refusedSendTargets() { return refusedSendTargets; },
+      get noteUserSendReply() { return noteUserSendReply; },
+      get hasPendingSendRefusal() { return hasPendingSendRefusal; },
+      get revokeSendOverrideIfNavigated() { return revokeSendOverrideIfNavigated; },
       get SCREEN_READ_FAILED_TEXT() { return SCREEN_READ_FAILED_TEXT; },
       get readScreenNow() { return send.readScreenNow; },
       set readScreenNow(value: typeof send.readScreenNow) { send.readScreenNow = value; },

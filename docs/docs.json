@@ -28,298 +28,624 @@
     }
   },
   "navigation": {
-    "tabs": [
+    "languages": [
       {
-        "tab": "Documentation",
-        "groups": [
+        "language": "en",
+        "default": true,
+        "tabs": [
           {
-            "group": "Get Started",
-            "icon": "rocket",
-            "pages": [
-              "index",
-              "quickstart",
-              "authentication",
-              "concepts",
-              "playwright"
-            ]
-          },
-          {
-            "group": "Core Endpoints",
-            "icon": "table-list",
-            "pages": [
-              "core/overview",
+            "tab": "Documentation",
+            "groups": [
               {
-                "group": "Interact",
-                "icon": "arrow-pointer",
+                "group": "Get Started",
+                "icon": "rocket",
                 "pages": [
-                  "interact",
-                  "interact/prompt",
-                  "interact/code",
-                  "interact/direct",
-                  "interact/sessions"
+                  "index",
+                  "quickstart",
+                  "authentication",
+                  "concepts",
+                  "playwright"
                 ]
               },
               {
-                "group": "Scrape",
-                "icon": "file-lines",
+                "group": "Core Endpoints",
+                "icon": "table-list",
                 "pages": [
-                  "core/scrape",
-                  "core/scrape/addresses",
-                  "core/scrape/json",
-                  "core/scrape/screenshots",
-                  "core/scrape/read-modes",
-                  "core/scrape/proxies"
+                  "core/overview",
+                  {
+                    "group": "Interact",
+                    "icon": "arrow-pointer",
+                    "pages": [
+                      "interact",
+                      "interact/prompt",
+                      "interact/code",
+                      "interact/direct",
+                      "interact/sessions"
+                    ]
+                  },
+                  {
+                    "group": "Scrape",
+                    "icon": "file-lines",
+                    "pages": [
+                      "core/scrape",
+                      "core/scrape/addresses",
+                      "core/scrape/json",
+                      "core/scrape/screenshots",
+                      "core/scrape/read-modes",
+                      "core/scrape/proxies"
+                    ]
+                  },
+                  {
+                    "group": "Map",
+                    "icon": "sitemap",
+                    "pages": [
+                      "core/map",
+                      "core/map/coverage"
+                    ]
+                  },
+                  {
+                    "group": "Crawl",
+                    "icon": "layer-group",
+                    "pages": [
+                      "core/crawl",
+                      "core/crawl/paths",
+                      "core/crawl/resume",
+                      "core/crawl/results"
+                    ]
+                  },
+                  {
+                    "group": "Agent",
+                    "icon": "robot",
+                    "pages": [
+                      "core/agent",
+                      "core/agent/results"
+                    ]
+                  },
+                  "core/webhooks"
                 ]
               },
               {
-                "group": "Map",
-                "icon": "sitemap",
+                "group": "Lusor Local & Guides",
+                "icon": "terminal",
                 "pages": [
-                  "core/map",
-                  "core/map/coverage"
+                  "core/local-cli",
+                  "core/kits-and-app-skills",
+                  "core/built-on-pi",
+                  "core/video-scraping",
+                  "core/safety-and-human-approvals"
                 ]
               },
               {
-                "group": "Crawl",
-                "icon": "layer-group",
+                "group": "Agents & Sessions",
+                "icon": "comments",
                 "pages": [
-                  "core/crawl",
-                  "core/crawl/paths",
-                  "core/crawl/resume",
-                  "core/crawl/results"
+                  "agents/create-an-agent",
+                  "agents/send-a-turn",
+                  "agents/follow-a-session",
+                  "agents/answer-the-agent",
+                  "agents/follow-up-messages",
+                  "agents/structured-output",
+                  "agents/choose-a-model",
+                  "agents/recordings-and-replay",
+                  "agents/stop-a-session"
                 ]
               },
               {
-                "group": "Agent",
-                "icon": "robot",
+                "group": "Phones",
+                "icon": "mobile",
                 "pages": [
-                  "core/agent",
-                  "core/agent/results"
+                  "phones/overview",
+                  "phones/personal-vs-cloud",
+                  "phones/internet-and-static-ip",
+                  "phones/add-and-remove",
+                  "phones/live-view",
+                  "phones/location-and-timezone",
+                  "phones/language-and-identity",
+                  "phones/phone-numbers-and-email",
+                  "phones/shell",
+                  "phones/browser-cdp"
+                ]
+              },
+              {
+                "group": "Billing & Limits",
+                "icon": "credit-card",
+                "pages": [
+                  "billing/credits-and-minutes",
+                  "billing/rate-limits"
+                ]
+              },
+              {
+                "group": "Benchmarks",
+                "icon": "chart-simple",
+                "pages": [
+                  "benchmarks/run-androidworld",
+                  "benchmarks/androidworld-results"
+                ]
+              },
+              {
+                "group": "Community",
+                "icon": "users",
+                "pages": [
+                  "ambassadors-and-affiliates"
                 ]
               }
             ]
           },
           {
-            "group": "Lusor Local & Guides",
-            "icon": "terminal",
-            "pages": [
-              "core/local-cli",
-              "core/kits-and-app-skills",
-              "core/built-on-pi",
-              "core/video-scraping",
-              "core/safety-and-human-approvals"
+            "tab": "SDKs",
+            "groups": [
+              {
+                "group": "Official SDKs",
+                "pages": [
+                  "sdks/typescript",
+                  "sdks/python"
+                ]
+              }
             ]
           },
           {
-            "group": "Agents & Sessions",
-            "icon": "comments",
-            "pages": [
-              "agents/create-an-agent",
-              "agents/send-a-turn",
-              "agents/follow-a-session",
-              "agents/answer-the-agent",
-              "agents/follow-up-messages",
-              "agents/structured-output",
-              "agents/choose-a-model",
-              "agents/recordings-and-replay",
-              "agents/stop-a-session"
+            "tab": "API Reference",
+            "groups": [
+              {
+                "group": "Using the API",
+                "pages": [
+                  "api-reference/introduction",
+                  "billing/errors"
+                ]
+              },
+              {
+                "group": "Endpoints",
+                "openapi": "api-reference/openapi.yaml"
+              }
             ]
           },
           {
-            "group": "Phones",
-            "icon": "mobile",
-            "pages": [
-              "phones/overview",
-              "phones/personal-vs-cloud",
-              "phones/internet-and-static-ip",
-              "phones/add-and-remove",
-              "phones/live-view",
-              "phones/location-and-timezone",
-              "phones/language-and-identity",
-              "phones/phone-numbers-and-email",
-              "phones/shell",
-              "phones/browser-cdp"
+            "tab": "Build with AI",
+            "groups": [
+              {
+                "group": "Get Started",
+                "pages": [
+                  "agent-use-your-phone",
+                  "connect/for-agents"
+                ]
+              },
+              {
+                "group": "MCP Server",
+                "pages": [
+                  "connect/index",
+                  "connect/compare-mobile-mcp"
+                ]
+              },
+              {
+                "group": "AI Apps",
+                "pages": [
+                  "connect/amp",
+                  "connect/claude",
+                  "connect/claude-search",
+                  "connect/claude-directory",
+                  "connect/chatgpt",
+                  "connect/cline",
+                  "connect/codex",
+                  "connect/continue",
+                  "connect/copilot-cli",
+                  "connect/cursor",
+                  "connect/droid",
+                  "connect/gemini-cli",
+                  "connect/goose",
+                  "connect/grok",
+                  "connect/herdr",
+                  "connect/hermes",
+                  "connect/kiro",
+                  "connect/lindy",
+                  "connect/manus",
+                  "connect/openclaw",
+                  "connect/opencode",
+                  "connect/openhands",
+                  "connect/perplexity",
+                  "connect/pi",
+                  "connect/relevance-ai",
+                  "connect/roo-code",
+                  "connect/vscode-copilot",
+                  "connect/windsurf",
+                  "connect/zed"
+                ]
+              },
+              {
+                "group": "Integrations",
+                "pages": [
+                  "connect/activepieces",
+                  "connect/agno",
+                  "connect/aws-strands",
+                  "connect/claude-agent-sdk",
+                  "connect/clay",
+                  "connect/crewai",
+                  "connect/dify",
+                  "connect/firecrawl",
+                  "connect/flowise",
+                  "connect/google-adk",
+                  "connect/gumloop",
+                  "connect/langchain",
+                  "connect/langflow",
+                  "connect/langgraph",
+                  "connect/llamaindex",
+                  "connect/make",
+                  "connect/mastra",
+                  "connect/microsoft-agent-framework",
+                  "connect/n8n",
+                  "connect/openai-agents-sdk",
+                  "connect/pipedream",
+                  "connect/pydantic-ai",
+                  "connect/vercel-ai-sdk",
+                  "connect/zapier"
+                ]
+              }
             ]
           },
           {
-            "group": "Billing & Limits",
-            "icon": "credit-card",
-            "pages": [
-              "billing/credits-and-minutes",
-              "billing/rate-limits"
+            "tab": "Help Center",
+            "groups": [
+              {
+                "group": "Getting Started",
+                "pages": [
+                  "help/index",
+                  "help/install-the-mac-app",
+                  "help/your-first-task"
+                ]
+              },
+              {
+                "group": "Phones",
+                "pages": [
+                  "help/install-the-iphone-app",
+                  "help/connect-your-iphone",
+                  "help/connect-your-android",
+                  "help/lusor-phones"
+                ]
+              },
+              {
+                "group": "Plans & Billing",
+                "pages": [
+                  "help/plans-and-credits",
+                  "help/recordings-and-history"
+                ]
+              },
+              {
+                "group": "Your Account",
+                "pages": [
+                  "help/members-and-workspaces",
+                  "help/api-keys"
+                ]
+              },
+              {
+                "group": "Troubleshooting",
+                "pages": [
+                  "help/troubleshooting"
+                ]
+              }
             ]
           },
           {
-            "group": "Benchmarks",
-            "icon": "chart-simple",
+            "tab": "Changelog",
             "pages": [
-              "benchmarks/run-androidworld",
-              "benchmarks/androidworld-results"
-            ]
-          },
-          {
-            "group": "Community",
-            "icon": "users",
-            "pages": [
-              "ambassadors-and-affiliates"
+              "changelog"
             ]
           }
         ]
       },
       {
-        "tab": "SDKs",
-        "groups": [
+        "language": "ko",
+        "navbar": {
+          "links": [
+            {
+              "label": "가격",
+              "href": "https://lusor.ai/pricing"
+            }
+          ],
+          "primary": {
+            "type": "button",
+            "label": "Lusor 열기",
+            "href": "https://app.lusor.ai"
+          }
+        },
+        "tabs": [
           {
-            "group": "Official SDKs",
+            "tab": "문서",
+            "groups": [
+              {
+                "group": "시작하기",
+                "icon": "rocket",
+                "pages": [
+                  "ko/index",
+                  "ko/quickstart",
+                  "ko/authentication",
+                  "ko/concepts",
+                  "ko/playwright"
+                ]
+              },
+              {
+                "group": "핵심 엔드포인트",
+                "icon": "table-list",
+                "pages": [
+                  "ko/core/overview",
+                  {
+                    "group": "Interact",
+                    "icon": "arrow-pointer",
+                    "pages": [
+                      "ko/interact",
+                      "ko/interact/prompt",
+                      "ko/interact/code",
+                      "ko/interact/direct",
+                      "ko/interact/sessions"
+                    ]
+                  },
+                  {
+                    "group": "Scrape",
+                    "icon": "file-lines",
+                    "pages": [
+                      "ko/core/scrape",
+                      "ko/core/scrape/addresses",
+                      "ko/core/scrape/json",
+                      "ko/core/scrape/screenshots",
+                      "ko/core/scrape/read-modes",
+                      "ko/core/scrape/proxies"
+                    ]
+                  },
+                  {
+                    "group": "Map",
+                    "icon": "sitemap",
+                    "pages": [
+                      "ko/core/map",
+                      "ko/core/map/coverage"
+                    ]
+                  },
+                  {
+                    "group": "Crawl",
+                    "icon": "layer-group",
+                    "pages": [
+                      "ko/core/crawl",
+                      "ko/core/crawl/paths",
+                      "ko/core/crawl/resume",
+                      "ko/core/crawl/results"
+                    ]
+                  },
+                  {
+                    "group": "Agent",
+                    "icon": "robot",
+                    "pages": [
+                      "ko/core/agent",
+                      "ko/core/agent/results"
+                    ]
+                  },
+                  "ko/core/webhooks"
+                ]
+              },
+              {
+                "group": "Lusor Local 및 가이드",
+                "icon": "terminal",
+                "pages": [
+                  "ko/core/local-cli",
+                  "ko/core/kits-and-app-skills",
+                  "ko/core/built-on-pi",
+                  "ko/core/video-scraping",
+                  "ko/core/safety-and-human-approvals"
+                ]
+              },
+              {
+                "group": "에이전트 및 세션",
+                "icon": "comments",
+                "pages": [
+                  "ko/agents/create-an-agent",
+                  "ko/agents/send-a-turn",
+                  "ko/agents/follow-a-session",
+                  "ko/agents/answer-the-agent",
+                  "ko/agents/follow-up-messages",
+                  "ko/agents/structured-output",
+                  "ko/agents/choose-a-model",
+                  "ko/agents/recordings-and-replay",
+                  "ko/agents/stop-a-session"
+                ]
+              },
+              {
+                "group": "폰",
+                "icon": "mobile",
+                "pages": [
+                  "ko/phones/overview",
+                  "ko/phones/personal-vs-cloud",
+                  "ko/phones/internet-and-static-ip",
+                  "ko/phones/add-and-remove",
+                  "ko/phones/live-view",
+                  "ko/phones/location-and-timezone",
+                  "ko/phones/language-and-identity",
+                  "ko/phones/phone-numbers-and-email",
+                  "ko/phones/shell",
+                  "ko/phones/browser-cdp"
+                ]
+              },
+              {
+                "group": "결제 및 한도",
+                "icon": "credit-card",
+                "pages": [
+                  "ko/billing/credits-and-minutes",
+                  "ko/billing/rate-limits"
+                ]
+              },
+              {
+                "group": "벤치마크",
+                "icon": "chart-simple",
+                "pages": [
+                  "ko/benchmarks/run-androidworld",
+                  "ko/benchmarks/androidworld-results"
+                ]
+              },
+              {
+                "group": "커뮤니티",
+                "icon": "users",
+                "pages": [
+                  "ko/ambassadors-and-affiliates"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "SDK",
+            "groups": [
+              {
+                "group": "공식 SDK",
+                "pages": [
+                  "ko/sdks/typescript",
+                  "ko/sdks/python"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "API 레퍼런스",
+            "groups": [
+              {
+                "group": "API 사용하기",
+                "pages": [
+                  "ko/api-reference/introduction",
+                  "ko/billing/errors"
+                ]
+              },
+              {
+                "group": "엔드포인트",
+                "openapi": {
+                  "source": "api-reference/openapi.yaml",
+                  "directory": "ko/api-reference"
+                }
+              }
+            ]
+          },
+          {
+            "tab": "AI와 연결하기",
+            "groups": [
+              {
+                "group": "시작하기",
+                "pages": [
+                  "ko/agent-use-your-phone",
+                  "ko/connect/for-agents"
+                ]
+              },
+              {
+                "group": "MCP 서버",
+                "pages": [
+                  "ko/connect/index",
+                  "ko/connect/compare-mobile-mcp"
+                ]
+              },
+              {
+                "group": "AI 앱",
+                "pages": [
+                  "ko/connect/amp",
+                  "ko/connect/claude",
+                  "ko/connect/claude-search",
+                  "ko/connect/claude-directory",
+                  "ko/connect/chatgpt",
+                  "ko/connect/cline",
+                  "ko/connect/codex",
+                  "ko/connect/continue",
+                  "ko/connect/copilot-cli",
+                  "ko/connect/cursor",
+                  "ko/connect/droid",
+                  "ko/connect/gemini-cli",
+                  "ko/connect/goose",
+                  "ko/connect/grok",
+                  "ko/connect/herdr",
+                  "ko/connect/hermes",
+                  "ko/connect/kiro",
+                  "ko/connect/lindy",
+                  "ko/connect/manus",
+                  "ko/connect/openclaw",
+                  "ko/connect/opencode",
+                  "ko/connect/openhands",
+                  "ko/connect/perplexity",
+                  "ko/connect/pi",
+                  "ko/connect/relevance-ai",
+                  "ko/connect/roo-code",
+                  "ko/connect/vscode-copilot",
+                  "ko/connect/windsurf",
+                  "ko/connect/zed"
+                ]
+              },
+              {
+                "group": "연동",
+                "pages": [
+                  "ko/connect/activepieces",
+                  "ko/connect/agno",
+                  "ko/connect/aws-strands",
+                  "ko/connect/claude-agent-sdk",
+                  "ko/connect/clay",
+                  "ko/connect/crewai",
+                  "ko/connect/dify",
+                  "ko/connect/firecrawl",
+                  "ko/connect/flowise",
+                  "ko/connect/google-adk",
+                  "ko/connect/gumloop",
+                  "ko/connect/langchain",
+                  "ko/connect/langflow",
+                  "ko/connect/langgraph",
+                  "ko/connect/llamaindex",
+                  "ko/connect/make",
+                  "ko/connect/mastra",
+                  "ko/connect/microsoft-agent-framework",
+                  "ko/connect/n8n",
+                  "ko/connect/openai-agents-sdk",
+                  "ko/connect/pipedream",
+                  "ko/connect/pydantic-ai",
+                  "ko/connect/vercel-ai-sdk",
+                  "ko/connect/zapier"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "도움말 센터",
+            "groups": [
+              {
+                "group": "시작하기",
+                "pages": [
+                  "ko/help/index",
+                  "ko/help/install-the-mac-app",
+                  "ko/help/your-first-task"
+                ]
+              },
+              {
+                "group": "폰",
+                "pages": [
+                  "ko/help/install-the-iphone-app",
+                  "ko/help/connect-your-iphone",
+                  "ko/help/connect-your-android",
+                  "ko/help/lusor-phones"
+                ]
+              },
+              {
+                "group": "요금제 및 결제",
+                "pages": [
+                  "ko/help/plans-and-credits",
+                  "ko/help/recordings-and-history"
+                ]
+              },
+              {
+                "group": "계정",
+                "pages": [
+                  "ko/help/members-and-workspaces",
+                  "ko/help/api-keys"
+                ]
+              },
+              {
+                "group": "문제 해결",
+                "pages": [
+                  "ko/help/troubleshooting"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "변경 내역",
             "pages": [
-              "sdks/typescript",
-              "sdks/python"
+              "ko/changelog"
             ]
           }
-        ]
-      },
-      {
-        "tab": "API Reference",
-        "groups": [
-          {
-            "group": "Using the API",
-            "pages": [
-              "api-reference/introduction",
-              "billing/errors"
-            ]
-          },
-          {
-            "group": "Endpoints",
-            "openapi": "api-reference/openapi.yaml"
-          }
-        ]
-      },
-      {
-        "tab": "Build with AI",
-        "groups": [
-          {
-            "group": "Get Started",
-            "pages": [
-              "agent-use-your-phone",
-              "connect/for-agents"
-            ]
-          },
-          {
-            "group": "MCP Server",
-            "pages": [
-              "connect/index",
-              "connect/compare-mobile-mcp"
-            ]
-          },
-          {
-            "group": "AI Apps",
-            "pages": [
-              "connect/amp",
-              "connect/claude",
-              "connect/chatgpt",
-              "connect/cline",
-              "connect/codex",
-              "connect/continue",
-              "connect/copilot-cli",
-              "connect/cursor",
-              "connect/droid",
-              "connect/gemini-cli",
-              "connect/goose",
-              "connect/grok",
-              "connect/herdr",
-              "connect/hermes",
-              "connect/kiro",
-              "connect/lindy",
-              "connect/manus",
-              "connect/openclaw",
-              "connect/opencode",
-              "connect/openhands",
-              "connect/perplexity",
-              "connect/pi",
-              "connect/relevance-ai",
-              "connect/roo-code",
-              "connect/vscode-copilot",
-              "connect/windsurf",
-              "connect/zed"
-            ]
-          },
-          {
-            "group": "Integrations",
-            "pages": [
-              "connect/activepieces",
-              "connect/agno",
-              "connect/aws-strands",
-              "connect/claude-agent-sdk",
-              "connect/clay",
-              "connect/crewai",
-              "connect/dify",
-              "connect/firecrawl",
-              "connect/flowise",
-              "connect/google-adk",
-              "connect/gumloop",
-              "connect/langchain",
-              "connect/langflow",
-              "connect/langgraph",
-              "connect/llamaindex",
-              "connect/make",
-              "connect/mastra",
-              "connect/microsoft-agent-framework",
-              "connect/n8n",
-              "connect/openai-agents-sdk",
-              "connect/pipedream",
-              "connect/pydantic-ai",
-              "connect/vercel-ai-sdk",
-              "connect/zapier"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Help Center",
-        "groups": [
-          {
-            "group": "Getting Started",
-            "pages": [
-              "help/index",
-              "help/install-the-mac-app",
-              "help/your-first-task"
-            ]
-          },
-          {
-            "group": "Phones",
-            "pages": [
-              "help/install-the-iphone-app",
-              "help/connect-your-iphone",
-              "help/connect-your-android",
-              "help/lusor-phones"
-            ]
-          },
-          {
-            "group": "Plans & Billing",
-            "pages": [
-              "help/plans-and-credits",
-              "help/recordings-and-history"
-            ]
-          },
-          {
-            "group": "Your Account",
-            "pages": [
-              "help/members-and-workspaces",
-              "help/api-keys"
-            ]
-          },
-          {
-            "group": "Troubleshooting",
-            "pages": [
-              "help/troubleshooting"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Changelog",
-        "pages": [
-          "changelog"
         ]
       }
     ]

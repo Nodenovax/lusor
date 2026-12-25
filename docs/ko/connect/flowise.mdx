@@ -1,0 +1,165 @@
+---
+title: "Flowise"
+description: "Custom MCP(Streamable HTTP, https://mcp.lusor.ai/mcp, {{$vars.lusorApiKey}} 사용) 또는 Agentflow V2 HTTP와 Custom Tools를 통해 Flowise Agentflow 및 Chatflow를 지금 바로 Lusor에 연결합니다."
+---
+
+커스텀 노드 패키지를 설치하지 않고도 자체 호스팅 Flowise Agentflow와 Chatflow에 실제 iPhone 및 Android 앱 제어 기능을 바로 부여할 수 있습니다. Flowise에 내장된 **Custom MCP** 도구를 **Streamable HTTP**로 `https://mcp.lusor.ai/mcp`에 연결하고 Flowise Variable(`{{$vars.lusorApiKey}}`)을 사용하거나, **Agentflow V2 HTTP** 노드와 JavaScript **Custom Tools**에서 `https://api.lusor.ai/v1/*`를 직접 호출하세요.
+
+<Note>
+업스트림 [FlowiseAI/Flowise 저장소는 읽기 전용으로 아카이브되었습니다](https://github.com/FlowiseAI/Flowise/discussions/6727). 자체 호스팅 Flowise 인스턴스(예: Flowise 3.1.4 및 활성 커뮤니티 포크)는 오늘날에도 Flowise에 내장된 **Custom MCP**, **Agentflow V2 HTTP**, **Custom Tool** 노드를 통해 Lusor에 직접 연결되며, 커스텀 노드 패키지 설치는 필요하지 않습니다.
+</Note>
+
+## 사전 준비
+
+- **자체 호스팅 Flowise** 인스턴스(예: Flowise 3.1.4 또는 활성 커뮤니티 포크, **Agentflow V2** 또는 **Chatflows** 포함).
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성하세요. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [인증](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** 본인의 iPhone 또는 Android 휴대폰을 페어링하거나, **Phones**에서 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 추가하세요. 휴대폰이 하나뿐인 워크스페이스는 `device`를 생략하면 해당 휴대폰을 사용합니다. 워크스페이스에 휴대폰이 여러 대 있으면 `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 `phone_id`(MCP) 또는 `device`(REST)를 포함하세요.
+
+## 옵션 1: 내장 Custom MCP 도구(Streamable HTTP)
+
+Flowise의 **Custom MCP** 도구는 로컬 하위 프로세스나 `stdio` 허용 목록 설정 없이 원격 Streamable HTTP MCP 서버에 연결하며, 런타임에 `{{$vars.<name>}}` 변수를 해석하므로 API 키가 내보낸 플로우 JSON에 남지 않습니다.
+
+### 1. Flowise Variable 생성
+
+1. Flowise에서 왼쪽 내비게이션의 **Variables**를 엽니다.
+2. **Add Variable**을 클릭하고 `lusorApiKey`라는 이름의 변수를 생성합니다.
+3. `lusor_...` 워크스페이스 API 키를 값으로 붙여넣고 저장합니다.
+
+### 2. Agent 또는 결정적 Tool 노드에 Custom MCP 추가
+
+- **Agentflow V2(Agent 노드)**: **Agent** 노드를 추가하고 **Add Tools**를 클릭한 뒤 **Custom MCP**를 선택하고 **Custom MCP Parameters**를 펼칩니다.
+- **Agentflow V2(결정적 Tool 노드)**: LLM이 도구를 선택하지 않고 Flowise가 명시적 **Tool Input Arguments**로 정확히 하나의 Lusor MCP 도구를 실행하도록 하려면 **Tool** 노드를 추가하고 **Custom MCP**를 선택합니다.
+- **Chatflows**: **Custom MCP** 노드를 추가하고 **Tool Agent** 노드의 **Tools** 입력에 연결합니다.
+
+이 Streamable HTTP 설정을 **MCP Server Config**에 붙여넣으세요:
+
+```json
+{
+  "url": "https://mcp.lusor.ai/mcp",
+  "headers": {
+    "Authorization": "Bearer {{$vars.lusorApiKey}}"
+  }
+}
+```
+
+### 3. Available Actions 새로고침 및 확인
+
+1. **Available Actions**의 새로고침 아이콘을 클릭합니다. Flowise가 API 키로 `https://mcp.lusor.ai/mcp`에 연결하여 **27개 도구**를 모두 로드합니다(원격 MCP의 OAuth 연결은 **20개 도구**를 노출합니다).
+2. 플로우에 필요한 `lusor_*` 액션만 선택합니다. Agentflow V2 **Agent** 노드에서는 실행 전 승인이 필요하면 상태를 변경하는 도구에 **Require Human Input**을 활성화하세요.
+3. 먼저 채팅에서 크레딧을 소모하지 않는 읽기 전용 테스트를 실행합니다:
+
+```text
+Call lusor_list_phones and lusor_check_connection without opening any app.
+```
+
+휴대폰이 `ready`로 표시되면 `app://settings/general/about`(영어 iPhone 설정 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 대체하세요. 예: `app://settings/about-phone`)에서 `lusor_scrape`를 테스트하세요.
+
+<Note>
+원격 MCP `lusor_agent`는 실행 시간만 제한하는 `max_duration_seconds`를 허용하며, REST의 `maxCredits`는 허용하지 않습니다. `maxCredits` 지출 상한을 설정하려면 옵션 2를 사용하여 `POST https://api.lusor.ai/v1/agent`를 호출하세요. Cloud Phone 구매(`lusor_add_phone`)와 제거(`lusor_remove_phone`)는 미리보기 확인이 필요하며, 초기화(`lusor_wipe_phone`)는 정확한 휴대폰 이름을 입력해야 합니다.
+</Note>
+
+## 옵션 2: Agentflow V2 HTTP 노드 또는 JavaScript Custom Tool
+
+결정적 `/v1` REST 오케스트레이션, `POST /v1/agent`의 `maxCredits` 지출 상한, 또는 단일 도구 호출 내에서의 제한된 폴링이 필요하면 **Agentflow V2 HTTP** 노드나 JavaScript **Custom Tool**을 사용하세요.
+
+### Agentflow V2 HTTP 노드
+
+1. Agentflow V2 캔버스에 **HTTP** 노드를 추가합니다.
+2. **Method**를 `POST`로, **URL**을 `https://api.lusor.ai/v1/scrape`로 설정합니다(또는 동기 HTTP `200` 응답을 위해 `GET https://api.lusor.ai/v1/devices` / `POST https://api.lusor.ai/v1/map`).
+3. **Request Headers**를 추가합니다:
+   - `X-Api-Key`: `{{$vars.lusorApiKey}}`
+   - `Content-Type`: `application/json`
+4. **Body Type**을 `json`으로 설정합니다. 아래 예시 경로 `app://settings/general/about`은 영어 iPhone에서 설정을 여는 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 대체하세요:
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+허용된 비동기 시작 요청은 `{ "id": "..." }`와 함께 HTTP `202`를 반환합니다. **Update Flow State**로 `id`를 `$flow.state`에 저장하고, `POST`를 다시 실행하지 않고 후속 **HTTP** 노드에서 일치하는 `GET` 상태 경로를 읽어 `status`가 `processing`(크롤은 `scraping`)을 벗어날 때까지 확인하세요:
+
+| 시작 요청 | 일치하는 상태 경로 | 실행 중 상태 | 완료 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search`(활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact` | `GET /v1/interact/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data`(`formats` 포함), `recordingUrl`, `error` |
+
+### 제한된 폴링을 사용하는 JavaScript Custom Tool
+
+Flowise **Custom Tools**는 `$vars.lusorApiKey`를 직접 읽을 수 있으며 문자열을 반환해야 합니다:
+
+```javascript
+const apiKey = $vars.lusorApiKey;
+const headers = {
+  "X-Api-Key": apiKey,
+  "Content-Type": "application/json",
+};
+
+const startRes = await fetch("https://api.lusor.ai/v1/scrape", {
+  method: "POST",
+  headers,
+  redirect: "manual",
+  body: JSON.stringify({
+    // English-language iPhone Settings path; substitute visible path on Android or other languages
+    url: $url || "app://settings/general/about",
+    formats: ["markdown"],
+  }),
+});
+
+if (!startRes.ok) {
+  return JSON.stringify({ error: `HTTP ${startRes.status}` });
+}
+
+const { id } = await startRes.json();
+for (let i = 0; i < 20; i++) {
+  await new Promise((r) => setTimeout(r, 3000));
+  const pollRes = await fetch(`https://api.lusor.ai/v1/scrape/${encodeURIComponent(id)}`, {
+    method: "GET",
+    headers: { "X-Api-Key": apiKey },
+    redirect: "manual",
+  });
+  if (pollRes.status === 503) {
+    return JSON.stringify({ id, status: "result_unavailable" });
+  }
+  const doc = await pollRes.json();
+  if (doc.status !== "processing") {
+    return JSON.stringify({ id, status: doc.status, markdown: doc.markdown ?? null, error: doc.error ?? null });
+  }
+}
+
+return JSON.stringify({ id, status: "processing" });
+```
+
+`X-Api-Key`가 교차 출처 리다이렉트를 따라가지 않도록 항상 `redirect: "manual"`을 유지하세요. `POST /v1/interact`의 `direct` 액션에는 0 기반 주소 지정만 사용하세요: 스냅샷 참조(`{"type": "tap", "ref": "e0", "seq": 1}`), 0 기반 선택자(`{"type": "tap", "text": "Search", "index": 0}`), 또는 `{ x, y }` 좌표. 레거시 1 기반의 단독 `index` 타깃 지정은 지원되지 않습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| Custom MCP에서 Available Actions가 비어 있음 | `lusorApiKey` 변수 누락, 잘못된 JSON 구문, 또는 선택된 액션 없음 | **Variables**에 `lusorApiKey`가 있는지 확인하고, `"Authorization": "Bearer {{$vars.lusorApiKey}}"`를 검증하고, **Available Actions**에서 새로고침을 클릭한 뒤 원하는 도구를 선택하세요. |
+| Flowise에서 내장 Lusor 노드를 찾을 수 없음 | Flowise는 Lusor 노드를 번들로 제공하지 않으며 업스트림 FlowiseAI/Flowise는 읽기 전용으로 아카이브됨 | 자체 호스팅 인스턴스에서 Flowise의 내장 **Custom MCP** 도구, **Agentflow V2 HTTP** 노드, 또는 JavaScript **Custom Tool**을 사용하세요. |
+| `401 unauthenticated` 또는 `invalid_api_key` | REST와 MCP 간 헤더 혼동, 또는 폐기된 키 | Custom MCP(`https://mcp.lusor.ai/mcp`)에서는 `Authorization: Bearer {{$vars.lusorApiKey}}`를, HTTP/Custom Tool 호출(`https://api.lusor.ai/v1/*`)에서는 `X-Api-Key: {{$vars.lusorApiKey}}`를 사용하세요. |
+| `400 device_required` 또는 `unknown_device` | 워크스페이스에 휴대폰이 여러 대인데 `phone_id` / `device`가 없음 | `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 정확한 휴대폰 id를 전달하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지되어 작업을 대기열에 넣지 않음 | Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`를 보내 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않음 | 호스팅 비디오 검색이 활성화되어 있는지 확인하고 `app`을 `tiktok`, `instagram`, 또는 `youtube`로 설정하여 `"format": "video"`를 보내세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    Lusor MCP 서버의 20개 OAuth 도구와 27개 API 키 도구를 모두 검토합니다.
+  </Card>
+  <Card title="인증" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 및 워크스페이스 범위 지정 규칙을 검토합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    실제 휴대폰에서 멀티턴 프롬프트, 코드, 또는 0 기반 직접 액션을 실행합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    휴대폰 안전 경계, 사람 승인, REST 지출 상한을 검토합니다.
+  </Card>
+</CardGroup>

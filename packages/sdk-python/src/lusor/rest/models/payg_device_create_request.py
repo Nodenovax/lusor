@@ -19,13 +19,20 @@ class PaygDeviceCreateRequest:
     """
     Attributes:
         name (str | Unset): Optional display name for the phone.
-        gps (PaygDeviceCreateRequestGps | Unset): Optional US GPS coordinates. Defaults to New York when omitted.
-        timezone (str | Unset): Optional US IANA timezone (for example, `America/New_York`).
+        gps (PaygDeviceCreateRequestGps | Unset): Optional US GPS coordinates (supported when `country` is `us`; omit
+            for non-US regions to use regional defaults).
+        timezone (str | Unset): Optional US IANA timezone (for example, `America/New_York`; supported when `country` is
+            `us`; omit for non-US regions to use regional defaults).
+        country (str | Unset): Optional ISO 3166-1 alpha-2 Cloud Android region (case-insensitive,
+            default `us`). Must be one of `cloudAndroidRegions` from
+            `GET /v1/workspaces/{workspaceId}/internet/locations`.
+             Default: 'us'.
     """
 
     name: str | Unset = UNSET
     gps: PaygDeviceCreateRequestGps | Unset = UNSET
     timezone: str | Unset = UNSET
+    country: str | Unset = "us"
 
     def to_dict(self) -> dict[str, Any]:
         name = self.name
@@ -36,6 +43,8 @@ class PaygDeviceCreateRequest:
 
         timezone = self.timezone
 
+        country = self.country
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update({})
@@ -45,6 +54,8 @@ class PaygDeviceCreateRequest:
             field_dict["gps"] = gps
         if timezone is not UNSET:
             field_dict["timezone"] = timezone
+        if country is not UNSET:
+            field_dict["country"] = country
 
         return field_dict
 
@@ -64,10 +75,13 @@ class PaygDeviceCreateRequest:
 
         timezone = d.pop("timezone", UNSET)
 
+        country = d.pop("country", UNSET)
+
         payg_device_create_request = cls(
             name=name,
             gps=gps,
             timezone=timezone,
+            country=country,
         )
 
         return payg_device_create_request

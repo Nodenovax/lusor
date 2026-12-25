@@ -1,0 +1,139 @@
+---
+title: "CDP를 통한 Android의 Playwright"
+sidebarTitle: "CDP를 통한 Chrome"
+description: "Chrome DevTools Protocol을 통해 실제 Android 휴대폰의 Chrome에 Playwright 또는 Puppeteer를 연결합니다. 휴대폰 자체의 Chrome 프로필, 쿠키, 열린 탭을 사용합니다."
+---
+
+워크스페이스의 각 Android 휴대폰에는 Chrome DevTools Protocol(CDP) 엔드포인트가 있습니다. Playwright, Puppeteer 및 기타 모든 CDP 클라이언트가 이 엔드포인트에 연결하여 휴대폰에서 실행 중인 Chrome을 제어할 수 있습니다. Playwright 스타일 로케이터로 네이티브 앱을 다루려면 [실제 휴대폰의 Playwright](/ko/playwright)를 참고하세요.
+
+```
+wss://device.lusor.ai/v1/devices/{deviceId}/browser/cdp
+```
+
+`deviceId`는 `GET /v1/devices`에서 얻는 휴대폰의 `id`입니다. [휴대폰 목록](/ko/phones/overview#phone-목록-조회)을 참고하세요.
+
+## 연결
+
+API 키를 `Authorization` 헤더에 `Bearer <key>` 형식으로 보내세요. 엔드포인트는 해당 헤더에서만 키를 읽습니다. URL이나 `X-Api-Key` 헤더에 있는 키는 거부됩니다.
+
+<CodeGroup>
+
+```typescript Playwright (TypeScript)
+import { chromium } from "playwright";
+
+const browser = await chromium.connectOverCDP(
+  `wss://device.lusor.ai/v1/devices/${process.env.DEVICE}/browser/cdp`,
+  { headers: { Authorization: `Bearer ${process.env.LUSOR_API_KEY}` } },
+);
+
+const context = browser.contexts()[0];
+const page = await context.newPage();
+await page.goto("https://example.com");
+console.log(await page.title());
+
+await browser.close();
+```
+
+```python Playwright (Python)
+import asyncio, os
+from playwright.async_api import async_playwright
+
+async def main():
+    async with async_playwright() as p:
+        browser = await p.chromium.connect_over_cdp(
+            f"wss://device.lusor.ai/v1/devices/{os.environ['DEVICE']}/browser/cdp",
+            headers={"Authorization": f"Bearer {os.environ['LUSOR_API_KEY']}"},
+        )
+        context = browser.contexts[0]
+        page = await context.new_page()
+        await page.goto("https://example.com")
+        print(await page.title())
+        await browser.close()
+
+asyncio.run(main())
+```
+
+```javascript Puppeteer
+import puppeteer from "puppeteer-core";
+
+const browser = await puppeteer.connect({
+  browserWSEndpoint: `wss://device.lusor.ai/v1/devices/${process.env.DEVICE}/browser/cdp`,
+  headers: { Authorization: `Bearer ${process.env.LUSOR_API_KEY}` },
+});
+
+const page = await browser.newPage();
+await page.goto("https://example.com");
+console.log(await page.title());
+
+await browser.disconnect();
+```
+
+</CodeGroup>
+
+이 엔드포인트는 휴대폰에서 이미 실행 중인 Chrome에 연결합니다. 새 브라우저를 시작하지는 않습니다.
+
+## 휴대폰의 Chrome 프로필
+
+`browser.contexts()[0]`은 휴대폰 자체의 Chrome 프로필이며, 쿠키, 로그인 상태, 열린 탭을 포함합니다. Python에서는 같은 컨텍스트가 `browser.contexts[0]`입니다.
+
+- `context.pages()`는 휴대폰에서 이미 열려 있는 탭을 나열합니다.
+- `context.newPage()`는 해당 프로필에서 새 탭을 엽니다.
+
+휴대폰의 Chrome에서 로그인되어 있는 사이트는 스크립트에서도 로그인된 상태입니다.
+
+## 지원 휴대폰
+
+이 엔드포인트는 Android 휴대폰에서 동작합니다.
+
+- 클라우드의 Lusor Phone.
+- 직접 소유한 Android 휴대폰으로, Lusor Launcher 0.1.18 이상을 실행하고 전체 액세스가 켜져 있으며, Chrome 브리지를 제공하는 온디바이스 데몬(dex-0.34.7 이상)이 설치된 경우. Lusor Launcher가 데몬을 설치하고 최신 상태로 유지합니다. [전체 액세스](/ko/help/connect-your-android#전체-액세스선택-사항)를 참고하세요.
+
+휴대폰에서 Chrome이 실행 중이어야 합니다. 휴대폰이 Lusor에 연결되어 있어야 하며, `GET /v1/devices`에서 `connected`가 `true`여야 합니다.
+
+iPhone은 지원되지 않습니다. 모든 휴대폰에서 네이티브 앱을 다루려면 [`interact`](/ko/interact/code) 또는 [`scrape`](/ko/core/scrape)를 사용하세요.
+
+## 인증
+
+API 키의 워크스페이스가 해당 휴대폰을 소유해야 합니다. 엔드포인트는 WebSocket을 열기 전에 키와 휴대폰을 확인합니다.
+
+다음 경우는 모두 동일한 `401 Unauthorized`를 반환합니다.
+
+- `Authorization` 헤더가 없거나, 헤더가 `Bearer <key>` 형식이 아닌 경우.
+- 유효하지 않거나 폐기된 API 키.
+- 다른 워크스페이스에 속한 휴대폰.
+- 존재하지 않는 휴대폰 id.
+
+응답은 휴대폰 id가 존재하는지 여부를 절대 알려주지 않습니다.
+
+## 오류
+
+WebSocket이 열리기 전의 오류는 업그레이드 요청에 대한 HTTP 상태 코드로 반환됩니다. Lusor는 키를 읽기 전에 용량을 확인하므로, 릴레이가 혼잡하면 키가 없거나 유효하지 않더라도 `503`을 응답할 수 있습니다.
+
+| 상태 | 의미 |
+| --- | --- |
+| `401` | 키가 없거나 유효하지 않거나, 키의 워크스페이스가 해당 휴대폰을 소유하지 않습니다. |
+| `404` | 휴대폰이 현재 Lusor에 연결되어 있지 않습니다. |
+| `409` | 휴대폰의 Lusor 소프트웨어가 CDP를 지원하기에 너무 오래되었습니다. 직접 소유한 휴대폰의 Lusor Launcher를 업데이트하세요. |
+| `503` | Lusor가 현재 키를 확인할 수 없거나, 너무 많은 새 연결을 처리 중입니다. 몇 초 후에 다시 시도하세요. |
+
+업그레이드 후 Lusor는 휴대폰에 Chrome의 DevTools 연결을 열도록 요청합니다. 휴대폰이 15초 이내에 응답하지 않거나 Chrome이 실행 중이 아니면, WebSocket이 코드 `1011`과 짧은 사유와 함께 닫힙니다.
+
+WebSocket에서 계속 읽으세요. 클라이언트로 보내는 메시지가 전송을 위해 10초 이상 대기하면 Lusor가 WebSocket을 닫습니다.
+
+## 여러 클라이언트
+
+여러 CDP 클라이언트가 동시에 같은 휴대폰에 연결할 수 있습니다. 각 WebSocket은 Chrome에 대한 자체 DevTools 연결을 받습니다. 한 클라이언트를 닫아도 다른 클라이언트에는 영향을 주지 않습니다.
+
+## 관련 문서
+
+<CardGroup cols={2}>
+  <Card title="코드 턴" icon="code" href="/ko/interact/code">
+    Playwright 스타일 로케이터로 휴대폰의 모든 앱을 다룹니다.
+  </Card>
+  <Card title="휴대폰 개요" icon="mobile" href="/ko/phones/overview">
+    워크스페이스의 휴대폰을 나열하고 휴대폰의 id를 찾습니다.
+  </Card>
+  <Card title="실제 휴대폰의 Playwright" icon="code" href="/ko/playwright">
+    CDP를 통한 Playwright와 네이티브 앱의 Playwright 스타일 코드 턴을 비교합니다.
+  </Card>
+</CardGroup>

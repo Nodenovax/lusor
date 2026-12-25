@@ -69,6 +69,16 @@ export function decideContinueInteractRecovery(
   return { kind: 'rethrow' };
 }
 
+type ActiveRunLookupResult =
+  | { readonly kind: 'aborted' }
+  | {
+      readonly kind: 'stream';
+      readonly sessionId: string;
+      readonly liveViewUrl: ValidatedLiveViewUrl;
+    }
+  | { readonly kind: 'active_no_link' }
+  | { readonly kind: 'none' };
+
 export type LiveViewApiClient = Pick<
   LusorApiClient,
   'startInteract' | 'continueInteract' | 'stopInteract' | 'getDeviceOccupancy' | 'getActiveTaskLiveView'
@@ -184,7 +194,68 @@ export class LiveViewController {
     }
   }
 
+  async openInitialView(): Promise<void> {
+    await this.connectActiveRunOrScreenshot({
+      notifyWhenNoActiveStream: false,
+      fallbackBusyText: 'Capturing screen…',
+      fallbackErrorMessage: 'Failed to open Live View.',
+    });
+  }
+
   async startLiveStream(): Promise<void> {
+    await this.connectActiveRunOrScreenshot({
+      notifyWhenNoActiveStream: true,
+      fallbackBusyText: 'Capturing Direct Control screen…',
+      fallbackErrorMessage: 'Failed to start Live View stream.',
+    });
+  }
+
+  private async lookupActiveRun(
+    client: LiveViewApiClient,
+    signal: AbortSignal,
+  ): Promise<ActiveRunLookupResult> {
+    const workspaceId = this.deps.getWorkspaceId();
+    const occupancy = await client.getDeviceOccupancy(workspaceId, this.device.id, signal);
+    if (signal.aborted) return { kind: 'aborted' };
+
+    const activeSessionId = occupancy.active?.sessionId ?? null;
+    if (!activeSessionId) return { kind: 'none' };
+
+    let activeTask = null;
+    try {
+      activeTask = await client.getActiveTaskLiveView(activeSessionId, {
+        workspaceId,
+        signal,
+      });
+    } catch (err) {
+      if (isLusorApiError(err) && err.statusCode === 404) {
+        activeTask = null;
+      } else {
+        throw err;
+      }
+    }
+    if (signal.aborted) return { kind: 'aborted' };
+
+    if (!activeTask || !isActiveRunStatus(activeTask.status)) {
+      return { kind: 'none' };
+    }
+
+    if (activeTask.liveViewUrl) {
+      return {
+        kind: 'stream',
+        sessionId: activeTask.id,
+        liveViewUrl: activeTask.liveViewUrl,
+      };
+    }
+
+    return { kind: 'active_no_link' };
+  }
+
+  private async connectActiveRunOrScreenshot(options: {
+    readonly notifyWhenNoActiveStream: boolean;
+    readonly fallbackBusyText: string;
+    readonly fallbackErrorMessage: string;
+  }): Promise<void> {
     if (this.inFlight !== null) {
       this.post({ type: 'error', message: CONCURRENT_ACTION_ERROR });
       return;
@@ -214,52 +285,31 @@ export class LiveViewController {
         sessionId: this.sessionId,
       });
 
-      const workspaceId = this.deps.getWorkspaceId();
-      const occupancy = await client.getDeviceOccupancy(
-        workspaceId,
-        this.device.id,
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
+      const lookup = await this.lookupActiveRun(client, controller.signal);
+      switch (lookup.kind) {
+        case 'aborted':
+          return;
 
-      const activeSessionId = occupancy.active?.sessionId ?? null;
-      if (activeSessionId) {
-        let activeTask = null;
-        try {
-          activeTask = await client.getActiveTaskLiveView(activeSessionId, {
-            workspaceId,
-            signal: controller.signal,
+        case 'stream':
+          this.watchedSessionId = lookup.sessionId;
+          this.liveViewUrl = lookup.liveViewUrl;
+          this.liveViewSessionId = lookup.sessionId;
+          this.post({
+            type: 'liveView',
+            url: lookup.liveViewUrl,
+            sessionId: this.sessionId,
+            switchToStream: true,
           });
-        } catch (err) {
-          if (isLusorApiError(err) && err.statusCode === 404) {
-            activeTask = null;
-          } else {
-            throw err;
-          }
-        }
-        if (controller.signal.aborted) return;
+          this.post({
+            type: 'status',
+            status: 'ready',
+            statusLabel: 'Streaming',
+            busyText: null,
+            sessionId: this.sessionId,
+          });
+          return;
 
-        if (activeTask && isActiveRunStatus(activeTask.status)) {
-          if (activeTask.liveViewUrl) {
-            this.watchedSessionId = activeTask.id;
-            this.liveViewUrl = activeTask.liveViewUrl;
-            this.liveViewSessionId = activeTask.id;
-            this.post({
-              type: 'liveView',
-              url: activeTask.liveViewUrl,
-              sessionId: this.sessionId,
-              switchToStream: true,
-            });
-            this.post({
-              type: 'status',
-              status: 'ready',
-              statusLabel: 'Streaming',
-              busyText: null,
-              sessionId: this.sessionId,
-            });
-            return;
-          }
-
+        case 'active_no_link':
           this.watchedSessionId = null;
           this.clearAnyLiveView(true);
           this.post({
@@ -268,36 +318,43 @@ export class LiveViewController {
           });
           this.postIdleStatus();
           return;
+
+        case 'none': {
+          this.watchedSessionId = null;
+          this.clearAnyLiveView(true);
+          this.post({
+            type: 'status',
+            status: 'busy',
+            statusLabel: 'Capturing',
+            busyText: options.fallbackBusyText,
+            sessionId: this.sessionId,
+          });
+
+          const completed = await this.executeDirectActions(
+            client,
+            [{ type: 'screenshot' }],
+            controller,
+            false,
+          );
+          if (!controller.signal.aborted && completed && options.notifyWhenNoActiveStream) {
+            this.post({
+              type: 'error',
+              message: NO_ACTIVE_STREAM_MESSAGE,
+            });
+          }
+          return;
         }
-      }
 
-      this.watchedSessionId = null;
-      this.clearAnyLiveView(true);
-      this.post({
-        type: 'status',
-        status: 'busy',
-        statusLabel: 'Capturing',
-        busyText: 'Capturing Direct Control screen…',
-        sessionId: this.sessionId,
-      });
-
-      const completed = await this.executeDirectActions(
-        client,
-        [{ type: 'screenshot' }],
-        controller,
-        false,
-      );
-      if (!controller.signal.aborted && completed) {
-        this.post({
-          type: 'error',
-          message: NO_ACTIVE_STREAM_MESSAGE,
-        });
+        default: {
+          const _exhaustive: never = lookup;
+          void _exhaustive;
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted) {
         this.post({
           type: 'error',
-          message: err instanceof Error ? err.message : 'Failed to start Live View stream.',
+          message: err instanceof Error ? err.message : options.fallbackErrorMessage,
         });
         this.postIdleStatus();
       }

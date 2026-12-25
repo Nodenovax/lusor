@@ -1,0 +1,228 @@
+---
+title: "Agent"
+description: "작업을 평문으로 설명하세요. AI 에이전트가 휴대폰에서 작업을 수행하고 답을 텍스트 또는 원하는 형태의 JSON으로 반환합니다."
+---
+
+Agent는 하나의 프롬프트로 휴대폰에서 작업을 실행합니다. 원하는 것을 평문으로 말하면 AI 에이전트가 휴대폰의 앱을 조작해 작업을 완료하고, 작업은 답을 `data`로 반환합니다. 텍스트이거나 JSON Schema가 설명하는 객체입니다. 모든 실행은 기록됩니다.
+
+판단이 필요한 작업에는 agent를 사용하세요. 로그인, 검색, 양식 작성, 또는 데이터에 도달하기 위해 앱을 이동하는 경우입니다. 화면을 이미 알고 있다면 [Scrape](/ko/core/scrape)가 고정된 규칙으로 읽으며 에이전트가 필요 없습니다. Lusor가 앱에서 알고 있는 화면을 찾으려면 [Map](/ko/core/map)을 사용하세요. 작업이 끝난 화면에서 계속 작업하려면 [Interact](/ko/interact)로 턴을 보내세요.
+
+`app` 필드는 없습니다. 프롬프트에서 앱을 지정하세요.
+
+Agent는 하나의 작업을 실행하고 이후에 어시스턴트를 유지하지 않습니다. 이름, 모델, 턴 기록을 가진 지속적인 어시스턴트는 [Agents & sessions](/ko/agents/create-an-agent)를 참고하세요.
+
+## 작업 실행
+
+Agent는 작업입니다. `POST /v1/agent`로 시작한 다음 `GET /v1/agent/{id}`로 읽습니다. TypeScript SDK의 `agent()`는 두 가지를 모두 수행하고 답을 기다립니다.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/agent \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "In Settings, open General, then About, and read the iOS version and the model name.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "version": { "type": "string" },
+        "model": { "type": "string" }
+      },
+      "required": ["version", "model"]
+    }
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const task = await lusor.agent({
+  prompt: "In Settings, open General, then About, and read the iOS version and the model name.",
+  schema: {
+    type: "object",
+    properties: {
+      version: { type: "string" },
+      model: { type: "string" },
+    },
+    required: ["version", "model"],
+  },
+});
+console.log(task.status, task.data, task.recordingUrl);
+```
+
+</CodeGroup>
+
+요청은 즉시 `202`와 함께 작업의 id를 반환합니다:
+
+```json
+{
+  "id": "8b2d4f71-…",
+  "liveViewUrl": "https://…"
+}
+```
+
+`status`가 `processing`도 `awaiting_human`도 아닐 때까지 작업을 읽습니다. `$TASK_ID`는 시작 호출이 반환한 `id`입니다:
+
+<CodeGroup>
+
+```bash cURL
+curl "https://api.lusor.ai/v1/agent/$TASK_ID" \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+```ts TypeScript
+const { id } = await lusor.startAgent({
+  prompt: "In Settings, open General, then About, and read the iOS version.",
+});
+
+const task = await lusor.getAgentStatus(id);
+console.log(task.status, task.data);
+```
+
+</CodeGroup>
+
+`agent()`는 2초마다 상태를 읽고 작업이 끝나거나 `awaiting_human`을 읽으면 대기를 멈춥니다. id를 반환하지 않으므로, id로 추적하려는 작업은 `startAgent()`로 시작하세요.
+
+### 응답
+
+```json
+{
+  "success": true,
+  "status": "completed",
+  "data": { "version": "26.1", "model": "iPhone 13 Pro Max" },
+  "expiresAt": "2026-12-24T14:20:00.000Z",
+  "recordingUrl": "https://api.lusor.ai/v1/sessions/8b2d4f71-…/recording",
+  "error": null,
+  "creditsUsed": …
+}
+```
+
+필드는 [Results](/ko/core/agent/results)에 나열되어 있습니다.
+
+## 원하는 형태로 답 받기
+
+JSON Schema인 `schema`를 보내면 `data`는 그것이 설명하는 객체입니다. 없으면 `data`는 에이전트의 답을 텍스트로 담습니다. [원하는 형태로 답 받기](/ko/core/agent/results#지정한-형태로-답변-받기)를 참고하세요.
+
+## 시작과 상태
+
+모든 agent 호출은 작업입니다. 에이전트가 작업하는 동안 휴대폰을 점유하므로 요청은 즉시 반환되고, 결과가 준비되면 읽습니다.
+
+| 단계 | 요청 | 반환 |
+| --- | --- | --- |
+| 시작 | `POST /v1/agent` | `202`와 `id`, 실행을 볼 수 있으면 `liveViewUrl`. |
+| 상태 | `GET /v1/agent/{id}` | `status`, 그다음 `data` 또는 `error`. |
+
+`status`는 다음 중 하나입니다:
+
+| 상태 | 의미 |
+| --- | --- |
+| `processing` | 작업이 휴대폰을 기다리거나, 작업 중이거나, 결과를 작성 중입니다. 계속 읽으세요. |
+| `awaiting_human` | 에이전트가 사람에게 질문하려고 멈췄습니다. 질문에 답하면 재개됩니다. |
+| `completed` | 응답에 `data`가 있습니다. |
+| `failed` | `error`가 이유를 설명합니다. |
+| `cancelled` | 작업이 중지되었습니다. |
+
+`completed`를 말하는 첫 번째 읽기는 `data`를 담고, `failed`를 말하는 첫 번째 읽기는 `error`를 담으므로, `processing`도 `awaiting_human`도 아닌 첫 상태에서 멈출 수 있습니다.
+
+작업 id는 세션의 id이기도 하므로 세션 엔드포인트가 그대로 동작합니다:
+
+- `GET /v1/sessions/{id}/events`는 에이전트가 무엇을 하는지 보여줍니다. [세션 따라가기](/ko/agents/follow-a-session)를 참고하세요.
+- `awaiting_human` 작업은 다른 세션처럼 답합니다. [에이전트에게 답하기](/ko/agents/answer-the-agent)를 참고하세요.
+- `POST /v1/sessions/{id}/stop`은 작업을 중지합니다. [세션 중지](/ko/agents/stop-a-session)를 참고하세요.
+
+TypeScript SDK에서 `lusor.session(id)`는 같은 실행에 대한 핸들이며, 실행의 id가 채워져 있습니다:
+
+```ts
+const run = lusor.session(id);
+const { data: events } = await run.events();
+const { status } = await run.status();
+console.log(status, events.length);
+```
+
+### 실행 지켜보기
+
+작업이 실행되는 동안 `liveViewUrl`은 휴대폰으로 가는 보기 전용 링크입니다. Lusor 로그인 없이 열거나 임베드할 수 있는 플레이어 페이지입니다. 이를 통한 탭과 입력은 거부되며, 작업이 끝나면 작동을 멈춥니다. 링크를 더 빨리 만료시키려면 본문에 `expiresIn`(초)을 보내거나 상태 읽기의 쿼리 파라미터로 보내세요. 실행이 끝났거나 휴대폰이 제공할 수 없으면 응답에서 `liveViewUrl`이 빠집니다.
+
+### 사용 중인 휴대폰은 작업을 대기시킵니다
+
+휴대폰은 한 번에 하나의 작업을 실행합니다. 다른 작업을 실행 중인 휴대폰에 보낸 작업은 `processing`을 읽으며 대기하고, 휴대폰이 비면 시작합니다. 그 응답에는 `metadata`가 함께 오며 `concurrencyLimited: true`와 `concurrencyQueueDurationMs`(요청부터 휴대폰이 작업을 받기까지의 시간)가 들어 있습니다. 휴대폰이 비어 있던 작업에는 `metadata`가 없습니다.
+
+15분이 지나도 계속 대기 중인 작업은 시작하지 않고 `queue_expired`로 실패하며, 과금되지 않습니다.
+
+### 안전하게 재시도
+
+직접 정한 값으로 `Idempotency-Key` 헤더를 보내세요. 같은 키로 재시도하면 두 번째 실행을 시작하지 않고 첫 요청의 작업 id를 반환합니다.
+
+## 지출 한도
+
+`maxCredits`는 한 실행이 지출할 수 있는 최대 크레딧이며, AI, Lusor Phone 분, 녹화 분을 합친 전체 청구액을 기준으로 계산합니다. 에이전트는 각 모델 응답 후에 그 합계를 확인하고 `maxCredits`에 도달하면 실행을 중지합니다. Lusor Phone에서는 청구된 분이 여유를 남기지 않게 되면 휴대폰 미터도 5분 이내에 실행을 중지합니다. 그러면 작업은 `failed`로 끝나며, `error`는 `Agent reached max credits`, `stopReason`은 `credit_limit_reached`로 설정됩니다. 한도를 넘는 부분은 청구되지 않으므로 청구액은 `maxCredits`를 넘어 정산되지 않습니다. 한도의 기본값은 10,000 크레딧입니다. 다른 값으로 바꾸려면 숫자를 보내세요. 인터넷 데이터는 월 단위로 청구되며 `maxCredits`에 포함되지 않습니다.
+
+```json
+{
+  "success": false,
+  "status": "failed",
+  "error": "Agent reached max credits",
+  "stopReason": "credit_limit_reached",
+  "creditsUsed": …
+}
+```
+
+```ts TypeScript
+const task = await lusor.agent({ prompt: "Find the cheapest flight to Lisbon", maxCredits: 200 });
+if (task.stopReason === "credit_limit_reached") console.log("stopped at", task.creditsUsed);
+```
+
+`creditsUsed`는 지금까지 작업에 청구된 금액이며, Lusor Phone 분, 녹화 분, 그리고 그 작업에 대한 모든 `interact` 턴이 포함됩니다. Lusor Phone 분은 실행 중 5분마다 청구되고 나머지는 작업이 끝날 때 청구되므로 실행 중에도 이 수치가 늘어날 수 있습니다. 실행이 끝난 뒤 잠시 후에 정산됩니다. [크레딧과 분](/ko/billing/credits-and-minutes)을 참고하세요.
+
+## 옵션
+
+| 필드 | 필수 | 의미 |
+| --- | --- | --- |
+| `prompt` | 예 | 작업을 평문으로 설명합니다. 최대 8,192자입니다. 앱은 여기서 지정하세요. |
+| `schema` | 아니요 | 답을 위한 JSON Schema입니다. 그러면 `data`가 그 객체입니다. [Results](/ko/core/agent/results)를 참고하세요. |
+| `maxCredits` | 아니요 | 이 실행이 지출할 수 있는 최대 크레딧입니다. 기본값은 `10000`입니다. [지출 한도](#지출-한도)를 참고하세요. |
+| `read` | 아니요 | 에이전트가 휴대폰 화면을 읽는 방식입니다. 기본값인 `"hybrid"`는 접근성 트리를 읽고 화면 그림과 대조합니다. `"tree"`는 모델 없이 트리를 읽습니다. `"screen"`(베타)은 화면 그림만 읽습니다. |
+| `device` | 워크스페이스에 휴대폰이 둘 이상일 때 | 실행할 휴대폰의 id입니다. 휴대폰이 하나인 워크스페이스는 그 휴대폰을 사용합니다. |
+| `workspaceId` | 아니요 | 여러 워크스페이스에 접근할 수 있는 자격 증명을 위한 워크스페이스입니다. API 키는 하나의 워크스페이스에 바인딩되므로 생략할 수 있습니다. |
+| `expiresIn` | 아니요 | 라이브 뷰 링크를 단축합니다. 단위는 초입니다. |
+
+agent가 모르는 필드는 무시됩니다.
+
+## 오류
+
+오류는 `error` 코드와 `message`가 있는 JSON입니다. [오류](/ko/billing/errors)를 참고하세요.
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `bad_request` | 본문이 잘못되었습니다. `prompt`가 없거나 너무 길거나, `maxCredits`가 1 이상의 정수가 아닙니다. |
+| `400` | `device_required` | 워크스페이스에 휴대폰이 여러 대인데 요청이 하나를 지정하지 않았습니다. `devices`에 id가 나열됩니다. |
+| `400` | `no_device` | 워크스페이스에 휴대폰이 없습니다. |
+| `400` | `unknown_device` | `device`가 워크스페이스의 휴대폰 중 하나가 아닙니다. `devices`에 id가 나열됩니다. |
+| `401` | `unauthenticated`, `invalid_api_key` | API 키가 없거나, 잘못되었거나, 폐기되었습니다. |
+| `402` | `credits_exhausted` | 워크스페이스의 크레딧이 소진되었습니다. 아무것도 실행되지 않았습니다. |
+| `403` | `tenant_paused` | 계정이 일시 중지되어 실행을 시작할 수 없습니다. 지원팀에 문의하세요. |
+| `404` | `not_found` | `GET`에서: 키의 워크스페이스에 이 id의 작업이 없습니다. |
+| `429` | `device_busy` | 휴대폰이 업데이트 중이라 아직 작업을 받을 수 없습니다. 잠시 후 다시 시도하세요. 다른 작업을 실행 중인 휴대폰은 대신 작업을 대기시킵니다. |
+
+## 알려진 제한
+
+- **`data`는 완료된 작업에서만 채워집니다.** 실패하거나 중지된 작업은 부분 답을 반환하지 않습니다.
+- **휴대폰당 한 번에 하나의 작업.** 같은 휴대폰의 작업은 차례로 실행됩니다. 작업을 나란히 실행하려면 `device`로 다른 휴대폰에 보내세요.
+- **답은 기록과 함께 사라집니다.** `expiresAt` 이후에는 작업의 답이 더 이상 보관되지 않습니다.
+
+## 관련 항목
+
+<CardGroup cols={3}>
+  <Card title="Scrape" icon="file-lines" href="/ko/core/scrape">
+    이미 아는 화면을 에이전트 없이 읽습니다.
+  </Card>
+  <Card title="Map" icon="sitemap" href="/ko/core/map">
+    Lusor가 앱에서 알고 있는 화면을 나열합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    이 작업이 끝난 화면에서 계속 작업합니다.
+  </Card>
+</CardGroup>

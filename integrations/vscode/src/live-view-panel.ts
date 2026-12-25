@@ -146,6 +146,9 @@ class DeviceLiveViewPanel {
   private async handleMessage(message: WebviewToHostMessage): Promise<void> {
     switch (message.type) {
       case 'ready':
+        await this.controller.openInitialView();
+        return;
+
       case 'refreshScreenshot':
         await this.controller.runDirectActions([{ type: 'screenshot' }], 'Capturing screen…');
         return;

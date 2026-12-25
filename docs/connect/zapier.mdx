@@ -1,22 +1,23 @@
 ---
 title: "Zapier"
-description: "Connect Zapier to Lusor within Zapier's 30-second step timeout using API by Zapier, Webhooks + Delay by Zapier, extended-runtime Code steps, or MCP Client (Beta)."
+description: "Connect Zapier to Lusor within Zapier's 30-second step timeout using signed outbound webhooks, API + Delay polling, extended-runtime Code steps, or MCP Client (Beta)."
 ---
 
 Drive real iPhones, Android phones, and hosted Lusor Cloud Phones from Zapier while respecting Zapier's **30-second standard action step timeout**. Pick the pattern that matches how long your phone task runs:
 
+- **Signed outbound webhooks (verifying HTTPS receiver + Zapier Catch Hook)**: pass the URL of a verifying HTTPS receiver in `callbackUrl` on `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (on enabled workspaces), or register it once via `/v1/webhooks`, so the receiver checks the Lusor signature before forwarding to your Zapier Catch Hook (or use **Catch Raw Hook** with a signature verification step only when both raw body and headers are preserved intact).
 - **API by Zapier or Webhooks by Zapier + Delay by Zapier**: start async Lusor `/v1` tasks (`HTTP 202` with `id`), wait with **Delay For** (1-minute minimum) or space out status reads with **Delay After Queue**, and read the matching `GET` status route without re-POSTing.
 - **Code by Zapier (extended runtimes)**: on Professional, Team, or Enterprise plans, enable extended runtimes (up to **10 minutes**) to `POST` once and poll `GET` every few seconds inside one JavaScript or Python action step.
-- **MCP Client by Zapier (Beta)**: connect `https://mcp.lusor.ai/mcp` over **Streamable HTTP** with OAuth (19 tools) or a Bearer Token API key (26 tools), keeping `wait_seconds` under Zapier's 30-second step cap.
+- **MCP Client by Zapier (Beta)**: connect `https://mcp.lusor.ai/mcp` over **Streamable HTTP** with OAuth (20 tools) or a Bearer Token API key (27 tools), keeping `wait_seconds` under Zapier's 30-second step cap.
 
 <Note>
-Native outbound webhook callbacks from Lusor are not yet generally available. Do not expect Lusor to push completion callbacks to a Zapier Catch Hook yet; use synchronous routes (`GET /v1/devices`, `POST /v1/map`), **Delay by Zapier** plus `GET` polling, extended-runtime **Code by Zapier** polling, or bounded **MCP Client** calls today.
+Lusor supports live signed outbound HTTP callbacks (`callbackUrl` on `POST /v1/agent`, `/v1/crawl`, `/v1/scrape`, and `/v1/search` on enabled workspaces, or persistent `/v1/webhooks` subscriptions) that push to a verifying HTTPS receiver which forwards to your Zapier **Webhooks by Zapier > Catch Hook** URL (or to **Catch Raw Hook** with signature verification when both raw body and headers are preserved intact). These are generic signed HTTP webhooks rather than a native Lusor Zapier trigger app. `/v1/interact` does not emit run webhooks; use synchronous steps or `GET /v1/interact/{id}` polling for `/v1/interact`. See [Webhooks](/core/webhooks).
 </Note>
 
 ## Prerequisites
 
 - **Zapier account** with access to **API by Zapier** (or **Webhooks by Zapier**), **Delay by Zapier**, **Code by Zapier**, or **MCP Client (Beta)**.
-- **Lusor workspace API key** (for `/v1` REST routes and 26-tool MCP) or a Lusor account (for 19-tool OAuth MCP). Create keys in the [Lusor app](https://app.lusor.ai) under **Settings**, then **API Keys**. Keys start with `lusor_` and are shown once. See [Authentication](/authentication).
+- **Lusor workspace API key** (for `/v1` REST routes and 27-tool MCP) or a Lusor account (for 20-tool OAuth MCP). Create keys in the [Lusor app](https://app.lusor.ai) under **Settings**, then **API Keys**. Keys start with `lusor_` and are shown once. See [Authentication](/authentication).
 - **A connected phone.** Pair your own iPhone or Android phone, or add a hosted [Lusor Cloud Phone](/phones/personal-vs-cloud) under **Phones**. A single-phone workspace uses its only phone when `device` is omitted. When your workspace has multiple phones, read the target id from `GET /v1/devices` or `lusor_list_phones` and include `device` (REST) or `phone_id` (MCP).
 
 ## Option 1: API by Zapier (or Webhooks) + Delay + GET polling
@@ -179,8 +180,8 @@ Zapier's **MCP Client (Beta)** connects Zaps and Zapier Agents directly to remot
    - **Server URL**: `https://mcp.lusor.ai/mcp`
    - **Transport**: `Streamable HTTP`
    - **OAuth**:
-     - Select **Yes** to sign in with Lusor for **19 tools** (Zapier ignores the **Bearer Token** field when **OAuth** is **Yes**).
-     - Select **No** and enter your `lusor_...` workspace key in **Bearer Token** for all **26 tools**.
+     - Select **Yes** to sign in with Lusor for **20 tools** (Zapier ignores the **Bearer Token** field when **OAuth** is **Yes**).
+     - Select **No** and enter your `lusor_...` workspace key in **Bearer Token** for all **27 tools**.
 4. Click **Yes, Continue to MCP Client**, finish sign-in if prompted, and rename the connection to `Lusor`.
 
 ### 2. Verify with `lusor_list_phones` and respect the 30-second cap
@@ -189,12 +190,30 @@ Zapier's **MCP Client (Beta)** connects Zaps and Zapier Agents directly to remot
 2. When calling `lusor_scrape`, `lusor_search`, or `lusor_agent` from a Zapier MCP Client step, pass `wait_seconds: 20` (well below Zapier's 30-second action timeout). If the run is still `processing`, follow up in a later step with `lusor_scrape({ id })`, `lusor_search({ id })`, or `lusor_agent_status({ id, wait_seconds: 20 })` instead of calling the start tool again.
 3. Remote MCP `lusor_agent` accepts `max_duration_seconds` (runtime cap only), not REST's `maxCredits`. Use REST `POST /v1/agent` for `maxCredits`. Cloud Phone purchases (`lusor_add_phone`) and removals (`lusor_remove_phone`) require preview confirmation, and wipes (`lusor_wipe_phone`) require typing the exact phone name.
 
+## Option 4: Signed outbound webhooks (verifying HTTPS receiver + Zapier Catch Hook)
+
+Skip polling loops for `agent`, `crawl`, `scrape`, and `search` runs by letting Lusor push a signed HTTPS `POST` to a verifying HTTPS receiver that checks the Lusor signature before forwarding to your Zapier Catch Hook (or to **Catch Raw Hook** with signature verification when both raw body and headers are preserved intact). This uses Lusor's generic signed HTTP callbacks rather than a native Lusor Zapier trigger app.
+
+1. Set up a verified HTTPS receiver for your Zap:
+   - Signature verification on `lusor-timestamp` (skew check) and `lusor-signature` (HMAC-SHA256 over `${lusor-timestamp}.${rawBody}`) against the exact raw request body is mandatory before parsing the payload, checking `event.type`, recording the verified JSON body's top-level `id` (`event.id`) for deduplication, fetching truncated results, or forwarding downstream.
+   - Standard **Webhooks by Zapier > Catch Hook** triggers parse JSON before your steps run and do not expose the exact raw body needed for HMAC verification. Route callbacks through a small HTTPS verifier endpoint (such as a Worker or Edge function) that checks `lusor-timestamp` and `lusor-signature` before forwarding to your `https://hooks.zapier.com/...` Catch Hook URL, or use **Catch Raw Hook** with a **Code by Zapier** verification step only when both raw body and headers are preserved intact.
+2. Connect your HTTPS receiver URL to Lusor in either of two ways:
+   - **Per-run `callbackUrl`**: include `"callbackUrl": "https://..."` in your `POST /v1/agent`, `POST /v1/crawl`, `POST /v1/scrape`, or `POST /v1/search` (enabled workspaces) request body. Initialize your workspace signing secret once with `POST /v1/webhooks/signing-secret/rotate`.
+   - **Workspace subscription**: register the URL once via `POST /v1/webhooks` with `"events": ["run.completed", "run.failed"]` and optional `"kinds": ["agent", "crawl", "scrape", "search"]`, then verify delivery with `POST /v1/webhooks/{id}/test` (0 credits, 5 requests per minute per workspace/caller pair, returning HTTP `429` when exceeded). HTTP `200` only means Lusor ran the test attempt, so confirm `data.delivered === true` (and check `data.httpStatus` and `data.error` on failure).
+3. Handle `webhook.test`, deduplicate retries, and fetch truncated payloads only after signature verification passes:
+   - Check `event.type` first. Synthetic test deliveries use `type: "webhook.test"` with `run.status: "completed"` and `run.deviceId: null`, so treat `event.type === "webhook.test"` as receipt-only. Acknowledge with HTTP `2xx` at the receiver, and add **Filter by Zapier** before any business actions to require that `type` does not equal `webhook.test`, or that `type` is `run.completed` or `run.failed`, so `webhook.test` stops cleanly without triggering downstream Zap actions, deduplication, or a run result fetch.
+   - Deduplicate retries strictly using the **verified JSON body's top-level `id`** (`event.id`, for example `evt_...`), never the unsigned `lusor-event-id` header alone. `lusor-event-id` is outside the HMAC input (which signs only `lusor-timestamp` and the raw body). Use the verified JSON body's top-level `id` (`event.id`) for deduplication only.
+   - If the serialized webhook body exceeds **256 KB**, Lusor omits `run.data` and sets `run.truncated: true`. Add a **Paths by Zapier** branch when `run.truncated` is `true` that checks `run.kind` is allowlisted (`agent`, `crawl`, `scrape`, or `search`) and constructs the authenticated `GET` URL pinned to `https://api.lusor.ai/v1/{{run.kind}}/{{run.id}}` using verified `run.kind` and URL-encoded `run.id` (never `event.id`), with `X-Api-Key` and `redirect: "manual"` in Code steps. Never blindly send your Lusor API key to an unverified `run.resultUrl` string. The `GET` call returns the full status response (`data` for `agent` and `crawl`, or top-level `markdown`, `json`, `videos`, `warning`, `metadata`, and `error` for `scrape` and `search`).
+4. For `/v1/interact`, continue using Option 1, Option 2, or Option 3; `/v1/interact` does not support `callbackUrl` or emit run webhooks.
+
+See [Webhooks](/core/webhooks) for Node.js and Python signature verification snippets, retry timing, and auto-disable rules.
+
 ## Common failures and recovery
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Zap step times out at 30 seconds | Synchronous wait exceeded Zapier's standard action step limit | Return after HTTP `202` and use **Delay by Zapier** + `GET`, enable **Extended runtime** in **Code by Zapier** (paid plans), or set `wait_seconds: 20` on MCP Client calls. |
-| Bearer Token ignored in MCP Client | **OAuth** is set to **Yes** in Zapier's MCP Client connection | Set **OAuth** to **No** to authenticate with a Bearer Token (26 tools), or leave **OAuth** on **Yes** to use OAuth (19 tools). |
+| Bearer Token ignored in MCP Client | **OAuth** is set to **Yes** in Zapier's MCP Client connection | Set **OAuth** to **No** to authenticate with a Bearer Token (27 tools), or leave **OAuth** on **Yes** to use OAuth (20 tools). |
 | `401 unauthenticated` or `invalid_api_key` | Missing or revoked `X-Api-Key` or Bearer Token | Confirm your `lusor_...` key under **Settings**, then **API Keys** in the Lusor app. |
 | `400 device_required` or `unknown_device` | Workspace has multiple phones without `device` or received an invalid phone id | Call `GET /v1/devices` or `lusor_list_phones` and include the exact phone id. |
 | `409 device_paused` | Target phone is paused | Resume the phone in the Lusor app or via `PATCH /v1/devices/{deviceId}` with `{"paused": false}`. |
@@ -203,16 +222,16 @@ Zapier's **MCP Client (Beta)** connects Zaps and Zapier Agents directly to remot
 ## Next steps
 
 <CardGroup cols={2}>
+  <Card title="Webhooks" icon="bolt" href="/core/webhooks">
+    Set up callbackUrl or /v1/webhooks subscriptions, verify HMAC-SHA256 signatures, and fetch truncated results.
+  </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Create workspace API keys and review header authentication.
   </Card>
   <Card title="Scrape" icon="file-lines" href="/core/scrape">
     Read app screens into Markdown, page-checked JSON fields, and screenshots.
   </Card>
-  <Card title="Agent" icon="robot" href="/core/agent">
-    Run autonomous phone tasks with structured JSON Schema output and maxCredits.
-  </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools and 26 API-key tools on the Lusor MCP server.
+    Review all 20 OAuth tools and 27 API-key tools on the Lusor MCP server.
   </Card>
 </CardGroup>

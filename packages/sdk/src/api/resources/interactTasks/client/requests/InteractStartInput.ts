@@ -42,6 +42,7 @@ export interface InteractStartInput {
     code?: string;
     direct?: Lusor.InteractDirect;
     read?: Lusor.ReadMode;
+    skillLanguage?: Lusor.SkillLanguage;
     /**
      * Scrape's formats for the screen the turn ends on, returned as
      * `data` once the turn completes. Without `prompt` or `code`, what

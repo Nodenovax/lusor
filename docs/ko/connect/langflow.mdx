@@ -1,0 +1,126 @@
+---
+title: "Langflow"
+description: "내장 MCP Tools 컴포넌트(HTTP/SSE)를 통해 https://mcp.lusor.ai/mcp로, 또는 API Request 컴포넌트로 Langflow 에이전트와 플로우를 지금 Lusor에 연결하세요."
+---
+
+별도의 패키지 설치 없이 Langflow Agents와 시각적 플로우에 실제 iPhone 및 Android 앱 제어 기능을 지금 바로 부여하세요. Langflow의 내장 **MCP Tools** 컴포넌트를 Streamable HTTP(Langflow에서는 **HTTP/SSE**로 표시)로 사용해 27개의 Lusor 워크스페이스 API 키 도구를 모두 노출하거나, Langflow의 내장 **API Request** 컴포넌트 또는 사용자 정의 Python 컴포넌트에서 `https://api.lusor.ai/v1/*`를 직접 호출하세요.
+
+<Note>
+전용 Lusor Langflow 컴포넌트는 아직 PyPI에 게시되지 않았습니다. 지금은 Langflow의 내장 **MCP Tools** 및 **API Request** 컴포넌트를 사용해 Langflow Cloud, Desktop 또는 자체 호스팅 인스턴스를 연결하세요.
+</Note>
+
+## 사전 준비
+
+- **Langflow Cloud**, **Langflow Desktop** 또는 **자체 호스팅 Langflow** 인스턴스(Langflow 1.7 이상은 **API Request**에서 기본적으로 리디렉션을 비활성화합니다).
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성하세요. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [Authentication](/ko/authentication)을 참고하세요.
+- **연결된 휴대폰.** 본인의 iPhone 또는 Android 휴대폰을 페어링하거나, **Phones**에서 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 추가하세요. 휴대폰이 하나뿐인 워크스페이스는 `device`를 생략하면 해당 휴대폰을 사용합니다. 워크스페이스에 휴대폰이 여러 대 있으면 `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 `phone_id`(MCP) 또는 `device`(REST)를 전달하세요.
+
+## 옵션 1: 내장 MCP Tools 컴포넌트(Streamable HTTP)
+
+Langflow의 **MCP Tools** 컴포넌트는 원격 Streamable HTTP MCP 서버에 연결하고 런타임에 Credential Global Variables를 해석하므로 API 키가 내보낸 플로우 JSON에 남지 않습니다.
+
+### 1. `Bearer ` 접두사가 포함된 Credential Global Variable 생성
+
+Langflow는 Global Variable의 원시 값을 `Authorization` 헤더에 그대로 삽입하며 `Bearer `를 자동으로 앞에 붙이지 않습니다.
+
+1. 프로필 메뉴를 열고 **Settings**, **Global Variables**를 선택한 다음 **Add New**를 클릭합니다.
+2. **Variable Name**을 `LUSOR_BEARER_TOKEN`으로 설정합니다.
+3. **Type**을 **Credential**로 설정합니다.
+4. **Value**를 리터럴 `Bearer ` 접두사와 공백을 포함한 전체 헤더 값으로 설정합니다:
+
+```text
+Bearer lusor_...
+```
+
+5. Global Variable을 저장합니다.
+
+### 2. MCP Servers에 `https://mcp.lusor.ai/mcp` 등록
+
+1. **Settings**, **MCP Servers**(또는 플로우 편집기 사이드바의 **MCP** 섹션)를 열고 **Add MCP Server**를 클릭합니다.
+2. **HTTP/SSE** 모드를 선택합니다(Langflow는 Streamable HTTP 엔드포인트에 **HTTP/SSE**를 사용합니다).
+3. 서버 필드를 입력합니다:
+   - **Name**: `lusor`
+   - **URL**: `https://mcp.lusor.ai/mcp`
+   - **Headers**: 키 `Authorization`, 값 `LUSOR_BEARER_TOKEN`(정확한 Global Variable 이름)
+4. **Add Server**(또는 **Create Server**)를 클릭합니다. Langflow가 API 키로 연결하고 **27개 도구**를 보고합니다(원격 MCP의 OAuth 연결은 **20개 도구**를 노출합니다).
+
+### 3. Tool Mode의 `MCP Tools`를 Agent에 연결하고 확인
+
+1. **MCP Tools** 컴포넌트(또는 등록한 `lusor` 서버)를 캔버스로 드래그하고 MCP 서버로 `lusor`를 선택합니다.
+2. 컴포넌트 헤더 메뉴에서 **Tool Mode**를 활성화합니다.
+3. **Tool**을 비워 두면 Agent에 27개 도구가 모두 노출되고, 특정 도구 하나(예: `lusor_list_phones` 또는 `lusor_scrape`)를 선택할 수도 있습니다.
+4. **Toolset** 출력 포트를 **Agent** 컴포넌트의 **Tools** 입력 포트에 연결합니다.
+5. **Playground**를 열고 크레딧을 소모하지 않는 읽기 전용 확인으로 시작합니다:
+
+```text
+Call lusor_list_phones and lusor_check_connection without opening any app.
+```
+
+휴대폰이 `ready`로 표시되면 `app://settings/general/about`에서 `lusor_scrape` 같은 읽기를 테스트하세요(영어 iPhone Settings 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 대체하세요. 예: `app://settings/about-phone`).
+
+<Note>
+Langflow의 기본 MCP 도구 실행 타임아웃은 180초입니다(자체 호스팅 인스턴스에서는 `LANGFLOW_MCP_TOOL_EXECUTION_TIMEOUT`). 원격 MCP `lusor_agent`는 실행 시간만 제한하는 `max_duration_seconds`를 받으며, REST의 `maxCredits`는 받지 않습니다. `maxCredits` 지출 상한을 적용하려면 옵션 2(`POST /v1/agent`)를 사용하세요. Cloud Phone 구매(`lusor_add_phone`)와 제거(`lusor_remove_phone`)는 미리보기 확인이 필요하며, 초기화(`lusor_wipe_phone`)는 정확한 휴대폰 이름을 입력해야 합니다.
+</Note>
+
+## 옵션 2: 내장 API Request 컴포넌트 또는 사용자 정의 Python
+
+결정적 HTTP 호출, `/v1/agent`의 REST `maxCredits` 지출 상한, 또는 0 기반 `/v1/interact` 직접 턴이 필요하면 Langflow의 내장 **API Request** 컴포넌트를 사용하세요.
+
+### 1. 별도의 원시 API 키 Global Variable 저장
+
+REST `/v1` 라우트는 `Bearer ` 접두사 없이 `X-Api-Key`로 인증하므로, 원시 `lusor_...` 키를 담은 두 번째 Credential Global Variable을 `LUSOR_API_KEY`라는 이름으로 생성하세요.
+
+### 2. `API Request` 구성(`Follow Redirects: false`)
+
+1. **URL** 모드에서 **API Request** 컴포넌트를 추가합니다.
+2. **Follow Redirects**를 `false`로 유지합니다(Langflow 1.7부터의 기본 SSRF 보호이며, `X-Api-Key`가 다른 출처로 리디렉션을 따라가는 것도 방지합니다).
+3. **URL**을 `https://api.lusor.ai/v1/scrape`로 설정합니다(또는 동기 HTTP `200` 호출을 위해 `GET https://api.lusor.ai/v1/devices` / `POST https://api.lusor.ai/v1/map`).
+4. **Method**를 `POST`로, **Headers**를 `{"X-Api-Key": "<LUSOR_API_KEY>", "Content-Type": "application/json"}`로 설정합니다.
+5. **Body**를 설정합니다(아래는 영어 iPhone Settings 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 대체하세요):
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+승인된 비동기 시작 요청은 HTTP `202`와 `{ "id": "..." }`를 반환합니다. 사용자 정의 Python 컴포넌트에서(`httpx`의 `follow_redirects=False` 사용) `id`로 일치하는 `GET` 상태 라우트를 폴링하여 `status`가 `processing`(크롤은 `scraping`)을 벗어날 때까지 기다리고, 폴링 중에는 절대 다시 POST하지 마세요:
+
+| 시작 요청 | 일치하는 상태 라우트 | 실행 중 상태 | 완료 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search`(활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact` | `GET /v1/interact/{id}` | `processing`(`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data`(`formats` 포함 시), `recordingUrl`, `error` |
+
+`POST /v1/interact`의 `direct` 액션에는 0 기반 주소 지정만 사용하세요: 스냅샷 ref(`{"type": "tap", "ref": "e0", "seq": 1}`), 0 기반 선택자(`{"type": "tap", "text": "Search", "index": 0}`), 또는 `{ x, y }` 좌표입니다. 레거시 1 기반의 단독 `index` 지정은 지원되지 않습니다. `GET /v1/scrape/{id}`, `GET /v1/search/{id}` 또는 `GET /v1/agent/{id}`가 HTTP `503` `result_unavailable`을 반환하면 이를 종료성 읽기 오류로 처리하고, 새 실행을 시작하기 전에 작업을 점검하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| Langflow MCP Server 연결 시 `401` | `LUSOR_BEARER_TOKEN`에 리터럴 `Bearer ` 접두사가 없거나, 헤더 값이 Global Variable 이름과 일치하지 않음 | `LUSOR_BEARER_TOKEN`에 `Bearer lusor_...`(공백 포함)를 저장하고, 헤더 키 `Authorization`의 값으로 `LUSOR_BEARER_TOKEN`을 입력하세요. |
+| PyPI에서 Lusor 패키지를 설치할 수 없음 | 전용 Lusor Langflow 컴포넌트가 아직 PyPI에 게시되지 않음 | 지금은 Langflow의 내장 **MCP Tools** 컴포넌트(`https://mcp.lusor.ai/mcp`) 또는 **API Request** 컴포넌트를 사용하세요. |
+| Agent가 Lusor 도구를 호출하지 않음 | **Tool Mode**가 꺼져 있거나 **Toolset**이 Agent의 **Tools** 포트에 연결되지 않음 | **MCP Tools** 헤더 메뉴에서 **Tool Mode**를 켜고 **Toolset**을 **Tools**에 연결하세요. |
+| `400 device_required` 또는 `unknown_device` | 워크스페이스에 휴대폰이 여러 대인데 `phone_id` / `device`가 없음 | `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 정확한 휴대폰 id를 전달하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지되어 작업을 대기열에 넣지 않음 | Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`를 보내 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않음 | 호스팅 비디오 검색이 활성화되어 있는지 확인하고, `app`을 `tiktok`, `instagram` 또는 `youtube`로 설정해 `"format": "video"`를 보내세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    Lusor MCP 서버의 20개 OAuth 도구와 27개 API 키 도구를 모두 검토하세요.
+  </Card>
+  <Card title="인증" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 및 워크스페이스 범위 지정 규칙을 검토하세요.
+  </Card>
+  <Card title="스크레이프" icon="file-lines" href="/ko/core/scrape">
+    앱 화면을 Markdown, 페이지 확인된 JSON 필드, 스크린샷으로 읽어오세요.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    휴대폰 안전 경계, 사람 승인, REST 지출 상한을 검토하세요.
+  </Card>
+</CardGroup>

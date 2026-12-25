@@ -6,6 +6,8 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET, Unset
+
 T = TypeVar("T", bound="ListInternetLocationsResponse200Data")
 
 
@@ -15,16 +17,22 @@ class ListInternetLocationsResponse200Data:
     Attributes:
         persistent (list[str]):
         rotating (list[str]):
+        cloud_android_regions (list[str] | Unset):
     """
 
     persistent: list[str]
     rotating: list[str]
+    cloud_android_regions: list[str] | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         persistent = self.persistent
 
         rotating = self.rotating
+
+        cloud_android_regions: list[str] | Unset = UNSET
+        if not isinstance(self.cloud_android_regions, Unset):
+            cloud_android_regions = self.cloud_android_regions
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -34,6 +42,8 @@ class ListInternetLocationsResponse200Data:
                 "rotating": rotating,
             }
         )
+        if cloud_android_regions is not UNSET:
+            field_dict["cloudAndroidRegions"] = cloud_android_regions
 
         return field_dict
 
@@ -44,9 +54,12 @@ class ListInternetLocationsResponse200Data:
 
         rotating = cast(list[str], d.pop("rotating"))
 
+        cloud_android_regions = cast(list[str], d.pop("cloudAndroidRegions", UNSET))
+
         list_internet_locations_response_200_data = cls(
             persistent=persistent,
             rotating=rotating,
+            cloud_android_regions=cloud_android_regions,
         )
 
         list_internet_locations_response_200_data.additional_properties = d

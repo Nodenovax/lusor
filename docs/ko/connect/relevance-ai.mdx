@@ -1,0 +1,164 @@
+---
+title: "Relevance AI"
+description: "Add MCP 또는 API Tool 단계에서 Lusor REST API 호출을 통해 Lusor의 원격 Streamable HTTP MCP 서버를 Relevance AI Agent에 연결합니다."
+---
+
+Agent builder의 **Add MCP > Connect my own** 사용자 지정 연결을 `https://mcp.lusor.ai/mcp`로 설정하거나 Relevance AI **API** Tool 단계에서 Lusor의 `/v1` REST 엔드포인트를 호출하여 Lusor를 Relevance AI Agent에 연결합니다.
+
+```
+https://mcp.lusor.ai/mcp
+```
+
+Relevance AI의 사전 설정 MCP 목록은 고정된 소수의 앱만 다루며, 새 Marketplace 등록을 위한 검증된 Relevance Builder 프로그램은 현재 닫혀 있습니다. 지금은 **Add MCP > Connect my own**을 통해 Lusor를 연결하세요(원격 Streamable HTTP만 지원되며, Relevance AI에서는 로컬 JSON 또는 stdio MCP 서버를 지원하지 않습니다).
+
+## 사전 준비
+
+- **Relevance AI 프로젝트.** Agent의 **Tools** 탭(**Add MCP**) 또는 **Tools** builder(**+ New Tool**)에 접근할 수 있어야 합니다.
+- **Lusor 계정.** [app.lusor.ai](https://app.lusor.ai)에서 무료로 가입하세요(Free 요금제에는 본인 휴대폰과 함께 사용하는 월간 크레딧이 포함되며, 초과 사용은 기본적으로 꺼져 있습니다). 27개 도구 API 키 MCP 설정이나 REST **API** Tool 단계에는 **API keys**에서 워크스페이스 API 키를 생성하고, 20개 도구 MCP 세트에는 안내가 표시될 때 OAuth 로그인을 사용하세요.
+- **연결된 휴대폰(첫 확인에는 선택 사항).** 휴대폰을 하나도 페어링하지 않고 Lusor 크레딧도 차감하지 않은 상태에서 도구 로딩을 확인하고 `lusor_list_phones`와 `lusor_check_connection`을 호출할 수 있습니다(Relevance AI 크레딧과 모델 사용량은 Relevance AI가 별도로 청구합니다). 실제 앱 작업을 실행할 준비가 되면 Android 12 이상 휴대폰을 [Lusor Launcher](/ko/help/connect-your-android)로 페어링하고, iOS 27 iPhone을 Wi-Fi로 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)과 페어링하고, iOS 17~26 iPhone을 [Lusor for Mac](/ko/help/connect-your-iphone)으로 페어링하거나, 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 추가하세요.
+
+## Add MCP로 Agent에 Lusor 추가
+
+Relevance AI의 [MCP client](https://relevanceai.com/docs/integrations/mcp/mcp-client) 흐름을 따르세요:
+
+<Steps>
+  <Step title="Agent의 Tools 탭 열기">
+    휴대폰 접근 권한을 부여할 Agent를 열고 Agent builder의 **Tools** 탭으로 이동합니다.
+  </Step>
+  <Step title="Add MCP를 클릭하고 Connect my own 선택">
+    **Add MCP**를 클릭합니다. 사전 설정 연결은 건너뛰고 **Custom connection** 아래의 **Connect my own**을 선택합니다.
+  </Step>
+  <Step title="Lusor URL, 레이블, 인증 입력">
+    사용자 지정 MCP 서버 양식을 작성합니다:
+
+    | 필드 | 값 |
+    | --- | --- |
+    | Server URL | `https://mcp.lusor.ai/mcp` |
+    | Connection label | `lusor-main`(또는 다른 설명적인 워크스페이스 레이블) |
+    | Authentication | `Authorization: Bearer <your-lusor-api-key>`(27개 도구) 또는 OAuth 로그인(20개 도구) |
+
+    ```text
+    https://mcp.lusor.ai/mcp
+    ```
+
+    ```text Header format (store the key in Relevance AI authentication settings, never in Agent instructions)
+    Authorization: Bearer <your-lusor-api-key>
+    ```
+
+    Relevance AI는 각 도구 설명에 `(MCP: lusor-main)`을 덧붙이므로, 여러 Lusor 워크스페이스를 연결할 때 Agent가 도구를 구분할 수 있습니다.
+  </Step>
+  <Step title="도구 로딩 확인 및 크레딧 0 확인 실행">
+    Agent의 **Tools** 탭에 `lusor_*` 도구가 표시되는지 확인한 다음, 앱을 열기 전에 작업 뷰에서 읽기 전용 확인을 보냅니다:
+
+    ```text Connection check prompt
+    Call lusor_list_phones and lusor_check_connection from (MCP: lusor-main) without opening any app, and return each phone's id, platform, online state, and status.
+    ```
+
+    **예상 결과.** Agent가 워크스페이스 휴대폰 목록을 반환하거나, 아직 페어링된 휴대폰이 없으면 페어링 단계와 함께 빈 목록을 반환하며, Lusor 크레딧은 차감되지 않습니다.
+  </Step>
+</Steps>
+
+## 화면 읽기 또는 제한된 모바일 작업 실행
+
+온라인 상태의 유휴 휴대폰이 준비되면 더 긴 실행을 시작하기 전에 단일 화면 읽기를 테스트하세요:
+
+```text Single-screen read prompt
+Using (MCP: lusor-main), call lusor_scrape on app://settings/general/about (an English-language iPhone Settings path; substitute the visible path on Android or other languages) with formats ["markdown"] on phone_id "<your-phone-id>".
+```
+
+다단계 휴대폰 실행에서는 `max_duration_seconds`로 작업을 제한하고 동일한 작업 `id`를 폴링하세요:
+
+```text Bounded Agent instruction
+1. Call lusor_list_phones first and select an explicit online and idle phone_id. Do not add or buy a phone.
+2. Call lusor_agent once with phone_id, prompt, optional JSON schema, and max_duration_seconds set to 120 (runtime limit only, not a credit cap; paid runs use Lusor credits).
+3. Poll lusor_agent_status with the returned task id and wait_seconds 50 until the run finishes. Never call lusor_agent again for the same task.
+4. If status is awaiting_human, stop and direct the user to enter passwords or verification codes in the Lusor app, never in chat or lusor_agent_reply.
+```
+
+## 여러 Lusor 워크스페이스 연결
+
+Relevance AI는 같은 프로젝트에서 `https://mcp.lusor.ai/mcp`를 여러 번 연결할 수 있으며, 각 연결은 자체 레이블과 자격 증명을 가집니다(예: `lusor-sandbox`와 `lusor-main`). 각 연결의 도구 설명에는 `(MCP: connection-name)`이 표시됩니다. Agent의 핵심 지침에 사용할 연결 레이블을 명시하여 작업이 잘못된 워크스페이스에서 실행되지 않도록 하세요.
+
+## 선택 사항: API Tool 단계에서 Lusor REST 엔드포인트 호출
+
+결정적인 입력과 출력, 고정 스키마 검증, 또는 `/v1/agent`의 `maxCredits` 상한이 필요할 때(원격 MCP `lusor_agent`는 `maxCredits`가 아니라 `max_duration_seconds`를 받습니다) Relevance AI의 **API** Tool 단계로 사용자 지정 Tool을 만드세요:
+
+1. Relevance AI에서 **Integrations & API Keys**를 열고 **Lusor workspace API key**(`app.lusor.ai`의 **Settings > API Keys**에서 생성한 `lusor_...`)를 사용자 지정 서드파티 키로 저장합니다. Lusor의 `X-Api-Key` 헤더에 Relevance AI 자체의 플랫폼 API 키를 전달하지 마세요.
+2. 왼쪽 사이드바에서 **Tools**를 열고 **+ New Tool**을 클릭한 다음 **Start from scratch**를 선택합니다.
+3. 저장한 사용자 지정 Lusor 키 시크릿을 참조하는 `X-Api-Key` 헤더와 호출할 엔드포인트의 JSON 본문으로 **API** Tool 단계를 추가합니다:
+
+   **Scrape (`POST https://api.lusor.ai/v1/scrape`):**
+
+   ```json
+   {
+     "url": "app://settings/general/about",
+     "formats": ["markdown"]
+   }
+   ```
+
+   (`app://settings/general/about`은 영어 iPhone Settings 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 바꾸세요.)
+
+   **Agent (`POST https://api.lusor.ai/v1/agent`):**
+
+   ```json
+   {
+     "prompt": "Open Settings and report the software version.",
+     "maxCredits": 25
+   }
+   ```
+
+   (`maxCredits`는 선택 사항이며 크레딧 지출을 제한합니다.)
+
+4. 반환된 `id`를 읽고 후속 단계에서 `GET https://api.lusor.ai/v1/scrape/{id}` 또는 `GET https://api.lusor.ai/v1/agent/{id}`를 폴링하세요. `POST`를 다시 보내지 마세요.
+
+## 도구 접근 및 안전
+
+- **정확한 도구 구분.** `https://mcp.lusor.ai/mcp`에서 OAuth 로그인은 20개 도구를 노출합니다. 워크스페이스 API 키는 27개 도구를 노출합니다(해당 20개에 Cloud Phone 수명 주기, 카탈로그 앱 설치, `/v1` API 호출용 7개가 추가됨).
+- **실행 시간 상한과 크레딧 상한.** 원격 MCP `lusor_agent`는 실행 시간만 제한하는 `max_duration_seconds`를 받습니다. 직접 REST `POST /v1/agent` 호출은 `maxCredits`를 받습니다.
+- **확인 및 패스코드.** `lusor_add_phone`과 `lusor_remove_phone`은 변경을 적용하기 전에 가격 미리보기를 반환하고, `lusor_wipe_phone`은 휴대폰의 정확한 이름을 요구하며, Lusor는 휴대폰 패스코드나 Face ID 프롬프트를 절대 입력하지 않습니다. 키는 Relevance AI 자격 증명 설정에만 저장하고 Agent 핵심 지침에는 절대 저장하지 마세요.
+
+## 문제 해결
+
+| 증상 | 가능한 원인 | 해결 방법 |
+| --- | --- | --- |
+| Lusor가 Relevance AI Marketplace 또는 MCP 사전 설정에 없음 | Relevance Builder 접수가 닫혀 있고 사전 설정은 소수 앱만 다룸 | `https://mcp.lusor.ai/mcp`로 **Tools > Add MCP > Connect my own**을 사용하거나 `https://api.lusor.ai/v1/*`를 호출하는 사용자 지정 **API** Tool 단계를 추가하세요. |
+| MCP 서버를 추가한 후 도구가 로드되지 않음 | URL 오타, 잘못된 자격 증명, 또는 접근할 수 없는 로컬 URL | URL이 `https://mcp.lusor.ai/mcp`(공개 Streamable HTTP이며 로컬 MCP 서버는 지원되지 않음)인지 확인하고 `Authorization: Bearer` 워크스페이스 키를 점검하세요. |
+| Agent가 Lusor 도구를 실행하지 못함 | 자격 증명이 취소되었거나 연결이 오래됨 | Agent의 **Tools** 탭에 도구가 표시되는지 확인하고, `app.lusor.ai`에서 Lusor API 키가 활성 상태인지 점검한 다음, Agent builder에서 MCP 서버 연결을 해제하고 다시 연결하세요. |
+| Agent가 잘못된 Lusor 워크스페이스를 호출함 | 명확한 지침 없이 `https://mcp.lusor.ai/mcp`에 여러 연결을 생성함 | 각 연결에 고유한 레이블(예: `lusor-sandbox`, `lusor-main`)을 부여하고 Agent 핵심 지침에 `(MCP: <label>)`을 명시하세요. |
+
+## FAQ
+
+### Lusor가 Relevance AI Marketplace에 등록되어 있나요?
+
+아니요. 새 Marketplace 제출을 위한 Relevance AI의 Relevance Builder 프로그램은 현재 닫혀 있으며, MCP 사전 설정은 소수의 고정된 앱만 다룹니다. `https://mcp.lusor.ai/mcp`로 **Tools > Add MCP > Connect my own**을 통해 Lusor를 직접 연결하거나 `https://api.lusor.ai/v1/*`를 대상으로 사용자 지정 **API** Tool 단계를 만드세요.
+
+### Relevance AI가 내 컴퓨터의 Lusor Local에 연결할 수 있나요?
+
+아니요. Relevance AI는 공개 HTTPS Streamable HTTP URL로 접근 가능한 원격 MCP 서버만 지원합니다. 페어링된 iPhone, 페어링된 Android 휴대폰, 또는 Lusor Cloud Phone을 제어하려면 `https://mcp.lusor.ai/mcp`를 사용하세요.
+
+### Relevance AI에서 Lusor는 MCP를 통해 몇 개의 도구를 노출하나요?
+
+OAuth 로그인은 휴대폰 제어, 스크린샷, 화면 상태, `scrape`, `search`, `map`, `crawl`, `interact`, `agent`, 휴대폰 상태 확인을 다루는 20개 도구를 노출합니다. 워크스페이스 API 키(`Authorization: Bearer <key>`)는 27개 도구를 노출하며, Cloud Phone 관리, 카탈로그 앱 설치, `/v1` API 접근용 7개 도구가 추가됩니다.
+
+### 원격 MCP `lusor_agent`가 `maxCredits`를 받나요?
+
+아니요. 원격 MCP `lusor_agent`는 실행 시간만 제한하는 `max_duration_seconds`를 받습니다. `maxCredits`가 필요하면 Relevance AI **API** Tool 단계에서 `POST https://api.lusor.ai/v1/agent`를 호출하세요.
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    20개 OAuth 도구, 27개 API 키 도구, 워크스페이스 경계를 모두 검토합니다.
+  </Card>
+  <Card title="Agent" icon="robot" href="/ko/core/agent">
+    프롬프트, JSON 스키마, 실행 옵션을 Lusor Agent에 전달합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    열린 앱 화면에서 다중 턴 프롬프트, 코드, 또는 직접 작업을 실행합니다.
+  </Card>
+  <Card title="API Reference" icon="code" href="/ko/api-reference/introduction">
+    사용자 지정 API Tool 단계에서 /v1/scrape, /v1/search, /v1/agent, /v1/interact를 호출합니다.
+  </Card>
+</CardGroup>
+
+Last updated: 2026-12-22

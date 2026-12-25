@@ -14,7 +14,14 @@ import {
   toJsonValue,
 } from "./format.ts";
 import { cloudOnly, formatLocalRefusal, isLocal, runLusor, targetArgs, type LocalRunner } from "./local.ts";
-import type { SessionLiveTaskKind, SessionLiveTaskPatch } from "./live-tracker.ts";
+import { decodeInlineScreenshot } from "./live-stream.ts";
+import {
+  MAX_LIVE_FRAME_BYTES,
+  type SessionLiveTask,
+  type SessionLiveTaskKind,
+  type SessionLiveTaskPatch,
+  type TrackedLiveScreenshotInput,
+} from "./live-tracker.ts";
 import {
   LusorCloudClient,
   validateDirectActions,
@@ -126,6 +133,8 @@ export interface LusorCallOptions {
   readonly signal?: AbortSignal;
   readonly runtime?: ResolvedRuntimeEnv;
   readonly onTaskUpdate?: (patch: SessionLiveTaskPatch) => void;
+  readonly onScreenshot?: (shot: TrackedLiveScreenshotInput) => void;
+  readonly getTrackedTask?: () => SessionLiveTask | null;
 }
 
 export type LusorCallInput = AbortSignal | LusorCallOptions;
@@ -320,6 +329,41 @@ function pollDelayMs(intervalMs: number | readonly number[], attempt: number): n
   return intervalMs[index] ?? DEFAULT_TASK_POLL_MS[DEFAULT_TASK_POLL_MS.length - 1];
 }
 
+function nonEmptyDeviceId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function extractResponseDeviceId(value: unknown): string | undefined {
+  if (!isRecord(value)) return undefined;
+  const direct = nonEmptyDeviceId(value.device_id) ?? nonEmptyDeviceId(value.deviceId);
+  if (direct !== undefined) return direct;
+  if (isRecord(value.metadata)) {
+    return nonEmptyDeviceId(value.metadata.device_id) ?? nonEmptyDeviceId(value.metadata.deviceId);
+  }
+  return undefined;
+}
+
+function resolveConfirmedTaskDeviceId(args: {
+  readonly isById: boolean;
+  readonly taskId: string;
+  readonly responseDeviceId?: string;
+  readonly startedDeviceId?: string;
+  readonly trackedTask?: SessionLiveTask | null;
+  readonly sentDeviceId?: string;
+}): string | undefined {
+  const fromResponse = nonEmptyDeviceId(args.responseDeviceId) ?? nonEmptyDeviceId(args.startedDeviceId);
+  if (fromResponse !== undefined) return fromResponse;
+  if (args.isById) {
+    if (args.trackedTask && args.trackedTask.taskId === args.taskId) {
+      return nonEmptyDeviceId(args.trackedTask.deviceId);
+    }
+    return undefined;
+  }
+  return nonEmptyDeviceId(args.sentDeviceId);
+}
+
 async function pollTask<S>(options: {
   id: string | undefined;
   tool: string;
@@ -327,7 +371,7 @@ async function pollTask<S>(options: {
   taskKind?: SessionLiveTaskKind;
   deviceId?: string;
   onTaskUpdate?: (patch: SessionLiveTaskPatch) => void;
-  extractLive?: (status: S) => { readonly status: string; readonly liveViewUrl?: string };
+  extractLive?: (status: S) => { readonly status: string; readonly liveViewUrl?: string; readonly deviceId?: string };
   waitSeconds: number | undefined;
   intervalMs: number | readonly number[];
   signal?: AbortSignal;
@@ -336,9 +380,10 @@ async function pollTask<S>(options: {
   start: () => Promise<CloudStartedTask>;
   read: (taskId: string, signal: AbortSignal) => Promise<S>;
   running: (status: S) => boolean;
-}): Promise<{ id: string; status: S | undefined; finished: boolean; liveViewUrl?: string }> {
+}): Promise<{ id: string; status: S | undefined; finished: boolean; liveViewUrl?: string; startedDeviceId?: string }> {
   let id = options.id;
   let initialLiveViewUrl: string | undefined;
+  let startedDeviceId: string | undefined;
   const startedHere = id === undefined;
 
   if (id === undefined) {
@@ -346,11 +391,12 @@ async function pollTask<S>(options: {
     if (!started.id) throw new Error(`The ${options.label.toLowerCase()} started but no id came back. Do not start it again.`);
     id = started.id;
     initialLiveViewUrl = started.liveViewUrl;
+    startedDeviceId = extractResponseDeviceId(started);
     if (options.taskKind) {
       options.onTaskUpdate?.({
         taskId: id,
         kind: options.taskKind,
-        deviceId: options.deviceId,
+        deviceId: startedDeviceId ?? options.deviceId,
         status: "processing",
         liveViewUrl: initialLiveViewUrl,
         finished: false,
@@ -392,7 +438,7 @@ async function pollTask<S>(options: {
         options.onTaskUpdate?.({
           taskId: id,
           kind: options.taskKind,
-          deviceId: options.deviceId,
+          deviceId: extracted.deviceId ?? startedDeviceId ?? options.deviceId,
           status: extracted.status,
           liveViewUrl: extracted.liveViewUrl ?? initialLiveViewUrl,
           finished: !isRunning,
@@ -417,7 +463,7 @@ async function pollTask<S>(options: {
     throw error;
   }
 
-  return { id, status: last, finished, liveViewUrl: initialLiveViewUrl };
+  return { id, status: last, finished, liveViewUrl: initialLiveViewUrl, startedDeviceId };
 }
 
 function capitalize(word: string): string {
@@ -796,6 +842,66 @@ function parseLocalTurn(body: unknown): CloudInteractStatus & { id: string } {
   };
 }
 
+function extractInteractScreenshotCandidates(status: CloudInteractStatus): string[] {
+  const candidates: string[] = [];
+  if (typeof status.data?.screenshot === "string" && status.data.screenshot.trim().length > 0) {
+    candidates.push(status.data.screenshot);
+  }
+  if (Array.isArray(status.data?.screenshots) && status.data.screenshots.length > 0) {
+    for (let i = status.data.screenshots.length - 1; i >= 0; i--) {
+      const entry = status.data.screenshots[i];
+      if (typeof entry === "string" && entry.trim().length > 0) {
+        candidates.push(entry);
+        break;
+      }
+    }
+  }
+  return candidates;
+}
+
+function extractScrapeScreenshotCandidates(status: CloudScrapeStatus): string[] {
+  const candidates: string[] = [];
+  if (typeof status.screenshot === "string" && status.screenshot.trim().length > 0) {
+    candidates.push(status.screenshot);
+  }
+  if (Array.isArray(status.screenshots) && status.screenshots.length > 0) {
+    for (let i = status.screenshots.length - 1; i >= 0; i--) {
+      const entry = status.screenshots[i];
+      if (typeof entry === "string" && entry.trim().length > 0) {
+        candidates.push(entry);
+        break;
+      }
+    }
+  }
+  return candidates;
+}
+
+function publishCloudScreenshot(
+  candidates: readonly string[],
+  meta: {
+    readonly deviceId?: string;
+    readonly taskId: string;
+  },
+  onScreenshot: ((shot: TrackedLiveScreenshotInput) => void) | undefined,
+): void {
+  const confirmedDeviceId = meta.deviceId?.trim() ?? "";
+  if (!onScreenshot || candidates.length === 0 || confirmedDeviceId.length === 0) return;
+  for (const candidate of candidates) {
+    const inline = decodeInlineScreenshot(candidate, MAX_LIVE_FRAME_BYTES);
+    if (inline) {
+      onScreenshot({
+        deviceId: confirmedDeviceId,
+        taskId: meta.taskId,
+        mime: inline.mime,
+        width: inline.width,
+        height: inline.height,
+        bytes: inline.bytes,
+      });
+      return;
+    }
+  }
+}
+
 export function createLusorService(options: LusorServiceOptions = {}): LusorServiceHandlers {
   const interactPollIntervalMs: number | readonly number[] = options.pollIntervalMs ?? DEFAULT_INTERACT_POLL_MS;
   const taskPollIntervalMs: number | readonly number[] = options.pollIntervalMs ?? DEFAULT_TASK_POLL_MS;
@@ -811,11 +917,15 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
     readonly withCloudClient: <T>(fn: (client: LusorCloudClient) => Promise<T>) => Promise<T>;
     readonly runLocal: LocalRunner;
     readonly onTaskUpdate: ((patch: SessionLiveTaskPatch) => void) | undefined;
+    readonly onScreenshot: ((shot: TrackedLiveScreenshotInput) => void) | undefined;
+    readonly getTrackedTask: (() => SessionLiveTask | null) | undefined;
   } {
     const isSignal = call instanceof AbortSignal;
     const signal = isSignal ? call : call?.signal;
     const runtime = isSignal ? undefined : call?.runtime;
     const onTaskUpdate = isSignal ? undefined : call?.onTaskUpdate;
+    const onScreenshot = isSignal ? undefined : call?.onScreenshot;
+    const getTrackedTask = isSignal ? undefined : call?.getTrackedTask;
     const env = runtime?.env ?? options.resolveEnv?.() ?? options.env ?? process.env;
     const hasCloudApiKey = runtime?.hasCloudApiKey ?? Boolean(env.LUSOR_API_KEY?.trim());
     const withCloudClient =
@@ -827,7 +937,7 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
         return await fn(client);
       });
     const runLocal: LocalRunner = options.runLocal ?? ((args, sig) => runLusor(args, sig, env));
-    return { signal, env, hasCloudApiKey, withCloudClient, runLocal, onTaskUpdate };
+    return { signal, env, hasCloudApiKey, withCloudClient, runLocal, onTaskUpdate, onScreenshot, getTrackedTask };
   }
 
   async function localPhones(runLocal: LocalRunner, wda: string | undefined, signal?: AbortSignal): Promise<LocalPhoneEntry[]> {
@@ -1085,7 +1195,6 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
           call.onTaskUpdate?.({
             taskId: input.id!,
             kind: "interact",
-            deviceId: input.device,
             status: stopped.status,
             finished: true,
           });
@@ -1126,16 +1235,20 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
         : undefined;
 
       return call.withCloudClient(async (client) => {
+        const isById = Boolean(input.id);
+        const resolvedDeviceId = !isById ? nonEmptyDeviceId(input.device) : undefined;
+        const initialTrackedTask = call.getTrackedTask?.() ?? null;
         const polled = await pollTask<{ body: CloudInteractStatus; directOutput: boolean }>({
           id: turn ? undefined : input.id,
           tool: "interact",
           label: "Interact",
           taskKind: "interact",
-          deviceId: input.device,
+          deviceId: resolvedDeviceId,
           onTaskUpdate: call.onTaskUpdate,
           extractLive: (turnStatus) => ({
             status: turnStatus.body.status,
             liveViewUrl: turnStatus.body.liveViewUrl,
+            deviceId: extractResponseDeviceId(turnStatus.body),
           }),
           waitSeconds: input.wait_seconds,
           intervalMs: interactPollIntervalMs,
@@ -1152,7 +1265,7 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
                 ...defined({
                   url: input.url,
                   formats,
-                  device: input.device,
+                  device: resolvedDeviceId,
                   freshLaunch: input.fresh_launch,
                 }),
               },
@@ -1174,6 +1287,29 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
             ...(polled.liveViewUrl ? { liveViewUrl: polled.liveViewUrl } : {}),
           };
         }
+        const currentTrackedTask = call.getTrackedTask?.() ?? null;
+        const trackedTask =
+          currentTrackedTask?.taskId === polled.id && nonEmptyDeviceId(currentTrackedTask.deviceId)
+            ? currentTrackedTask
+            : initialTrackedTask?.taskId === polled.id
+              ? initialTrackedTask
+              : null;
+        const confirmedDeviceId = resolveConfirmedTaskDeviceId({
+          isById,
+          taskId: polled.id,
+          responseDeviceId: extractResponseDeviceId(polled.status.body),
+          startedDeviceId: polled.startedDeviceId,
+          trackedTask,
+          sentDeviceId: resolvedDeviceId,
+        });
+        publishCloudScreenshot(
+          extractInteractScreenshotCandidates(polled.status.body),
+          {
+            deviceId: confirmedDeviceId,
+            taskId: polled.id,
+          },
+          call.onScreenshot,
+        );
         return presentInteract(polled.id, polled.status.body, polled.finished);
       });
     },
@@ -1376,14 +1512,21 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
       }
 
       return call.withCloudClient(async (client) => {
+        const isById = Boolean(input.id);
+        const resolvedDeviceId = !isById ? nonEmptyDeviceId(input.device) : undefined;
+        const initialTrackedTask = call.getTrackedTask?.() ?? null;
         const polled = await pollTask<CloudScrapeStatus>({
           id: input.id,
           tool: "scrape",
           label: "Scrape",
           taskKind: "scrape",
-          deviceId: input.device,
+          deviceId: resolvedDeviceId,
           onTaskUpdate: call.onTaskUpdate,
-          extractLive: (scrape) => ({ status: scrape.status, liveViewUrl: scrape.liveViewUrl }),
+          extractLive: (scrape) => ({
+            status: scrape.status,
+            liveViewUrl: scrape.liveViewUrl,
+            deviceId: extractResponseDeviceId(scrape),
+          }),
           waitSeconds: input.wait_seconds,
           intervalMs: taskPollIntervalMs,
           signal,
@@ -1396,7 +1539,7 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
                 url: input.url,
                 formats: scrapeFormats(input.formats, input.schema),
                 ...defined({
-                  device: input.device,
+                  device: resolvedDeviceId,
                   maxScreens: input.max_screens,
                   freshLaunch: input.fresh_launch,
                   read: input.read,
@@ -1420,6 +1563,29 @@ export function createLusorService(options: LusorServiceOptions = {}): LusorServ
             ...(polled.liveViewUrl ? { liveViewUrl: polled.liveViewUrl } : {}),
           };
         }
+        const currentTrackedTask = call.getTrackedTask?.() ?? null;
+        const trackedTask =
+          currentTrackedTask?.taskId === polled.id && nonEmptyDeviceId(currentTrackedTask.deviceId)
+            ? currentTrackedTask
+            : initialTrackedTask?.taskId === polled.id
+              ? initialTrackedTask
+              : null;
+        const confirmedDeviceId = resolveConfirmedTaskDeviceId({
+          isById,
+          taskId: polled.id,
+          responseDeviceId: extractResponseDeviceId(polled.status),
+          startedDeviceId: polled.startedDeviceId,
+          trackedTask,
+          sentDeviceId: resolvedDeviceId,
+        });
+        publishCloudScreenshot(
+          extractScrapeScreenshotCandidates(polled.status),
+          {
+            deviceId: confirmedDeviceId,
+            taskId: polled.id,
+          },
+          call.onScreenshot,
+        );
         return presentScrape(polled.id, polled.status, polled.finished);
       });
     },

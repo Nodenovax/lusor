@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` (and your LLM provider key when running `FunctionAgent`) fr
 
 ## Option 1: `BasicMCPClient` and `McpToolSpec` (Streamable HTTP)
 
-`BasicMCPClient` detects Streamable HTTP automatically from `https://mcp.lusor.ai/mcp` and sends `Authorization: Bearer <key>`, exposing 26 API-key tools (OAuth sign-in in interactive clients exposes 19 tools). Use `BasicMCPClient.list_tools()` and `call_tool("lusor_list_phones", {})` for a zero-credit deterministic check before building a scoped `McpToolSpec(allowed_tools=[...])` for `FunctionAgent`.
+`BasicMCPClient` detects Streamable HTTP automatically from `https://mcp.lusor.ai/mcp` and sends `Authorization: Bearer <key>`, exposing 27 API-key tools (OAuth sign-in in interactive clients exposes 20 tools). Use `BasicMCPClient.list_tools()` and `call_tool("lusor_list_phones", {})` for a zero-credit deterministic check before building a scoped `McpToolSpec(allowed_tools=[...])` for `FunctionAgent`.
 
 ```python llamaindex_mcp.py
 from __future__ import annotations
@@ -201,7 +201,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

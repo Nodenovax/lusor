@@ -1,0 +1,205 @@
+---
+title: "PydanticAI"
+description: "MCPToolset(v2) 또는 MCPServerStreamableHTTP(v1)로 Streamable HTTP MCP를 통해 PydanticAI 에이전트를 Lusor에 연결하거나, Lusor /v1 엔드포인트를 타입이 지정된 Python 도구로 감쌉니다."
+---
+
+공개된 PyPI 패키지를 사용해 PydanticAI 에이전트를 Lusor에 두 가지 독립적인 방식으로 연결할 수 있습니다. `pydantic_ai.mcp.MCPToolset`(PydanticAI v2) 또는 `MCPServerStreamableHTTP`(PydanticAI v1)로 Lusor의 원격 Streamable HTTP MCP 서버(`https://mcp.lusor.ai/mcp`)를 연결하거나, `httpx`를 사용하는 타입이 지정된 Python 함수를 `Agent(tools=[...])`에 직접 전달해 `https://api.lusor.ai/v1`을 호출합니다.
+
+## 사전 준비
+
+- 최신 PydanticAI v2용 Python 3.11 이상(Python 3.10은 v2.54까지만 해석됩니다)과 `pydantic-ai-slim[mcp,google]>=2.0.0`(PydanticAI v1을 사용하려면 `>=1.0.0,<2.0.0`), 그리고 `httpx`가 필요합니다. MCP 전용 구성에는 `pydantic-ai-slim[mcp]`만 설치하거나, `RUN_AGENT=1`로 Gemini 턴을 실행하려면 `[google]`(또는 선택한 모델 제공자 extra)을 포함하세요.
+- [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 발급한 Lusor 워크스페이스 API 키가 필요합니다. 시크릿 매니저 또는 런타임 환경에서 `LUSOR_API_KEY`로 로드하세요(키를 셸 히스토리, 저장소 파일, 정적 헤더에 남기지 마세요). [Authentication](/ko/authentication)을 참고하세요.
+- **Phones** 아래에 연결된 휴대폰이 최소 한 대 필요합니다. 페어링된 본인 iPhone 또는 Android 휴대폰, 또는 Cloud Android나 Cloud iPhone [Lusor Phone](/ko/phones/personal-vs-cloud)을 사용하세요.
+- 모델 기반 `agent.run()` 턴을 명시적으로 활성화할 때는 런타임 환경에 모델 제공자 API 키가 구성되어 있어야 합니다.
+
+공개 패키지를 설치합니다(`[mcp]`만으로 MCP 전용 구성이 동작하며, `[google]`은 `RUN_AGENT=1`용 Gemini를 추가합니다):
+
+```bash
+pip install "pydantic-ai-slim[mcp,google]>=2.0.0" httpx
+```
+
+`LUSOR_API_KEY`(그리고 에이전트 턴을 실행할 때는 모델 제공자 키)를 시크릿 매니저 또는 추적되지 않는 `.env` 파일에서 로드하세요.
+
+## 옵션 1: Streamable HTTP MCP (`MCPToolset` / `MCPServerStreamableHTTP`)
+
+`Authorization: Bearer <key>`로 `https://mcp.lusor.ai/mcp`를 인증하면 27개의 워크스페이스 API 키 도구가 노출됩니다(대화형 클라이언트의 OAuth 로그인은 20개 도구를 노출합니다). PydanticAI 2.0은 `MCPServerStreamableHTTP`를 `MCPToolset`과 `load_mcp_toolsets()`로 대체했으며, 둘 다 `AbstractToolset.filtered()`를 상속합니다.
+
+최소한의 읽기 전용 허용 목록(`lusor_list_phones`와 `lusor_check_connection`)으로 시작해 첫 실행에서 에이전트가 상태를 변경하거나 비용이 발생하는 휴대폰 도구를 호출하지 못하게 하세요. `agent.run()`은 `RUN_AGENT=1` 뒤에 두어 모델 실행이 명시적으로 선택되도록 하세요.
+
+```python pydantic_ai_mcp.py
+from __future__ import annotations
+
+import asyncio
+import os
+
+from pydantic_ai import Agent
+import pydantic_ai.mcp as pydantic_mcp
+
+READ_ONLY_TOOLS = {"lusor_list_phones", "lusor_check_connection"}
+
+
+def create_lusor_mcp_toolset(api_key: str):
+    headers = {"Authorization": f"Bearer {api_key}"}
+    if hasattr(pydantic_mcp, "MCPToolset"):
+        toolset = pydantic_mcp.MCPToolset("https://mcp.lusor.ai/mcp", headers=headers)
+    else:
+        toolset = pydantic_mcp.MCPServerStreamableHTTP(
+            url="https://mcp.lusor.ai/mcp",
+            headers=headers,
+        )
+    return toolset.filtered(lambda _ctx, tool_def: tool_def.name in READ_ONLY_TOOLS)
+
+
+async def main() -> None:
+    api_key = os.environ["LUSOR_API_KEY"].strip()
+    if not api_key:
+        raise ValueError("Set LUSOR_API_KEY in your environment.")
+
+    toolset = create_lusor_mcp_toolset(api_key)
+
+    # 모델 제공자를 구성하거나 턴을 실행하기 전에 명시적으로 선택
+    if os.environ.get("RUN_AGENT") == "1":
+        model = os.environ.get("PYDANTIC_AI_MODEL", "google:gemini-2.5-flash")
+        agent = Agent(
+            model,
+            instructions=(
+                "You control real iPhone and Android phones through Lusor MCP tools. "
+                "Report concise, verified answers."
+            ),
+            toolsets=[toolset],
+        )
+        async with agent:
+            result = await agent.run("Call lusor_list_phones without opening any app.")
+            print(result.output)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+PydanticAI가 MCP Streamable HTTP 세션을 깔끔하게 열고 닫도록 항상 `async with agent:`를 사용하세요. `READ_ONLY_TOOLS`는 해당 역할에 필요한 정확한 이름의 도구(예: `lusor_scrape`, `lusor_interact`, `lusor_agent`, `lusor_agent_status`)로만 확장하세요.
+
+원격 MCP에서 `lusor_agent`는 `phone_id`, `prompt`, 선택적 `schema`, 선택적 `wait_seconds`(최대 `50`), 선택적 `max_duration_seconds`를 받습니다. 원격 MCP의 `lusor_agent`는 `maxCredits`를 받지 않습니다. 동일한 `id`와 `wait_seconds: 50`으로 `lusor_agent_status`를 폴링해 `status`가 종료 상태(`completed`, `failed`, `cancelled`)이거나 `awaiting_human`이 될 때까지 확인하고, 폴링 용도로 `lusor_agent`를 다시 호출하지 마세요. Cloud Phone 구매 및 제거 도구는 변경을 수행하기 전에 미리보기 확인을 반환하며, `lusor_wipe_phone`은 휴대폰의 정확한 이름을 요구합니다.
+
+## 옵션 2: `httpx`를 사용하는 타입이 지정된 Python REST 도구
+
+명시적인 인자 스키마, `POST /v1/agent`의 REST `maxCredits` 지출 상한, 기본 기기 선택, 또는 MCP 도구를 노출하지 않는 제한된 GET 폴링이 필요할 때는 일반 타입이 지정된 Python 함수를 `Agent(tools=[...])`에 전달하세요.
+
+```python lusor_rest_tools.py
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Any
+
+import httpx
+
+
+def build_lusor_tools(api_key: str, default_device: str | None = None):
+    headers = {"X-Api-Key": api_key}
+    pinned = default_device.strip() if default_device and default_device.strip() else None
+
+    def lusor_list_devices() -> str:
+        """Lusor 워크스페이스에 연결된 휴대폰을 나열합니다."""
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=30.0,
+            follow_redirects=False,
+        ) as client:
+            response = client.get("/v1/devices")
+            response.raise_for_status()
+            return json.dumps(response.json())
+
+    def lusor_scrape(url: str, device: str | None = None) -> str:
+        """POST /v1/scrape와 제한된 GET 폴링으로 앱 화면 하나를 Markdown으로 읽습니다.
+
+        예를 들어 app://settings/general/about은 영어 iPhone 설정 경로입니다.
+        Android 또는 다른 언어에서는 휴대폰에 맞는 주소로 바꾸세요.
+        """
+        payload: dict[str, Any] = {"url": url.strip(), "formats": ["markdown"]}
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/scrape", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(60):
+                status = client.get(f"/v1/scrape/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return json.dumps(body)
+                time.sleep(2)
+            raise TimeoutError(f"Scrape {task_id} still processing")
+
+    def lusor_agent(prompt: str, max_credits: int | None = None, device: str | None = None) -> str:
+        """POST /v1/agent로 휴대폰에서 자연어 자율 작업을 실행합니다."""
+        payload: dict[str, Any] = {"prompt": prompt.strip()}
+        if max_credits is not None:
+            payload["maxCredits"] = max_credits
+        chosen = device.strip() if device and device.strip() else pinned
+        if chosen:
+            payload["device"] = chosen
+        with httpx.Client(
+            base_url="https://api.lusor.ai",
+            headers=headers,
+            timeout=60.0,
+            follow_redirects=False,
+        ) as client:
+            started = client.post("/v1/agent", json=payload)
+            started.raise_for_status()
+            task_id = started.json()["id"]
+            for _ in range(120):
+                status = client.get(f"/v1/agent/{task_id}")
+                status.raise_for_status()
+                body = status.json()
+                if body.get("status") != "processing":
+                    return json.dumps(body)
+                time.sleep(2)
+            raise TimeoutError(f"Agent task {task_id} still processing")
+
+    return [lusor_list_devices, lusor_scrape, lusor_agent]
+
+
+if __name__ == "__main__":
+    key = os.environ["LUSOR_API_KEY"].strip()
+    tools = build_lusor_tools(key, default_device=os.environ.get("LUSOR_DEVICE_ID"))
+    print("Registered REST tools:", [fn.__name__ for fn in tools])
+    print("Devices:", tools[0]())
+```
+
+`follow_redirects=False`를 유지해 `X-Api-Key`가 리다이렉트를 통해 유출되지 않게 하고, HTTP `202` 이후에는 대응하는 `GET` 경로만 폴링하세요. 워크스페이스에 휴대폰이 여러 대 있으면 선택적 `device`를 전달하세요. `POST /v1/interact`에서는 0 기반 스냅샷 ref(`{"ref": "e0", "seq": 1}`), 0 기반 선택자(`text`, `desc`, 선택적 `index`가 있는 `res`), 또는 `{"x": 540, "y": 240}` 좌표를 사용하세요. 레거시 1 기반의 단독 `index` 타깃 지정은 거부됩니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| `MCPServerStreamableHTTP`에 대한 `ImportError` | 이를 `MCPToolset`으로 대체한 PydanticAI v2(`>=2.0.0`) 실행 중 | `pydantic_ai.mcp`에서 `MCPToolset`을 가져오거나, 위 예시처럼 `hasattr(pydantic_mcp, "MCPToolset")`로 분기하세요. |
+| MCP 또는 REST 요청에서 `401` | `LUSOR_API_KEY`가 없거나, 폐기되었거나, 형식이 잘못됨 | [app.lusor.ai](https://app.lusor.ai)의 **API keys**에서 `LUSOR_API_KEY`를 확인하세요. MCP에는 `Authorization: Bearer`를, `/v1`에는 `X-Api-Key`를 사용하세요. |
+| `400 device_required` | 워크스페이스에 휴대폰이 여러 대 있는데 `device`를 생략함 | `lusor_list_phones` 또는 `GET /v1/devices`를 호출하고 대상 휴대폰 id를 전달하세요. |
+| MCP에서 `lusor_agent`가 `maxCredits`를 거부함 | 원격 MCP는 `maxCredits`가 아니라 `max_duration_seconds`를 사용함 | MCP에서는 `max_duration_seconds`를 전달하거나, `maxCredits`가 필요하면 Python 도구에서 REST `POST /v1/agent`를 호출하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="AI 앱 연결" icon="plug" href="/ko/connect">
+    27개의 API 키 MCP 도구와 읽기 전용 확인 항목을 모두 검토합니다.
+  </Card>
+  <Card title="Python SDK" icon="code" href="/ko/sdks/python">
+    필요할 때 소스에서 타입이 지정된 Python 클라이언트를 설치합니다.
+  </Card>
+  <Card title="Interact" icon="arrow-pointer" href="/ko/interact">
+    0 기반 스냅샷 ref와 선택자로 다중 턴 휴대폰 세션을 제어합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    REST maxCredits 지출 상한을 설정하고 휴대폰 안전 경계를 검토합니다.
+  </Card>
+</CardGroup>

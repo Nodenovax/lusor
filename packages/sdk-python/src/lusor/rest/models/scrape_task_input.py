@@ -85,6 +85,10 @@ class ScrapeTaskInput:
             hours). The run's own end always shortens it further, so this
             only ever makes a link expire sooner. A viewer link is a
             credential: hand out the shortest one that does the job.
+        callback_url (str | Unset): Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     """
 
     url: str
@@ -96,6 +100,7 @@ class ScrapeTaskInput:
     device: str | Unset = UNSET
     workspace_id: UUID | Unset = UNSET
     expires_in: int | Unset = UNSET
+    callback_url: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -135,6 +140,8 @@ class ScrapeTaskInput:
 
         expires_in = self.expires_in
 
+        callback_url = self.callback_url
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -158,6 +165,8 @@ class ScrapeTaskInput:
             field_dict["workspaceId"] = workspace_id
         if expires_in is not UNSET:
             field_dict["expiresIn"] = expires_in
+        if callback_url is not UNSET:
+            field_dict["callbackUrl"] = callback_url
 
         return field_dict
 
@@ -226,6 +235,8 @@ class ScrapeTaskInput:
 
         expires_in = d.pop("expiresIn", UNSET)
 
+        callback_url = d.pop("callbackUrl", UNSET)
+
         scrape_task_input = cls(
             url=url,
             app=app,
@@ -236,6 +247,7 @@ class ScrapeTaskInput:
             device=device,
             workspace_id=workspace_id,
             expires_in=expires_in,
+            callback_url=callback_url,
         )
 
         scrape_task_input.additional_properties = d

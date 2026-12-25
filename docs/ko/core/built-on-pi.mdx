@@ -1,0 +1,115 @@
+---
+title: "Pi 기반으로 구축"
+description: "Lusor가 실제 iOS 및 Android 드라이버 위에 Pi 확장, JavaScript codemode, InteractEngine, 세대별 스냅샷 ref를 어떻게 계층화하는지 설명합니다."
+---
+
+Lusor의 폰 에이전트는 [Pi](https://pi.dev) 코딩 에이전트 런타임(`@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`, `@earendil-works/pi-codemode`) 위에서 실행됩니다. Lusor는 정적 워크플로 그래프를 만들거나 에이전트 루프를 포크하는 대신, 하나의 공유 `InteractEngine` narrow waist 위에 순서가 정해진 `ExtensionFactory` 훅을 통해 폰 도구, 화면 가드, 컨텍스트 규칙을 Pi에 연결합니다.
+
+전체 엔지니어링 분석은 [Why Lusor is built on the Pi coding agent](https://lusor.ai/blog/built-on-pi)에서 확인할 수 있습니다.
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+  subgraph callers ["Callers"]
+    sdk["@lusor/sdk / Python SDK"]
+    cli["npx lusor-ai CLI"]
+    mcp["Remote MCP / @lusor/pi-phone-use"]
+  end
+
+  subgraph runtime ["Pi runtime + Lusor extensions"]
+    pi["Pi agent loop\n(@earendil-works/pi-coding-agent)"]
+    code["Codemode JS\n(@earendil-works/pi-codemode)"]
+    hooks["Extension hooks\n(tool_call, context, turn_end)"]
+  end
+
+  waist["InteractEngine narrow waist\npage.* locators + { ref, seq } snapshots"]
+
+  subgraph drivers ["DeviceDriver"]
+    android["AdbDriver\nWi-Fi, USB, Emulator"]
+    ios["WdaDriver\nTunnel WDA, USB iproxy, Simulator"]
+    cloud["Lusor Cloud\nHosted phones, Vault, Live View"]
+  end
+
+  sdk --> pi
+  cli --> pi
+  mcp --> pi
+  pi --> code
+  pi --> hooks
+  code --> hooks
+  hooks --> waist
+  waist --> android
+  waist --> ios
+  waist --> cloud
+```
+
+## 폐쇄 루프 제어에 Pi 확장이 필요한 이유
+
+서드파티 모바일 앱은 작업 도중에 변합니다. 권한 프롬프트가 검색 결과를 가리거나, A/B 카드가 목록 행을 밀어내거나, 만료된 로그인이 목적지 화면을 대체합니다. 정적 그래프는 예상치 못한 화면이 나타날 때마다 깨지고, 매 탭 후에 모델을 호출하면 예측 가능한 단계에서 왕복이 낭비됩니다.
+
+Pi는 모델 루프와 도구 정책을 분리합니다.
+
+- **`ExtensionFactory` 조합.** `apps/agent-service/src/session.ts`는 `createMobileUseExtension`, 프롬프트 모델 복원, `deviceCodemodeExtension`(폰이 연결된 경우), 그리고 선택적 커넥터 및 분석 확장을 설치합니다.
+- **하나의 직렬화된 기기 큐.** 코딩 에이전트의 파일 읽기와 달리 폰은 화면 하나와 터치 컨트롤러 하나를 가집니다. 변경 작업(`DEVICE_MUTATING_TOOLS`)은 티켓 큐를 통해 순차적으로 실행되므로 탭, 스와이프, 입력이 서로 경합할 수 없습니다.
+- **직접 도구와 스크립트에 동일한 훅 적용.** codemode에서는 하나의 모델 턴에서 여러 Playwright 스타일 `page.*` 작업(`page.goto`, `page.getByText`, `page.getByLabel`, `page.snapshot()`, `page.tap`)을 실행할 수 있습니다. Pi는 모든 자식 호출에 `event.parentToolCallId`를 붙이므로, 스크립트 내부의 모든 작업도 여전히 `tool_call` 및 `tool_result` 훅, `DEVICE_SCRIPT_TOOLS` 허용 목록, 지출 상한, 오프라인 중지, 화면 가드를 통과합니다.
+
+## 컨텍스트 생략과 세대별 스냅샷 ref
+
+모바일 세션은 비슷한 화면을 많이 생성합니다. Lusor는 히스토리와 탭 최신성을 별도로 처리합니다.
+
+- **접두사 친화적 컨텍스트 생략.** `pi.on("context", ...)` 핸들러는 턴마다 읽기 하나를 버리는 대신 오래된 읽기를 고정 블록 단위로 압축하여 모델 프롬프트 캐시가 유효하게 유지되도록 합니다. iOS 화면 읽기에서 생략은 기본적으로 최신 2개 읽기를 전체로 유지하고 가장 오래된 8개 블록(`SCREEN_READ_KEEP = 2`, `SCREEN_READ_BLOCK = 8`)을 압축 텍스트 다이제스트로 대체합니다. 스크린샷은 최신 1개를 유지하고 2개 쌍(`SCREENSHOT_KEEP = 1`, `SCREENSHOT_BLOCK = 2`)을 대체합니다. `SessionManager`는 전체 영구 트랜스크립트를 `session.jsonl`에 보관합니다.
+- **세대별 `{ ref, seq }` 스냅샷 ref.** `packages/local/src/interact-engine.ts`의 `InteractEngine`은 모든 요소 ref(`e0`, `e1`, ...)를 단조 증가하는 스냅샷 세대(`seq`)에 바인딩합니다. ref로 탭하거나 입력하기 전에 엔진은 `seq`가 여전히 활성 스냅샷 세대인지 확인합니다. 화면이 변경되었다면 탭이 차단됩니다. `page.*` 스크립트는 `StaleRefError`를 던지고, 직접 작업 목록은 `failedIndex`, `expectedSeq`, `currentSeq`, 그리고 새 `screen`과 함께 `stale_ref`를 반환합니다. 새 화면을 검사하고 이전 작업을 재생하지 말고 거부된 단계만 다시 시도하세요.
+- **플랫폼별로 필터링된 스킬.** `loadSkills`는 YAML 프런트 매터를 파싱하고 폰의 플랫폼(`ios` 또는 `android`)과 일치하는 가이드나 플랫폼 중립 가이드만 로드하며, 발견된 경로를 구성된 스킬 소스 디렉터리 내부로 제한합니다.
+
+## 동일한 아키텍처를 실행하는 세 가지 방법
+
+Lusor를 사용하기 위해 별도의 Pi 설치가 필요하지는 않습니다.
+
+| 설정 | 진입점 | 필요한 계정 |
+| --- | --- | --- |
+| **로컬 CLI** | `npx lusor-ai` | 없음. 자신의 Android 폰 또는 iPhone을 자신의 모델 키로 제어합니다. |
+| **Lusor Cloud SDK 및 API** | `@lusor/sdk`, Python `lusor`, 또는 `https://api.lusor.ai/v1` | 있음(`LUSOR_API_KEY`). 페어링된 개인 폰 또는 Lusor Cloud Phone을 제어합니다. |
+| **기존 Pi 세션 내부** | `pi install npm:@lusor/pi-phone-use` 또는 `pi mcp add lusor --url https://mcp.lusor.ai/mcp` | MCP용 OAuth 로그인, 클라우드 패키지 도구용 `LUSOR_API_KEY`, 또는 CLI를 통한 `mode: "local"`. [Pi](/ko/connect/pi)를 참고하세요. |
+
+## 클론에서 실행하고 확장 이음새 확인
+
+사전 요구 사항: [Bun](https://bun.sh), `adb`(Wi-Fi, USB 또는 Emulator를 통한 Android용), 또는 실행 중인 `apps/ios-wda` 러너(격리 터널, USB `iproxy`, 또는 Simulator를 통한 iPhone용).
+
+로컬 드라이버 패키지와 에이전트 서비스를 설치한 다음, 안전한 기기 확인을 실행합니다.
+
+```bash
+git clone https://github.com/lusor-ai/lusor.git
+cd lusor
+(cd packages/local && bun install) && (cd apps/agent-service && bun install)
+cd apps/agent-service
+bun run src/lusor-local.ts devices
+```
+
+예상 결과: 연결된 폰의 JSON 배열(연결된 폰이 없으면 `[]`).
+
+`apps/agent-service`에서 `runLocal`은 `AdbDriver` 또는 `WdaDriver`를 대상으로 TypeScript에서 에이전트 러너를 직접 임베드하며, `config.toml`에서 기본 `[agent]` 및 `[verifier]` 모델을 읽습니다(`MOBILE_USE_CONFIG_PATH`로 재정의 가능). `@lusor/agent-service`를 임베드하는 호스트는 실행을 시작하기 전에 `registerDeviceDriverFactory`, `registerModelProvider`, `registerArtifactStore`, `registerVaultFactory`, `registerInteractCodeRunner`, `registerVideoReader` 같은 이음새를 통해 사용자 정의 구현을 등록할 수도 있습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 또는 오류 | 원인 | 해결 |
+| --- | --- | --- |
+| `StaleRefError` 또는 `stale_ref` | 스냅샷을 찍은 시점과 `{ ref, seq }`에 대해 작업한 시점 사이에 화면이 변경됨 | 오류에 반환된 새 스냅샷을 읽거나 `page.snapshot()`을 호출한 다음, 거부된 단계만 다시 시도하세요(직접 목록에서는 `failedIndex` 확인). |
+| `interact_code`로 `runLocal`을 호출할 때 `runner_unavailable` | 임베드된 `runLocal`은 스크립트 러너를 자동으로 등록하지 않음 | `npx lusor-ai interact --code`, Lusor Cloud `/v1/interact`를 사용하거나 `registerInteractCodeRunner`로 러너를 등록하세요. |
+| `bun run src/lusor-local.ts`가 `@lusor/local`을 해석하지 못함 | `packages/local`의 종속성이 먼저 설치되지 않음 | `apps/agent-service`에서 `bun install`을 실행하기 전에 `(cd packages/local && bun install)`을 실행하세요. |
+
+## 관련 문서
+
+<CardGroup cols={2}>
+  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
+    npx lusor-ai로 로컬 Android 및 iOS 폰을 제어합니다.
+  </Card>
+  <Card title="코드 턴" icon="code" href="/ko/interact/code">
+    page.* 로케이터, page.snapshot(), StaleRefError에 대한 전체 레퍼런스입니다.
+  </Card>
+  <Card title="Pi 연결" icon="plug" href="/ko/connect/pi">
+    @lusor/pi-phone-use를 설치하거나 Pi 세션에 Lusor MCP를 추가합니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield-halved" href="/ko/core/safety-and-human-approvals">
+    Pi 도구 훅과 기기 드라이버 내부에서 적용되는 가드를 확인합니다.
+  </Card>
+</CardGroup>

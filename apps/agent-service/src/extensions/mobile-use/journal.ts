@@ -2,6 +2,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { APP_NAMES } from "@lusor/format";
 import type { EgressKeep } from "@lusor/local/egress";
 import { createHash } from "node:crypto";
+import { cleanTask } from "@lusor/local/failed-call-judge";
 import type { TypedTaskCheck } from "@lusor/local/typed-task";
 import type { MemoryEntryMeta, MemoryEntryData } from "./contracts.js";
 import { RESERVED_ROW_COLUMNS } from "./answers.js";
@@ -98,6 +99,69 @@ export const ENTRY_MODEL_NUMBERS: EgressKeep = (path) =>
   path[0] === "message" && (path[1] === "content" || (path[1] === "details" && DETAILS_MODEL_NUMBERS(path.slice(2))));
 const TOOL_RESULT_ENTRY = "mobile-use-tool-result";
 export const TYPED_TASK_ONCE_ENTRY = "lusor-typed-task-once";
+export const SEND_REFUSAL_ENTRY = "lusor-send-refusal";
+
+export type SendRefusalJournalEntry =
+  | { kind: "refused"; screen: string }
+  | { kind: "approved"; screen: string }
+  | { kind: "consumed" }
+  | { kind: "cleared" };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function unconsumedRefusedSendScreen(entries: ReadonlyArray<unknown>): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== SEND_REFUSAL_ENTRY) continue;
+    const data = entry.data;
+    if (!isRecord(data) || typeof data.kind !== "string") continue;
+    if (data.kind === "consumed" || data.kind === "cleared") return null;
+    if ((data.kind === "refused" || data.kind === "approved") && typeof data.screen === "string" && data.screen.trim()) {
+      return data.screen;
+    }
+  }
+  return null;
+}
+
+function userMessageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((block) => (isRecord(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : []))
+    .join("\n");
+}
+
+export function firstUserTaskFromJournal(entries: ReadonlyArray<unknown>): string {
+  for (const entry of entries) {
+    if (!isRecord(entry) || entry.type !== "message" || !isRecord(entry.message)) continue;
+    if (entry.message.role !== "user") continue;
+    const raw = userMessageText(entry.message.content);
+    if (!raw || raw.startsWith("[Lusor] ") || raw.startsWith("[STEERING FROM USER]")) continue;
+    const task = cleanTask(raw);
+    if (task) return task;
+  }
+  return "";
+}
+
+export function resumedFromParkedHuman(entries: ReadonlyArray<unknown>): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!isRecord(entry)) continue;
+    if (entry.type === "custom" && entry.customType === TOOL_RESULT_ENTRY && isRecord(entry.data)) {
+      const details = isRecord(entry.data.details) ? entry.data.details : null;
+      if (entry.data.tool === "done" && details?.accepted === true) return false;
+    }
+    if (entry.type !== "message" || !isRecord(entry.message)) continue;
+    if (entry.message.role === "user") return false;
+    if (entry.message.role === "toolResult" && entry.message.toolName === "request_human") {
+      const details = isRecord(entry.message.details) ? entry.message.details : null;
+      if (details?.waiting === true) return true;
+    }
+  }
+  return false;
+}
 export const typedTaskHash = (task: string): string => createHash("sha256").update(task).digest("hex").slice(0, 16);
 export function restoreTypedTaskOnce(check: TypedTaskCheck | null, entries: ReadonlyArray<SessionEntry>, taskKey?: string | null): void {
   if (!check?.applies) return;

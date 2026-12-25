@@ -8,7 +8,7 @@ Connect Dify to Lusor in three ways: install the [Lusor plugin from the Dify Mar
 ## Prerequisites
 
 - **Dify Cloud or self-hosted Dify** with built-in HTTP MCP support (Dify 1.6.0 or later for HTTP MCP; Dify 1.9.0 or later for Custom Headers).
-- **A Lusor workspace API key or Lusor account.** Create a workspace key in the [Lusor app](https://app.lusor.ai) under **API keys** to access all 26 API-key MCP tools and `/v1` REST routes, or sign in with OAuth for the 19 sign-in MCP tools. See [Authentication](/authentication).
+- **A Lusor workspace API key or Lusor account.** Create a workspace key in the [Lusor app](https://app.lusor.ai) under **API keys** to access all 27 API-key MCP tools and `/v1` REST routes, or sign in with OAuth for the 20 sign-in MCP tools. See [Authentication](/authentication).
 - **A connected phone.** Pair your own iPhone or Android phone, or add a Cloud Android or Cloud iPhone [Lusor Phone](/phones/personal-vs-cloud) under **Phones**.
 
 ## Option 1: Lusor plugin on Dify Marketplace
@@ -46,8 +46,8 @@ Dify imports tools from remote Streamable HTTP MCP servers directly into Agent a
    - **Name**: `Lusor`
    - **Server Identifier**: `lusor` (choose a permanent lowercase identifier; Dify apps and exported DSL files reference tools by this identifier, and changing it later breaks existing apps)
 3. Choose an authentication mode:
-   - **Workspace API key (26 tools)**: open **Advanced Options**, then **Custom Headers**, and add header `Authorization` with value `Bearer <your-lusor-api-key>`.
-   - **Sign in with Lusor via OAuth (19 tools)**: leave **Custom Headers** empty and complete Dynamic Client Registration authorization with your Lusor account.
+   - **Workspace API key (27 tools)**: open **Advanced Options**, then **Custom Headers**, and add header `Authorization` with value `Bearer <your-lusor-api-key>`.
+   - **Sign in with Lusor via OAuth (20 tools)**: leave **Custom Headers** empty and complete Dynamic Client Registration authorization with your Lusor account.
 4. Under **Advanced Options**, increase the request timeout if your workflows run phone scrapes, multi-page crawls, or multi-step agent tasks.
 5. Save the server so Dify imports the `lusor_*` tool definitions.
 
@@ -128,7 +128,7 @@ def main(body: str) -> dict[str, str]:
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and 19 OAuth tools.
+    Review all 27 API-key MCP tools and 20 OAuth tools.
   </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Create workspace API keys and review header scoping rules.

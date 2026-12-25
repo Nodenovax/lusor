@@ -1,0 +1,63 @@
+---
+title: "AI 에이전트를 위한 문서"
+description: "코딩 에이전트나 AI 앱이 읽을 수 있는 형태로 Lusor 문서와 API 명세를 제공합니다."
+---
+
+AI 에이전트는 이 문서를 일반 텍스트로 읽을 때 가장 잘 이해합니다. 모든 페이지와 API 명세를 그 형태로 제공합니다.
+
+| 항목 | 위치 |
+| --- | --- |
+| 모든 문서 페이지의 인덱스 | `https://docs.lusor.ai/llms.txt` |
+| 문서 전체 텍스트를 하나의 파일로 | `https://docs.lusor.ai/llms-full.txt` |
+| 개별 페이지를 Markdown으로 | 페이지 주소에 `.md`를 붙입니다. 예: `https://docs.lusor.ai/quickstart.md` |
+| API 명세 (OpenAPI) | `https://api.lusor.ai/openapi.yaml` |
+
+모든 페이지 상단의 메뉴에서 Markdown으로 **Copy page**를 제공하며, ChatGPT나 Claude에서 페이지를 열 수도 있습니다.
+
+## 코딩 에이전트로 Lusor 설정하기
+
+Claude Code, Codex, Cursor 또는 다른 코딩 에이전트에 다음 프롬프트를 붙여넣습니다:
+
+```text Setup prompt
+Connect this agent to Lusor so it can use my phones.
+
+1. Read https://docs.lusor.ai/llms.txt to learn what Lusor does.
+2. Add the Lusor MCP server, https://mcp.lusor.ai/mcp, using this agent's own
+   command or config for remote MCP servers over HTTP. The setup pages for each
+   app are listed under "Build with AI" in that index.
+3. Start the Lusor sign-in and tell me when to finish it in my browser.
+4. When connected, list my Lusor phones to confirm it works.
+```
+
+에이전트는 워크스페이스 API 키로 API를 직접 호출할 수도 있습니다. [인증](/ko/authentication)과 [빠른 시작](/ko/quickstart)을 참고하세요.
+
+## Lusor 스킬 설치하기
+
+Lusor의 [Agent Skills](https://agentskills.io)는 코딩 에이전트가 MCP 도구를 사용하고 널리 쓰이는 휴대폰 앱에서 작업하는 방법을 알려줍니다. [github.com/lusor-ai/skills](https://github.com/lusor-ai/skills)에서 설치합니다:
+
+```bash
+npx skills add lusor-ai/skills
+```
+
+또는 Lusor의 [skillshare](https://github.com/runkids/skillshare) 허브를 추가해 핵심 스킬과 Kits를 탐색하고 설치할 수 있습니다:
+
+```bash
+skillshare hub add https://raw.githubusercontent.com/lusor-ai/lusor/main/skillshare-hub.json --label lusor
+skillshare search --hub lusor
+```
+
+Lusor App Skills는 모든 AI 에이전트나 MCP 클라이언트를 위해 앱의 화면을 설명하므로, App Intents 없이도 수정되지 않은 iPhone 및 Android 앱에서 오늘 바로 작동합니다. 이는 앱 개발자가 Siri AI 전용으로 번들로 제공하는 Apple의 Siri AI Developer Preview 앱 스킬과는 다릅니다. [Apple Siri AI App Skills vs Lusor App Skills](https://lusor.ai/blog/apple-app-skills-vs-lusor-app-skills)를 참고하세요.
+
+## 두 가지 연결 방법
+
+- **MCP 서버.** 앱이나 에이전트가 Lusor의 휴대폰 및 작업 도구를 받고 Lusor 계정으로 로그인합니다. [AI 앱 연결하기](/ko/connect)를 참고하세요.
+- **API.** 자체 코드가 API 키로 `https://api.lusor.ai/v1`을 호출합니다. Lusor를 제품이나 스크립트에 통합할 때 사용합니다.
+
+## 크레딧, 보너스, 파트너 프로그램
+
+Lusor는 유료 크레딧 팩, 선택적 온보딩 보너스, 승인된 크리에이터 크레딧, 현금 추천 수수료를 구분합니다:
+
+- **유료 크레딧 팩.** 2,500에서 500,000 크레딧까지 일회성, 만료 없는 팩을 구매하며, Free에서는 $5부터 시작합니다. [크레딧 팩](/ko/help/plans-and-credits#크레딧-팩)을 참고하세요.
+- **선택적 Social Credit Pack 보너스 크레딧.** Lusor 앱의 **Getting Started** 아래에 있는 5개의 선택적 소셜 작업에서 최대 총 650개의 선택적 보너스 크레딧을 받을 수 있으며, 여기에는 최대 325개의 즉시 크레딧이 포함됩니다 (650 더하기 325가 아니며, 이전에 받은 크레딧은 남은 양을 줄입니다): GitHub star (총 250, 즉시 125), X follow (총 100, 즉시 50), LinkedIn follow (총 100, 즉시 50), Lusor의 고정 게시물에 대한 LinkedIn like (총 100, 즉시 50, LinkedIn 페이지 팔로우와는 별개), YouTube subscribe (총 100, 즉시 50). 잔액이 0이면 휴대폰 인증에 양의 크레딧 잔액이 필요하므로 자격이 있는 즉시 작업을 먼저 완료하세요. 모든 소셜 작업은 엄격히 선택 사항이며 설정 중에 자동으로 실행되지 않습니다. 크레딧이 0인 워크스페이스에서 `GET /v1/billing/plan`은 자격이 있는 작업이 남아 있는 동안 이 제안을 `socialCreditPack`으로 반환하고, 남은 작업이 없으면 생략합니다. 이 보너스는 유료 크레딧 팩과 별개입니다.
+- **Ambassadors.** 승인된 월간 크리에이터 크레딧이며 현금이 아닙니다. Founding 50 Lusor Builders는 30일마다 하나의 자격 있는 공개 기여를 게시합니다. 등급은 월 25,000 크레딧의 Ambassador, 월 50,000 크레딧의 Lead (3개월 활성 후 자격이 생기며 자동이 아님), 초대 전용으로 월 100,000 크레딧의 Fellow입니다. [Ambassadors and Affiliates](/ko/ambassadors-and-affiliates)를 참고하세요.
+- **Affiliates.** 크레딧 보너스가 아닌 현금 추천 수수료입니다. 추천한 고객의 결제 금액에서 12개월 동안 15%를 받습니다. [Ambassadors and Affiliates](/ko/ambassadors-and-affiliates)를 참고하세요.

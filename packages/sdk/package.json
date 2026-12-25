@@ -1,6 +1,6 @@
 {
   "name": "@lusor/sdk",
-  "version": "2.1.0",
+  "version": "2.3.0",
   "description": "TypeScript client for the Lusor API. Scrape, crawl and interact with mobile app data on iOS and Android devices.",
   "homepage": "https://docs.lusor.ai",
   "bugs": {

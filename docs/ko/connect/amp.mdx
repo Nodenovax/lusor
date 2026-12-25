@@ -1,0 +1,100 @@
+---
+title: "Amp"
+description: "amp mcp add, settings.json의 amp.mcpServers, 또는 orb용 amp mcp remote add로 Lusor를 Amp에 추가합니다."
+---
+
+Amp는 자동 브라우저 OAuth(Client ID Metadata Documents 또는 Dynamic Client Registration 사용) 또는 `${VAR_NAME}` Bearer 헤더로 원격 Streamable HTTP MCP 서버에 연결합니다. `~/.config/amp/settings.json` 또는 `.amp/settings.json`에서 Lusor를 로컬로 구성하거나, Amp orb와 runner를 위해 `ampcode.com`에 원격 정의를 등록하세요.
+
+## 사전 요구 사항
+
+- [Amp](https://ampcode.com) CLI 또는 에디터 확장이 설치되어 있어야 합니다.
+- [app.lusor.ai](https://app.lusor.ai)에 Lusor 계정이 있고, iPhone, Android phone, 또는 Lusor Phone이 하나 이상 연결되어 있어야 합니다.
+
+## OAuth로 Lusor를 로컬에 추가하기
+
+로컬 Amp는 `amp.mcpServers`를 다음 순서로 로드합니다: `--mcp-config`, 워크스페이스 `.amp/settings.json`, 그다음 사용자 `~/.config/amp/settings.json`(Windows에서는 `%USERPROFILE%\.config\amp\settings.json`; `.jsonc`도 지원됩니다).
+
+<Steps>
+  <Step title="CLI 또는 settings.json으로 서버 추가하기">
+    터미널에서 명령 하나를 실행합니다:
+
+    ```bash
+    amp mcp add lusor https://mcp.lusor.ai/mcp
+    ```
+
+    또는 `~/.config/amp/settings.json`의 `amp.mcpServers` 아래에 `lusor`를 추가합니다:
+
+    ```json ~/.config/amp/settings.json
+    {
+      "amp.mcpServers": {
+        "lusor": {
+          "url": "https://mcp.lusor.ai/mcp"
+        }
+      }
+    }
+    ```
+  </Step>
+  <Step title="Lusor로 로그인하기">
+    Amp TUI를 시작합니다. Amp가 브라우저에서 Lusor의 OAuth 로그인 페이지를 자동으로 열고 선택한 워크스페이스에 연결합니다. OAuth 로그인은 20개의 도구를 노출합니다. `amp mcp oauth` 명령으로 로컬 OAuth 상태를 확인하거나 초기화할 수 있습니다.
+  </Step>
+  <Step title="크레딧이 들지 않는 읽기 전용 확인 시도하기">
+    Amp에서 이렇게 요청하세요: *"내 Lusor phone 목록을 보여주고 연결 상태를 확인해 줘."*
+
+    예상 결과: Amp가 앱을 열지 않고 크레딧 비용 없이 `lusor_list_phones`와 `lusor_check_connection`을 호출합니다.
+  </Step>
+  <Step title="읽기 전용 화면 읽기 시도하기">
+    Amp에 `app://settings/general/about` 같은 화면을 읽어 달라고 요청하세요(영어 iPhone Settings 경로이며, Android 또는 다른 언어에서는 보이는 경로로 바꾸세요). 다단계 에이전트 작업의 경우 원격 MCP `lusor_agent`는 `maxCredits`가 아니라 `max_duration_seconds`를 받고, 작업 `id`를 반환하며 이를 `lusor_agent_status`로 추적합니다.
+  </Step>
+</Steps>
+
+## API 키 또는 Amp orb 사용하기
+
+### 환경 변수 확장을 사용하는 로컬 API 키
+
+Amp는 프로세스 환경에서 `headers`의 `${LUSOR_API_KEY}`를 확장하므로 `settings.json`에 실제 키가 들어가지 않습니다. API 키로 인증하면 27개의 도구(로그인 도구 20개와 Lusor Phone 수명 주기 및 `/v1` API 도구 7개)가 노출됩니다:
+
+```json ~/.config/amp/settings.json
+{
+  "amp.mcpServers": {
+    "lusor": {
+      "url": "https://mcp.lusor.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${LUSOR_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+### Amp orb와 runner용 원격 MCP 정의
+
+`ampcode.com`에 Lusor를 등록하면 orb, runner, TUI 세션이 하나의 원격 서버 정의를 공유합니다. Amp는 bearer 토큰을 명령줄 인자가 아니라 파일 또는 stdin(`-`)에서 읽습니다:
+
+```bash
+# OAuth (20 tools)
+amp mcp remote add Lusor https://mcp.lusor.ai/mcp --auth oauth --personal
+amp mcp remote --personal login Lusor
+
+# Or API key read from a local file (27 tools)
+amp mcp remote add Lusor https://mcp.lusor.ai/mcp --auth bearer --bearer-token-file /path/to/lusor-key --personal
+```
+
+## Kits, App Skills, 로컬 CLI 추가하기
+
+Lusor의 오픈 소스 Kits와 App Skills를 설치하면 Amp가 검증된 모바일 앱 워크플로를 따릅니다:
+
+```bash
+npx skills add lusor-ai/lusor
+```
+
+Amp는 [Local CLI](/ko/core/local-cli) 명령(`npx lusor-ai`)을 로컬 Android phone(Wi-Fi `adb connect`와 Wireless Debugging, USB `adb`, 또는 Android Emulator), 로컬 iPhone(`--wda-url`로 WebDriverAgent를 실행하는 Xcode가 있는 Mac, USB `iproxy`, 또는 iOS Simulator), 또는 Lusor Cloud Phone에 대해 실행할 수도 있습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| `${LUSOR_API_KEY}`와 함께 `401 Unauthorized` | `LUSOR_API_KEY`가 Amp 환경에 export되지 않음 | Amp를 실행하기 전에 `LUSOR_API_KEY`를 export하거나, `headers`를 제거하고 브라우저 OAuth를 사용하세요. |
+| 워크스페이스 구성이 사용자 구성을 덮어씀 | `.amp/settings.json`이 다른 설정으로 `lusor` 항목을 정의함 | `--mcp-config`, `.amp/settings.json`, `~/.config/amp/settings.json`에서 중복된 `lusor` 항목을 확인하세요. |
+| 원격 orb가 Lusor에 연결할 수 없음 | `amp mcp remote add`가 아니라 로컬 `amp.mcpServers`에만 구성됨 | `amp mcp remote add Lusor https://mcp.lusor.ai/mcp --auth oauth --personal`로 Lusor를 등록하고 `amp mcp remote --personal login Lusor`를 실행하세요. |
+
+Lusor가 MCP를 통해 허용하는 내용은 [AI 앱 연결](/ko/connect)을 참고하세요.

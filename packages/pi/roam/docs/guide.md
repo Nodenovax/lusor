@@ -38,7 +38,7 @@ When `mode` is omitted, calls run locally if `wda_url`, a `local-` id, or a URL 
 
 Open **Live View** from the session side-pane menu to watch phones beside the conversation:
 
-- Active and paused Lusor Cloud runs (`agent`, `interact`, `scrape`, `crawl`, and `search`) appear with an embedded `https://app.lusor.ai` Live View iframe, an **Open in Lusor Dashboard** link, and a **Stop task** button. Idle Cloud phones link directly to the Lusor Dashboard.
+- Active and paused Lusor Cloud runs (`agent`, `interact`, `scrape`, `crawl`, and `search`) stream frames natively from the server into Live View, paint screenshots returned by `interact` and `scrape` calls, and retain the last visible frame when the task finishes. Cloud phones include **Refresh screen**, **Open in Lusor Dashboard**, and **Stop task** (while active).
 - Local Android Emulators, USB and Wi-Fi Android phones, booted macOS iOS Simulators, and WebDriverAgent iPhones appear in the phone picker and stream live while the pane is open.
 - Click a local Android or WebDriverAgent screen to tap, or use **Back** and **Home**. Booted iOS Simulators without WebDriverAgent show live screenshots in view-only mode.
 

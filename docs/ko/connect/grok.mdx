@@ -1,0 +1,93 @@
+---
+title: "Grok"
+description: "웹의 Grok, Grok Business 또는 Grok Build를 Lusor의 원격 MCP 서버를 통해 실제 iPhone, Android 휴대폰, Cloud iPhone(iOS 27) 또는 Cloud Android Lusor Phone에 연결하거나, Grok Build Cloud Agent VM 안에서 npx lusor-ai를 실행하세요."
+---
+
+웹의 Grok, Grok Business 및 Enterprise, 또는 Grok Build가 실제 iPhone, Android 휴대폰, Cloud iPhone(iOS 27), Cloud Android Lusor Phone을 제어하도록 하려면 `https://mcp.lusor.ai/mcp`를 커스텀 커넥터로 추가하거나 `grok mcp add --transport http lusor https://mcp.lusor.ai/mcp`를 실행하세요. Lusor OAuth로 로그인해 워크스페이스를 선택하면 디스크에 워크스페이스 API 키를 저장하지 않고도 Grok에 20개의 휴대폰 도구가 부여됩니다.
+
+커스텀 커넥터는 Free를 포함한 모든 Grok 요금제에서 사용할 수 있습니다. Business 및 Enterprise에서는 관리자가 먼저 팀을 위해 커넥터를 추가합니다.
+
+## 개인 요금제
+
+<Steps>
+  <Step title="커넥터 추가">
+    [grok.com/connectors](https://grok.com/connectors)로 이동해 **New Connector**, 그다음 **Custom**을 선택합니다.
+  </Step>
+  <Step title="URL 입력">
+    다음을 입력합니다.
+
+    ```
+    https://mcp.lusor.ai/mcp
+    ```
+  </Step>
+  <Step title="로그인">
+    Grok이 요청하면 Lusor에 로그인하고 워크스페이스를 선택합니다. 그러면 Grok에 Lusor의 도구가 표시됩니다.
+  </Step>
+  <Step title="사용해 보기">
+    Grok에게 *"내 Lusor 휴대폰 목록을 보여 줘."*라고 요청합니다.
+  </Step>
+</Steps>
+
+## Business 및 Enterprise
+
+팀 읽기/쓰기 권한이 있는 관리자가 [console.x.ai](https://console.x.ai)에 로그인해 팀을 선택하고 **Grok Business → Connectors**를 연 다음 **+ Add Connector**를 선택하고 **Other**를 골라 `https://mcp.lusor.ai/mcp`를 입력합니다. 그런 다음 구성원은 Grok의 **Connectors**에서 각자의 Lusor 계정을 연결합니다.
+
+## Grok Build(터미널)
+
+```bash
+grok mcp add --transport http lusor https://mcp.lusor.ai/mcp
+```
+
+Grok Build는 처음 연결할 때 Lusor 로그인을 엽니다. 열리지 않으면 세션에서 `/mcps`를 실행해 `lusor`를 선택하고 인증하세요. `--transport http`는 필수입니다. 이 옵션이 없으면 URL이 로컬 명령으로 처리됩니다. `grok mcp list`로 연결을 확인할 수 있습니다.
+
+## Grok Build Cloud Agents(macOS VM 및 Linux 중첩 가상화)
+
+Grok Build Cloud Agents는 Xcode와 iOS Simulator가 있는 베타 [macOS VM](https://docs.grok.com/build/agents-window/cloud-agent/macos#feature-support)과 Linux 중첩 KVM(`"virtualization": "nested"`, `/dev/kvm`) Android Emulator를 함께 실행합니다. 작업이 VM 내부의 시뮬레이터를 대상으로 하는지, 아니면 VM 외부의 실제 기기를 대상으로 하는지에 따라 Grok Build Cloud Agents를 Lusor와 두 가지 방식으로 조합할 수 있습니다.
+
+### Lusor MCP를 통한 실제 휴대폰 및 Cloud Phone
+
+시뮬레이터와 베타 macOS VM이 제공하지 못하는 기능이 워크플로에 필요할 때 Grok Build 에이전트가 페어링된 개인 휴대폰, Cloud iPhone(iOS 27), Cloud Android 휴대폰을 제어할 수 있도록 Lusor의 원격 MCP 서버를 추가하세요.
+
+```bash
+grok mcp add --transport http lusor https://mcp.lusor.ai/mcp
+```
+
+- **Apple 서비스 및 서드파티 앱.** iOS Simulator에는 App Store, 실제 Apple Account 로그인, iCloud, APNs 푸시 알림, App Attest, 서드파티 App Store 앱이 없습니다. Cloud iPhone(iOS 27)과 페어링된 실제 iPhone은 이를 지원합니다.
+- **7일을 넘는 지속 상태.** Grok Build macOS VM은 최대 수명이 7일이며, 절전하면 실행 중인 프로세스와 터미널 세션이 종료되고, 스냅샷과 파일을 보존하는 포크는 사용할 수 없습니다. Lusor Cloud Phone과 페어링된 개인 휴대폰은 실행 간에 설치된 앱과 로그인된 세션을 유지합니다.
+- **지역 IP 및 워크스페이스 정책.** Grok Build macOS VM은 "Allow all network access"가 필요하며 Privacy Mode, CMEK 또는 전용 배포를 사용하는 팀은 사용할 수 없습니다. Lusor Cloud Android와 Cloud iPhone은 선택한 국가에서 나가며, Cloud Android는 고정 IP와 자체 프록시도 지원합니다.
+
+### Grok Build VM 내부에서 로컬 `npx lusor-ai` 실행
+
+원시 스크린샷 클릭 대신 Grok Build VM 내부에서 구조화된 접근성 트리 읽기와 Playwright 스타일의 결정적 동작을 원한다면, 오픈소스 [Local CLI](/ko/core/local-cli)(`npx lusor-ai`)를 VM의 에뮬레이터나 시뮬레이터에 직접 실행하세요. 트리 읽기와 `--direct`, `--code` 턴에는 Lusor 계정도, 모델 API 키도 필요하지 않습니다.
+
+```bash
+# Linux Grok Build VM (nested KVM Android Emulator on adb)
+npx lusor-ai devices
+npx lusor-ai scrape app://settings --formats markdown
+npx lusor-ai interact app://settings --direct '{"type":"state"}'
+
+# macOS Grok Build VM (iOS Simulator with apps/ios-wda on port 8100)
+export LUSOR_WDA_URL="http://127.0.0.1:8100"
+npx lusor-ai devices --wda-url "$LUSOR_WDA_URL"
+npx lusor-ai scrape app://settings --wda-url "$LUSOR_WDA_URL" --formats markdown
+npx lusor-ai interact app://settings --wda-url "$LUSOR_WDA_URL" \
+  --code 'await page.getByText("General").tap()' --formats markdown
+```
+
+Lusor가 MCP를 통해 허용하는 내용은 [AI 앱 연결](/ko/connect)을, Cloud iPhone 및 Cloud Android에 대한 자세한 내용은 [내 휴대폰 vs Lusor Cloud Phone](/ko/phones/personal-vs-cloud)을 참고하세요.
+
+## FAQ
+
+### Grok에서 Lusor를 추가하려면 유료 요금제가 필요한가요?
+
+아니요. 커스텀 커넥터는 Free를 포함한 모든 개인 Grok 요금제에서 작동합니다. Business 및 Enterprise에서는 팀 읽기/쓰기 권한이 있는 관리자가 [console.x.ai](https://console.x.ai)에서 `https://mcp.lusor.ai/mcp`를 한 번 추가하면, 구성원이 각자의 Lusor 계정을 연결합니다.
+
+### Grok은 Lusor를 통해 어떤 휴대폰을 제어할 수 있나요?
+
+Grok은 연결된 워크스페이스의 모든 휴대폰을 제어합니다. [Lusor Launcher](/ko/help/connect-your-android)를 통해 페어링된 Android 12 이상 휴대폰, 컴퓨터 없이 [Lusor iPhone TestFlight 베타](/ko/help/install-the-iphone-app)에서 Wi-Fi로 페어링된 iOS 27 iPhone(Lusor 계정 필요), 전체 Xcode가 설치된 Apple silicon Mac에서 [Lusor Mac 앱](/ko/help/connect-your-iphone)을 통해 페어링된 iOS 17~26 iPhone, Cloud Android Lusor Phone(월 $40, 연간 결제 시 월 $32로 연 $384, 하드웨어 불필요), 또는 iOS 27의 Cloud iPhone(월 $150, 연간 결제 시 월 $120으로 연 $1,440, 첫 유료 Cloud iPhone에 만료되지 않는 10,000 크레딧 일회성 보너스 포함, 로컬 하드웨어 불필요)입니다.
+
+### Grok Build에서 `--transport http`가 필요한 이유는 무엇인가요?
+
+`--transport http`가 없으면 Grok Build는 `https://mcp.lusor.ai/mcp`를 원격 HTTP MCP 서버가 아니라 로컬 명령으로 해석합니다. `grok mcp list`로 서버 항목을 확인하거나, 세션에서 `/mcps`를 실행해 OAuth 로그인을 수동으로 시작하세요.
+
+Last updated: 2026-12-19

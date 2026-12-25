@@ -1,4 +1,7 @@
 import { delimiter } from "node:path";
+import { validateCloudBaseUrl } from "./live-tracker.ts";
+
+export { validateCloudBaseUrl };
 
 export const FOLLOWED_SHELL_VARS = ["LUSOR_API_KEY", "LUSOR_API_URL", "LUSOR_CLI_BIN", "PATH"] as const;
 
@@ -32,7 +35,7 @@ export class CloudConfigValidationError extends Error {
 }
 
 const FOLLOWED_SET: ReadonlySet<string> = new Set(FOLLOWED_SHELL_VARS);
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+const CLOUD_SHELL_VARS: ReadonlySet<FollowedShellVar> = new Set(["LUSOR_API_KEY", "LUSOR_API_URL"]);
 
 export function nonEmptyValue(value: string | null | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -57,34 +60,12 @@ export function mergePathStrings(...paths: readonly (string | undefined)[]): str
   return ordered.length > 0 ? ordered.join(delimiter) : undefined;
 }
 
-export function validateCloudBaseUrl(raw: string): string {
-  const trimmed = raw.trim();
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error("API URL must be a valid https:// URL or a loopback http:// URL.");
-  }
-  if (parsed.username !== "" || parsed.password !== "") {
-    throw new Error("API URL must not include embedded credentials.");
-  }
-  if (parsed.search !== "" || trimmed.includes("?") || parsed.hash !== "" || trimmed.includes("#")) {
-    throw new Error("API URL must not include a query string or fragment.");
-  }
-  const hostname = parsed.hostname.toLowerCase();
-  const allowedProtocol =
-    parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(hostname));
-  if (!allowedProtocol) {
-    throw new Error("API URL must use https:// (or http:// for localhost / 127.0.0.1 / [::1]).");
-  }
-  return parsed.toString().replace(/\/+$/, "");
-}
-
 export interface ShellEnvStore {
   changed(name: string, value: string | undefined): void;
   notFollowed(names: readonly string[]): void;
   snapshot(): Readonly<Partial<Record<FollowedShellVar, string>>>;
   revision(): number;
+  cloudRevision(): number;
   subscribe(listener: () => void): () => void;
 }
 
@@ -93,9 +74,11 @@ export function createShellEnvStore(): ShellEnvStore {
   const values = new Map<FollowedShellVar, string>();
   const listeners = new Set<() => void>();
   let rev = 0;
+  let cloudRev = 0;
 
-  const notify = (): void => {
+  const notify = (cloudChanged: boolean): void => {
     rev += 1;
+    if (cloudChanged) cloudRev += 1;
     for (const listener of listeners) listener();
   };
 
@@ -107,20 +90,24 @@ export function createShellEnvStore(): ShellEnvStore {
       if (normalized === undefined) {
         if (prev === undefined) return;
         values.delete(name);
-        notify();
+        notify(CLOUD_SHELL_VARS.has(name));
         return;
       }
       if (prev === normalized) return;
       values.set(name, normalized);
-      notify();
+      notify(CLOUD_SHELL_VARS.has(name));
     },
     notFollowed(names) {
       let updated = false;
+      let cloudUpdated = false;
       for (const name of names) {
         if (!isFollowedShellVar(name)) continue;
-        if (values.delete(name)) updated = true;
+        if (values.delete(name)) {
+          updated = true;
+          if (CLOUD_SHELL_VARS.has(name)) cloudUpdated = true;
+        }
       }
-      if (updated) notify();
+      if (updated) notify(cloudUpdated);
     },
     snapshot() {
       const out: Partial<Record<FollowedShellVar, string>> = {};
@@ -130,6 +117,9 @@ export function createShellEnvStore(): ShellEnvStore {
     revision() {
       return rev;
     },
+    cloudRevision() {
+      return cloudRev;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -137,6 +127,19 @@ export function createShellEnvStore(): ShellEnvStore {
       };
     },
   };
+}
+
+export function buildCloudConfigKey(args: {
+  readonly saved: StoredCloudConfig;
+  readonly cloudShellRevision: number;
+  readonly hasCloudApiKey: boolean;
+  readonly apiBaseUrl: string | null;
+}): string {
+  const savedToken = nonEmptyValue(args.saved.secretToken);
+  if (savedToken !== undefined) {
+    return `saved:${savedToken}|${nonEmptyValue(args.saved.baseUrl) ?? ""}|${args.apiBaseUrl ?? ""}`;
+  }
+  return `shell:${args.cloudShellRevision}|${args.hasCloudApiKey ? "1" : "0"}|${args.apiBaseUrl ?? ""}`;
 }
 
 export function describeCloudConfig(

@@ -1,0 +1,65 @@
+---
+title: "행 선택하기"
+description: "크롤이 얼마나 깊이 진행되고 어떤 행과 탭을 여는지: limit, maxDiscoveryDepth, includePaths, excludePaths."
+---
+
+크롤은 시작 페이지에서 한 번에 하나의 행 또는 탭을 통해 페이지를 엽니다. 다음 옵션은 크롤이 얼마나 멀리 가는지와 어떤 행을 여는지를 결정합니다.
+
+## 크롤이 얼마나 깊이 가는지
+
+| 옵션 | 기본값 | 의미 |
+| --- | --- | --- |
+| `limit` | `10` | 반환할 최대 페이지 수이며 시작 페이지를 포함합니다. `1` 이상의 정수. |
+| `maxDiscoveryDepth` | `2` | 시작 페이지에서 페이지를 열기까지의 단계 수, `0`에서 `2`까지. 행 또는 탭 하나가 한 단계입니다. |
+
+`maxDiscoveryDepth: 1`이면 크롤은 시작 페이지와 그 행과 탭이 여는 페이지를 읽습니다. `2`이면 각 탭의 행이 여는 페이지도 읽습니다. 행의 페이지는 자체적인 행을 위해 탐색되지 않으므로, 깊이 2는 탭을 통해서만 도달합니다. `0`은 시작 페이지만 읽습니다.
+
+앱 자체 주소에서는 탭이 먼저 오므로, 작은 `limit`으로도 앱의 주요 화면을 반환합니다. 크롤은 각 탭을 탭하고 그 페이지를 읽은 다음, 시작 페이지의 행을 열고, 그다음 깊이 2에서 각 탭의 행을 엽니다. 시작 페이지가 이미 있는 탭은 두 번 읽지 않습니다.
+
+크롤은 행과 탭을 따라갑니다. 다른 버튼은 따라가지 않습니다.
+
+## includePaths와 excludePaths로 행 선택하기
+
+`includePaths`와 `excludePaths`는 정규식 목록입니다. 각 정규식은 행이나 탭이 받게 될 주소의 경로와 대조됩니다. 예를 들어 `app://settings/general/shut-down`의 경우 `/general/shut-down`입니다. 일치는 경로의 처음 256자 내 어디에서든 시작할 수 있습니다.
+
+- `excludePaths` 패턴과 일치하는 행이나 탭은 열리지 않고 반환되지도 않습니다.
+- `includePaths`를 사용하면 그 패턴 중 하나와 일치하는 행이나 탭만 열립니다.
+- 시작 페이지는 항상 읽힙니다. 제외된 탭은 행을 위해 탐색되지도 않습니다.
+- 제외된 행은 페이지도 오류도 아니지만, 그 이름은 시작 페이지의 Markdown에 여전히 나타날 수 있습니다.
+
+<Warning>
+`includePaths`나 `excludePaths`가 없으면 크롤은 모든 행을 엽니다. 여기에는 탭할 때 동작하는 행도 포함됩니다. 전화를 거는 전화번호, Shut Down, Sign Out, 결제 행 등입니다. 크롤은 행의 문구로 판단하지 않습니다. 해당 행은 직접 제외하세요.
+</Warning>
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/crawl \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "app://settings",
+    "excludePaths": ["general/shut-down", "general/transfer-or-reset.*"]
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+await lusor.crawl("app://settings", {
+  excludePaths: ["general/shut-down", "general/transfer-or-reset.*"],
+});
+```
+
+</CodeGroup>
+
+패턴은 RE2 구문을 사용하며, lookaround나 역참조가 없으므로 어떤 패턴도 크롤을 지연시킬 수 없습니다. 다음의 경우 휴대폰이 선택되기 전에 요청이 `400 bad_request`로 거부됩니다:
+
+- 항목이 RE2가 허용하는 정규식이 아닌 경우
+- 패턴 하나가 256자를 초과하는 경우
+- 두 목록을 합쳐 1,024자를 초과하는 경우
+- 두 목록을 합쳐 1,000개를 초과하는 RE2 명령으로 컴파일되거나, 반복 횟수로 인해 약 64,000개를 넘어 확장될 수 있는 경우
+
+한 페이지에서 이름이 같은 두 행은 같은 주소를 받으므로, 패턴은 둘 다 제외하거나 둘 다 제외하지 않습니다.

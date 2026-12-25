@@ -1,0 +1,160 @@
+---
+title: "Clay"
+description: "저장된 헤더 자격 증명과 작업 ID 폴링을 사용해 Clay HTTP API 보강 컬럼에서 Lusor /v1/scrape 및 /v1/search를 호출합니다."
+---
+
+Clay 테이블을 Clay의 기본 **HTTP API** 보강 컬럼으로 실제 모바일 앱 데이터로 채웁니다. `POST /v1/scrape`와 `POST /v1/search`는 비동기 폰 작업을 실행하므로, 각 Clay 테이블은 두 개의 HTTP API 컬럼을 사용합니다. `POST` 컬럼이 작업을 시작하고 `id`를 저장하며, 두 번째 `GET` 컬럼이 해당 `id`로 일치하는 상태 라우트를 조회합니다.
+
+## 사전 준비
+
+- **Clay 워크스페이스**와 **HTTP API** 보강 컬럼 접근 권한.
+- **Lusor 워크스페이스 API 키.** [Lusor 앱](https://app.lusor.ai)의 **Settings**, **API Keys**에서 키를 생성합니다. 키는 `lusor_`로 시작하며 한 번만 표시됩니다. [Authentication](/ko/authentication)을 참고하세요.
+- **연결된 폰.** 본인의 iPhone 또는 Android 폰을 페어링하거나, **Phones**에서 호스팅 [Lusor Cloud Phone](/ko/phones/personal-vs-cloud)(Cloud Android 또는 Cloud iPhone)을 추가합니다. 폰이 하나뿐인 워크스페이스는 `device`를 생략하면 해당 폰을 사용합니다. 워크스페이스에 폰이 두 개 이상 있으면 `GET /v1/devices`에서 id를 읽어 모든 `POST` 요청 본문에 `"device"`를 포함하세요.
+- **호스팅 비디오 사용 가능 여부(`/v1/search` 및 `video` 스크레이프).** `POST /v1/scrape`(`markdown`, `json`, `screenshot`)는 일반 제공됩니다. `POST /v1/search`(`tiktok`, `instagram`, `youtube`의 숏폼 비디오 검색)와 호스팅 `video` 스크레이프는 활성화된 워크스페이스에서만 사용할 수 있습니다(다른 워크스페이스는 `400 unsupported_format`을 받습니다). `/v1/search`는 모바일 비디오 검색이며, 개방형 인물 검색이나 웹 검색이 아닙니다.
+
+## 1. HTTP API (Headers) 계정에 API 키 저장
+
+Lusor API 키를 테이블 셀이나 컬럼의 수동 **Headers** 입력란에 붙여넣지 말고, Clay의 암호화된 워크스페이스 헤더 계정에 한 번 저장하세요. 수동 **Headers** 필드에 입력한 자격 증명은 해당 컬럼을 볼 수 있는 누구에게나 평문으로 보이며, 테이블 행 안에 넣은 키는 내보내기와 수식을 통해 유출될 위험이 있습니다.
+
+1. Clay 테이블을 열고 **Add enrichment**를 클릭한 다음 **HTTP API**를 선택합니다.
+2. **Configure** 탭으로 전환합니다.
+3. **Select header account** 드롭다운을 열고 **+ Add account**를 클릭합니다.
+4. **API Request Headers** 아래에 한 쌍을 추가합니다.
+   - **Key**: `X-Api-Key`
+   - **Value**: `lusor_...` 워크스페이스 API 키
+5. 계정 이름을 지정하고(예: `Lusor API Key`) **Save**를 클릭합니다.
+6. 모든 Lusor `POST` 및 `GET` 컬럼의 **Select header account**에서 `Lusor API Key`를 선택합니다. 나중에 **Settings**, **Connections**에서 계정을 교체하거나 관리할 수 있습니다.
+
+## 2. 컬럼을 구성하기 전에 Auto-run 끄기
+
+승인된 `POST /v1/scrape` 및 `POST /v1/search` 시작은 실제 폰 작업을 실행하며, 작업이 실행되면 Lusor 크레딧 또는 Lusor Phone 분이 청구됩니다. 구성 중 실수로 테이블 전체에 비용이 발생하지 않도록 하세요.
+
+1. 테이블 툴바에서 **Auto-run**을 끄거나(꺼져 있으면 **Manual**로 표시됨), 각 보강 컬럼의 **Run settings**에서 끕니다.
+2. **Run settings**에서 **Add run condition**을 클릭하고 **Only run if** 수식을 설정해, 필수 입력 컬럼이 비어 있지 않을 때만 `POST` 컬럼이 실행되고 저장된 작업 ID 컬럼이 비어 있지 않을 때만 `GET` 컬럼이 실행되도록 합니다.
+3. 동적 컬럼을 연결하거나 더 많은 행을 실행하기 전에, 리터럴 예시로 **1 row**에서 먼저 **Test**를 클릭합니다.
+4. 배치 크기를 폰 수에 맞게 유지하세요. 각 폰은 한 번에 하나의 작업을 실행하며, 추가 `scrape` 및 `search` 작업을 폰별로 최대 15분(`processing`)까지 대기열에 넣고, 대기열 작업은 `queue_expired`로 비용 없이 만료됩니다. 일시 중지된 폰은 대기열에 넣지 않으며 `409 device_paused`를 반환합니다.
+
+## 3. 컬럼 1: 작업 시작(`POST`)
+
+**HTTP API** 보강 컬럼을 추가하고 **Configure**로 전환한 뒤, 저장한 `Lusor API Key` 헤더 계정을 선택하고 **Remove empty fields from request**를 **ON**으로 설정해 빈 선택 필드(예: 선택적 `device` 또는 `limit`)가 빈 문자열이나 `null`로 전송되지 않고 생략되도록 합니다. 필수 입력(스크레이프의 `url`, 검색의 `query`와 `app`)은 **Only run if**로 제한하세요.
+
+**동적 Clay 셀 삽입 방법:** JSON **Body**에 리터럴 `/Column Name` 텍스트를 붙여넣지 마세요. 먼저 유효한 리터럴 JSON 본문을 붙여넣은 다음, 리터럴 값을 선택하고 Clay 편집기 안에서 `/`를 입력한 뒤 Clay의 드롭다운 선택기에서 컬럼을 고릅니다. 문자열 컬럼 pill은 큰따옴표로 감싸고 숫자 컬럼 pill은 따옴표 없이 두세요.
+
+### 패턴 A: 앱 화면 스크레이프(`POST /v1/scrape`)
+
+- **Method**: `POST`
+- **Endpoint**: `https://api.lusor.ai/v1/scrape`
+- **필수 필드**: `url`(`app://` 주소, 또는 Android에서는 `https://` 웹 URL). 선택 필드에는 `formats`(기본값 `["markdown"]`), `maxScreens`(`1`~`50`, 기본값 `10`), `freshLaunch`, `read`(기본값 `"hybrid"` 또는 `"screen"`; `"tree"`는 `400 bad_request` 반환), `device`(워크스페이스에 폰이 두 개 이상일 때만 필요)가 있습니다.
+- **리터럴 테스트 본문(영어 iPhone 예시):** `app://settings/general/about`은 영어 iPhone에서 Settings를 엽니다. 리터럴 `app://` 경로는 해당 폰의 플랫폼과 언어에서 보이는 화면 제목과 일치하므로, Android나 다른 언어에서는 폰에 보이는 경로로 대체하세요(예: Android Settings에 "About phone"이 표시되는 경우 `app://settings/about-phone`). 1행을 테스트한 후 Clay의 `/` 컬럼 선택기로 `url` 문자열을 교체하세요.
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": ["markdown"]
+}
+```
+
+화면에서 바로 페이지 검증된 필드를 가져오려면 `formats`에 `json` 형식 스키마를 포함하세요([Extract fields as JSON](/ko/core/scrape/json) 참고). 위와 같이 `app://settings/general/about`은 영어 iPhone 경로이므로, Android나 다른 언어에서는 폰에 보이는 경로로 대체하세요.
+
+```json
+{
+  "url": "app://settings/general/about",
+  "formats": [
+    "markdown",
+    {
+      "type": "json",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "price": { "type": "string" }
+        }
+      }
+    }
+  ]
+}
+```
+
+워크스페이스에 폰이 두 개 이상이면 `Phone ID` 컬럼에 Clay의 `/` 선택기를 사용해 `"device"`를 추가하세요. 선택 사항: `Idempotency-Key` 헤더(최대 256자)는 보존 기간 내의 실수로 인한 중복 `POST` 재시도를 중복 제거하는 데 도움이 되지만 영구적이지 않습니다. 폴링 중에 `POST` 컬럼을 다시 실행하는 용도로 `Idempotency-Key`에 의존하지 마세요.
+
+승인된 `POST /v1/scrape`는 HTTP `202`와 작업 `id`(녹화 중이고 사용 가능한 경우 `liveViewUrl` 포함)로 응답합니다(동기 라우트인 `POST /v1/map`은 HTTP `200`을 반환하고, 거부된 시작은 `4xx`를 반환합니다).
+
+```json
+{
+  "id": "3f6c1e0a-...",
+  "liveViewUrl": "https://..."
+}
+```
+
+응답에서 `id`를 별도 테이블 컬럼(예: `Scrape Task ID`)으로 매핑하세요.
+
+### 패턴 B: 모바일 비디오 검색(`POST /v1/search`, 활성화된 워크스페이스)
+
+`/v1/search`는 호스팅 비디오 검색이 활성화된 워크스페이스에서만 사용해, 키워드 쿼리와 일치하는 숏폼 비디오를 `tiktok`, `instagram`, `youtube`에서 검색합니다.
+
+- **Method**: `POST`
+- **Endpoint**: `https://api.lusor.ai/v1/search`
+- **필수 필드**: `query`(`1`~`200`자)와 `app`(`tiktok`, `instagram`, `youtube`, 또는 해당 패키지/번들 id). 선택 필드에는 `format`(기본값 `"video"`), `limit`(정수 `>= 1`, 기본값 `10`; 테스트 시 `1`로 시작), `maxSecondsPerVideo`, `captureCaptions`, `freshLaunch`, `read`, `device`(워크스페이스에 폰이 두 개 이상일 때만 필요)가 있습니다.
+- **리터럴 테스트 본문**(저비용 첫 행 테스트를 위해 `"limit": 1` 사용; 문자열 pill은 따옴표로 감싸고 숫자 `limit` pill은 따옴표 없이 Clay의 `/` 컬럼 선택기로 값을 교체):
+
+```json
+{
+  "query": "coffee grinder",
+  "app": "tiktok",
+  "format": "video",
+  "limit": 1
+}
+```
+
+승인된 `POST /v1/search`는 `{ "id": "..." }`(선택적 `liveViewUrl` 포함)와 함께 HTTP `202`를 반환합니다. `id`를 별도 컬럼(예: `Search Task ID`)으로 매핑하세요.
+
+## 4. 컬럼 2: 작업 ID로 결과 조회(`GET`)
+
+동일한 저장 `Lusor API Key` 헤더 계정을 사용해 두 번째 **HTTP API** 보강 컬럼을 추가합니다.
+
+- **Method**: `GET`
+- **Endpoint**:
+  - 스크레이프 작업: `https://api.lusor.ai/v1/scrape/`를 입력한 다음 Endpoint 편집기에서 `/`를 입력하고 Clay 선택기에서 `Scrape Task ID` 컬럼을 고릅니다.
+  - 검색 작업: `https://api.lusor.ai/v1/search/`를 입력한 다음 Endpoint 편집기에서 `/`를 입력하고 Clay 선택기에서 `Search Task ID` 컬럼을 고릅니다.
+- **Run settings, Only run if**: 저장된 작업 ID 컬럼이 비어 있지 않도록 요구합니다.
+
+### `processing`, `completed`, `failed` 처리
+
+결과 컬럼과 함께 `status`와 `error`를 항상 보이는 컬럼으로 매핑하세요.
+
+| `status` | 의미 | Clay에서 할 일 |
+| --- | --- | --- |
+| `processing` | 작업이 폰에 대기 중이거나, 실행 중이거나, 결과를 기록 중입니다. | 몇 초 기다린 후 `status`가 `processing`인 행에 대해 **이 GET 컬럼만** 다시 실행하세요. 새 작업을 시작하고 다시 청구될 수 있는 `POST` 컬럼은 절대 다시 실행하지 마세요. |
+| `completed` | 첫 `completed` 조회에서 결과가 준비되었습니다. | 필드를 컬럼으로 매핑합니다: `/v1/scrape/{id}`의 경우 `markdown`, `json.<field>`, `screenshot`, `metadata.url`, `metadata.unverified`(`json` 필드가 확인되지 않은 경우에만 존재), `metadata.creditsUsed`; `/v1/search/{id}`의 경우 `videos[0].handle`(표시 이름만 보여주는 TikTok 같은 피드에서는 `null`일 수 있음), `videos[0].displayName`, `videos[0].caption`, `videos[0].likes`, `videos[0].comments`, `videos[0].transcript`, `recordingUrl`(동일한 `X-Api-Key`로 가져오기), `warning`. |
+| `failed` 또는 `cancelled` | 작업이 완료되지 않고 종료되었습니다. | `error`(`error.split(":")[0]`이 코드이며, 예: `app_not_installed`, `step_failed`, `queue_expired`, `unsupported_format`)와 선택적 `metadata.creditsUsed`를 확인하세요. 수동으로 `POST`를 다시 실행하기 전에 입력을 수정하세요. |
+
+`GET /v1/scrape/{id}` 또는 `GET /v1/search/{id}`가 `result_unavailable`과 함께 HTTP `503`을 반환하면, 실행은 완료되었지만 현재 저장된 결과가 없는 것입니다. 테이블 전체에 `POST`를 다시 실행하지 말고 세션을 다시 확인하거나 의도적으로 새 실행을 시작하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| Clay에서 `400 Body parse error` | 선택기 pill 대신 리터럴 `/Column` 텍스트를 붙여넣음, 따옴표 없는 문자열 pill, 누락된 쉼표, 또는 숨겨진 문자 | 유효한 JSON에서 시작하고, Clay 편집기에서 `/`를 입력해 컬럼 pill을 삽입하고, 문자열 pill은 따옴표로 감싸고 숫자 pill은 따옴표 없이 두며, **Remove empty fields from request**를 활성화하세요. |
+| `401 unauthenticated` 또는 `invalid_api_key` | 헤더 계정을 선택하지 않았거나 키가 잘못됨 | `POST`와 `GET` 컬럼 모두에서 저장한 `HTTP API (Headers)` 계정(`X-Api-Key`)을 선택하세요. |
+| `400 device_required`, `no_device`, 또는 `unknown_device` | 워크스페이스에 폰이 여러 개인데 `device`가 없음, 폰이 없음, 또는 잘못된 폰 id를 받음 | `GET /v1/devices`에서 대상 폰 id를 읽고 `Phone ID` 컬럼에 Clay의 `/` 선택기로 `"device"`를 추가하세요. |
+| `409 device_paused` | 대상 폰이 일시 중지되어 작업을 대기열에 넣지 않음 | 행을 실행하기 전에 Lusor 앱에서 또는 `PATCH /v1/devices/{deviceId}`에 `{"paused": false}`로 폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않았거나 `format`이 `video`가 아님 | 워크스페이스에서 호스팅 비디오 검색이 활성화되어 있는지 확인하고, `app`을 `tiktok`, `instagram`, `youtube`로 설정해 `"format": "video"`를 전송하세요. |
+| 중복 실행 또는 추가 비용 | 편집 중 Auto-run이 실행되었거나 폴링 중 `POST` 컬럼이 다시 실행됨 | 구성 중에는 **Auto-run**을 끄고, **Only run if** 조건을 추가하고, 1행에서 테스트하며, `status`가 `processing`인 동안에는 `GET` 상태 컬럼만 재시도하세요. |
+| `queue_expired` | 한 폰에서 한 번에 너무 많은 행이 실행되어 15분 이상 대기함 | 폰별로 더 작은 배치를 실행하거나 여러 연결된 폰에 행을 분산하세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="인증" icon="key" href="/ko/authentication">
+    워크스페이스 API 키를 생성하고 헤더 인증을 관리합니다.
+  </Card>
+  <Card title="스크레이프" icon="file-lines" href="/ko/core/scrape">
+    /v1/scrape의 전체 옵션, app:// 주소, 상태 코드를 확인합니다.
+  </Card>
+  <Card title="비디오 스크레이핑" icon="film" href="/ko/core/video-scraping">
+    호스팅 비디오 검색과 로컬 대 클라우드 비디오 기능에 대한 세부 정보입니다.
+  </Card>
+  <Card title="안전 및 사람 승인" icon="shield" href="/ko/core/safety-and-human-approvals">
+    비용 제어, Vault 경계, 폰 안전 제한을 검토합니다.
+  </Card>
+</CardGroup>

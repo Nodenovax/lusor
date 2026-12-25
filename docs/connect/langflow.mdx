@@ -3,7 +3,7 @@ title: "Langflow"
 description: "Connect Langflow agents and flows to Lusor today through the built-in MCP Tools component (HTTP/SSE) at https://mcp.lusor.ai/mcp or the API Request component."
 ---
 
-Give Langflow Agents and visual flows real iPhone and Android app control today with zero custom package installs. Use Langflow's built-in **MCP Tools** component over Streamable HTTP (listed as **HTTP/SSE** in Langflow) to expose all 26 Lusor workspace API-key tools, or call `https://api.lusor.ai/v1/*` directly from Langflow's built-in **API Request** component or custom Python components.
+Give Langflow Agents and visual flows real iPhone and Android app control today with zero custom package installs. Use Langflow's built-in **MCP Tools** component over Streamable HTTP (listed as **HTTP/SSE** in Langflow) to expose all 27 Lusor workspace API-key tools, or call `https://api.lusor.ai/v1/*` directly from Langflow's built-in **API Request** component or custom Python components.
 
 <Note>
 Dedicated Lusor Langflow components are not yet published on PyPI. Connect Langflow Cloud, Desktop, or self-hosted instances today using Langflow's built-in **MCP Tools** and **API Request** components.
@@ -42,13 +42,13 @@ Bearer lusor_...
    - **Name**: `lusor`
    - **URL**: `https://mcp.lusor.ai/mcp`
    - **Headers**: key `Authorization`, value `LUSOR_BEARER_TOKEN` (the exact Global Variable name)
-4. Click **Add Server** (or **Create Server**). Langflow connects with your API key and reports **26 tools** (OAuth connections on remote MCP expose **19 tools**).
+4. Click **Add Server** (or **Create Server**). Langflow connects with your API key and reports **27 tools** (OAuth connections on remote MCP expose **20 tools**).
 
 ### 3. Wire `MCP Tools` in Tool Mode to an Agent and verify
 
 1. Drag the **MCP Tools** component (or the registered `lusor` server) onto your canvas and choose `lusor` as the MCP server.
 2. Enable **Tool Mode** in the component header menu.
-3. Leave **Tool** blank to expose all 26 tools to the Agent, or pick one specific tool (such as `lusor_list_phones` or `lusor_scrape`).
+3. Leave **Tool** blank to expose all 27 tools to the Agent, or pick one specific tool (such as `lusor_list_phones` or `lusor_scrape`).
 4. Connect the **Toolset** output port to your **Agent** component's **Tools** input port.
 5. Open **Playground** and start with a zero-credit read-only check:
 
@@ -112,7 +112,7 @@ For `POST /v1/interact` `direct` actions, use 0-based addressing only: snapshot 
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools and 26 API-key tools on the Lusor MCP server.
+    Review all 20 OAuth tools and 27 API-key tools on the Lusor MCP server.
   </Card>
   <Card title="Authentication" icon="key" href="/authentication">
     Create workspace API keys and review header and workspace scoping rules.

@@ -1,0 +1,76 @@
+---
+title: "세션 중지"
+description: "시작된 세션을 중지하거나, 아직 대기 중인 턴 또는 메시지를 철회합니다."
+---
+
+어떤 호출을 사용할지는 작업이 이미 시작되었는지에 따라 달라집니다.
+
+| 상황 | 호출 |
+| --- | --- |
+| 세션이 작업 중이거나 답변을 기다리는 중 | `POST /v1/sessions/{id}/stop` |
+| 턴이 시작되기를 기다리는 중 | `POST /v1/agents/{id}/turns/{sessionId}/cancel` |
+| 턴이 에이전트의 이전 턴 뒤에서 대기 중이거나, 후속 메시지가 세션의 현재 실행 뒤에서 대기 중 | `DELETE /v1/sessions/{id}/queue/{invocationId}` |
+
+## 시작된 세션 중지
+
+<CodeGroup>
+
+```bash cURL
+curl -X POST https://api.lusor.ai/v1/sessions/<session id>/stop \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+```python Python
+import os, requests
+
+r = requests.post(
+    "https://api.lusor.ai/v1/sessions/<session id>/stop",
+    headers={"X-Api-Key": os.environ["LUSOR_API_KEY"]},
+)
+print(r.json())
+```
+
+```javascript Node.js
+const res = await fetch("https://api.lusor.ai/v1/sessions/<session id>/stop", {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.LUSOR_API_KEY },
+});
+console.log(await res.json());
+```
+
+</CodeGroup>
+
+```json Response
+{ "ok": true, "status": "stopping", "sessionId": "mobile_use_9c2e…" }
+```
+
+에이전트가 중지되고 세션은 `cancelled` 상태로 종료됩니다. 중지는 반복해도 안전합니다. 세션이 중지된 후에는 추가 호출이 `status: "noop"`을 반환합니다. `awaiting_human`에서 일시 중지된 세션도 같은 방식으로 중지할 수 있습니다.
+
+에이전트 없이 시작된 중지된 세션은 여전히 [후속 메시지](/ko/agents/follow-up-messages)를 받을 수 있습니다. 턴을 중지한 후 에이전트에게 다음 작업을 주려면 [새 턴을 보내세요](/ko/agents/send-a-turn).
+
+## 대기 중인 턴 철회
+
+에이전트가 이전 턴을 처리하는 동안 턴은 대기합니다(`queued: true`). 시작되기 전에 철회하려면:
+
+```bash
+curl -X POST https://api.lusor.ai/v1/agents/<agent id>/turns/<session id>/cancel \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+| 응답 | 의미 |
+| --- | --- |
+| `200`, `cancelled: true` | 턴이 철회되었습니다. 절대 시작되지 않습니다. |
+| `200`, `cancelled: false` | 턴이 이미 완료되었습니다. 변경된 사항이 없습니다. |
+| `400` | 턴이 이미 시작되었습니다. 대신 `POST /v1/sessions/{id}/stop`으로 세션을 중지하세요. |
+| `409` | 취소가 아직 처리 중입니다. 잠시 후 다시 시도하세요. |
+
+## 대기 중인 메시지 철회
+
+세션이 아직 작업 중일 때 보낸 [후속 메시지](/ko/agents/follow-up-messages)는 그 뒤에서 대기하며, 응답에는 `queued: true`와 `invocationId`가 포함됩니다. 대기 중인 턴의 응답에도 `invocationId`가 포함됩니다. 시작되기 전에 둘 중 하나를 철회하려면:
+
+```bash
+curl -X DELETE https://api.lusor.ai/v1/sessions/<session id>/queue/<invocation id> \
+  -H "X-Api-Key: $LUSOR_API_KEY"
+```
+
+이 호출은 반복해도 안전합니다. 이미 철회된 항목을 다시 철회하면 `alreadyCancelled: true`를 반환합니다. 알 수 없는 `invocationId`는 `404`를 반환합니다.

@@ -1,10 +1,43 @@
 # Changelog
 
+## [0.2.9] (2026-12-25)
+
+### Added
+
+- Added iPhone `fill` support for native `XCUIElementTypePickerWheel` controls via WebDriverAgent `set_value`. [#94](https://github.com/lusor-ai/lusor/pull/94) by [@pavel-zolotov](https://github.com/pavel-zolotov).
+
+### Security
+
+- Added a hybrid send guard with an explicit `irreversible` flag, an 8-language backstop, a local BYOK confirmation checker, and a user-confirmed single-use screen-scoped send override.
+
+## [0.2.8] (2026-12-25)
+
+### Added
+
+- Added `lusor skills list` and `lusor skills install` with `--lang en|ko` (defaulting to `en`, normalizing `en-*` and `ko-*` tags) for single-language skill installs (`SKILL.ko.md` installed as `SKILL.md`, translated `references/*.ko.md` replacing English counterparts, per-skill English fallback, clean `en` and `ko` switching, bounded downloads, and target confinement checks).
+- Added `--lang en|ko` on local `lusor run` and `lusor interact` commands (forwarded through `LUSOR_SKILL_LANG`, normalized cleanly, and refused with exit code 2 on invalid values or with `--cloud`).
+
+### Security
+
+- Updated local destination checks (`send-guard`) to inspect enclosing clickable controls, sibling chip labels, and multi-word labelled icon buttons so suggested-reply chips trigger destination verification. Reported by [@dprolificanthropos](https://github.com/dprolificanthropos).
+
+### Fixed
+
+- Fixed concurrent test flakes in the local Android `adb` test suite on macOS and Linux Bash.
+
+## [0.2.7]
+
+- Added local Android Korean Hangul and full Unicode typing over `adb` via an embedded MIT clipboard helper and `KEYCODE_PASTE`, keeping pure ASCII on the fast `input text` path. Unicode `type_secret` inputs are marked `EXTRA_IS_SENSITIVE` on Android 13+ so system UI hides clipboard previews, then cleared after pasting.
+- Refreshed Android `wm size` dynamically on every screen capture so foldable phones (such as Galaxy Z Fold and Flip) update display bounds mid-run without clipping elements.
+- Added 9 Korean app names (Baemin, CatchTable, Coupang, KakaoMap, KakaoTalk, KORAIL, Naver, Naver Map, Olive Young) to `@lusor/format`.
+- Updated lusor doctor to show different recovery steps for offline Android devices, missing USB permissions and pending authorization. [#87](https://github.com/lusor-ai/lusor/pull/87) by [@leonhelfinger](https://github.com/leonhelfinger).
+
 ## [0.2.6]
 
 - Switched `lusor-ai`, `@lusor/local`, and `@lusor/agent-service` from `AGPL-3.0-only` to the MIT License.
 - Added `--code-file <path>` (including `-` for stdin) to `lusor interact` so multi-line `page.*` scripts run reliably on Windows and POSIX shells without quoting issues, and documented direct-action vs snapshot field names.
-- Preserved Android `uiautomator` XML nodes whose attributes use single quotes and parsed `drawing-order` on Android 16+ for accurate overlap visibility checks.
+- Fixed Android screen reads that skipped elements with single-quoted XML attributes. [#71](https://github.com/lusor-ai/lusor/pull/71) by [@kaustumbh7](https://github.com/kaustumbh7).
+- Added Android 16 drawing order to local screen reads so Lusor can compare overlapping controls. [#77](https://github.com/lusor-ai/lusor/pull/77) by [@kaustumbh7](https://github.com/kaustumbh7).
 
 ## [0.2.5]
 

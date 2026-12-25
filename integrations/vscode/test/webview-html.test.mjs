@@ -485,3 +485,104 @@ test('webview blocks pointer taps/swipes and disables control buttons while busy
   assert.equal(posted.length, 1);
   assert.equal(posted[0].type, 'tap');
 });
+
+test('webview switches directly to Live Stream when initial ready receives liveView(switchToStream: true) first', () => {
+  const html = renderLiveViewHtml({
+    nonce: NONCE,
+    webBaseUrl: 'https://app.lusor.ai',
+    initialState: {
+      deviceId: 'dev-1',
+      deviceName: 'Cloud Pixel',
+      category: 'cloud_android',
+      categoryLabel: 'Cloud Android',
+      platform: 'android',
+      status: 'busy',
+      statusLabel: 'Busy',
+      mode: 'direct',
+      liveViewUrl: null,
+      screenshotSrc: null,
+      screenWidth: null,
+      screenHeight: null,
+      sessionId: null,
+    },
+  });
+
+  const scriptMatch = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createMockElement(id));
+    return elements.get(id);
+  };
+
+  const messageListeners = [];
+  const posted = [];
+  const win = {
+    origin: 'vscode-webview://test-host-origin',
+    frames: [],
+    addEventListener(type, fn) {
+      if (type === 'message') messageListeners.push(fn);
+    },
+  };
+  win.parent = win;
+  win.top = win;
+
+  vm.runInNewContext(
+    scriptMatch[1],
+    {
+      window: win,
+      document: { getElementById: getEl },
+      acquireVsCodeApi: () => ({
+        postMessage: (msg) => posted.push(msg),
+      }),
+      setTimeout,
+      clearTimeout,
+      Date,
+      Math,
+    },
+    { filename: 'live-view-webview.js' },
+  );
+
+  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: 'ready' }]);
+
+  const send = (data) => {
+    for (const fn of messageListeners) {
+      fn({ source: win, origin: 'vscode-webview://test-host-origin', data });
+    }
+  };
+
+  send({
+    type: 'status',
+    status: 'busy',
+    statusLabel: 'Connecting',
+    busyText: 'Checking active run…',
+    sessionId: null,
+  });
+  send({
+    type: 'liveView',
+    url: LIVE_URL,
+    sessionId: null,
+    switchToStream: true,
+  });
+  send({
+    type: 'status',
+    status: 'ready',
+    statusLabel: 'Streaming',
+    busyText: null,
+    sessionId: null,
+  });
+
+  assert.equal(getEl('live-iframe').getAttribute('src'), LIVE_URL);
+  assert.equal(getEl('live-iframe').style.display, 'block');
+  assert.equal(getEl('stream-fallback').classList.contains('visible'), false);
+  assert.equal(getEl('stage-stream').classList.contains('active'), true);
+  assert.equal(getEl('stage-direct').classList.contains('active'), false);
+  assert.equal(getEl('btn-mode-stream').getAttribute('aria-pressed'), 'true');
+  assert.equal(getEl('btn-mode-direct').getAttribute('aria-pressed'), 'false');
+  assert.equal(getEl('btn-open-external').disabled, false);
+  assert.equal(getEl('btn-stop').disabled, true);
+  assert.equal(getEl('btn-refresh').disabled, false);
+  assert.equal(getEl('busy-chip').classList.contains('visible'), false);
+  assert.equal(getEl('error-banner').classList.contains('visible'), false);
+});

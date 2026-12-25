@@ -1,0 +1,110 @@
+---
+title: "에이전트에게 답하기"
+description: "에이전트가 질문하려고 멈출 때 답장합니다."
+---
+
+때때로 에이전트는 계속 진행하기 위해 사용자에게 무언가를 요청해야 합니다. 예를 들어 두 옵션 중 하나를 선택하는 경우입니다. 에이전트가 질문을 하고 세션은 `awaiting_human` 상태로 멈춥니다. API로 답하면 에이전트는 멈춘 지점부터 다시 이어갑니다.
+
+작업 중에 에이전트는 일반적인 그림 격자 및 체크박스 CAPTCHA는 기본적으로 처리하고, 그 밖의 챌린지에서는 사람을 위해 멈춥니다. [일반 CAPTCHA 확인](/ko/help/your-first-task#일반적인-captcha-확인)을 참고하세요.
+
+이는 에이전트 없이 시작한 세션에 적용됩니다. 에이전트의 턴은 API로 답을 받기 위해 멈추지 않으며, 휴대폰 작업 중에 나온 비밀번호나 코드 질문은 Lusor 앱에서만 답할 수 있습니다.
+
+## 질문 찾기
+
+에이전트가 질문하면 세션의 이벤트에 `hitl_requested` 이벤트가 포함됩니다:
+
+```json
+{
+  "id": "…",
+  "type": "hitl_requested",
+  "timestamp": "2026-11-02T12:01:30.000Z",
+  "data": {
+    "correlation_id": "3b2f6c1e-…",
+    "question": "There are two accounts on this phone. Which one should I use?",
+    "options": ["Personal", "Work"]
+  }
+}
+```
+
+| 필드 | 의미 |
+| --- | --- |
+| `data.correlation_id` | 질문을 식별합니다. 답을 보낼 때 함께 보냅니다. |
+| `data.question` | 에이전트가 묻는 내용입니다. |
+| `data.options` | 에이전트가 제시한 경우의 추천 답변입니다. 다른 텍스트로도 답할 수 있습니다. |
+
+이벤트는 `GET /v1/sessions/{id}/events`로 읽습니다. [세션 따라가기](/ko/agents/follow-a-session)를 참고하세요.
+
+## 답하기
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/sessions/<session id>/hitl \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{ "correlation_id": "3b2f6c1e-…", "response": "Work" }'
+```
+
+```python Python
+import os, requests
+
+r = requests.post(
+    "https://api.lusor.ai/v1/sessions/<session id>/hitl",
+    headers={"X-Api-Key": os.environ["LUSOR_API_KEY"]},
+    json={"correlation_id": "3b2f6c1e-…", "response": "Work"},
+)
+print(r.status_code, r.json())
+```
+
+```javascript Node.js
+const res = await fetch("https://api.lusor.ai/v1/sessions/<session id>/hitl", {
+  method: "POST",
+  headers: { "X-Api-Key": process.env.LUSOR_API_KEY, "Content-Type": "application/json" },
+  body: JSON.stringify({ correlation_id: "3b2f6c1e-…", response: "Work" }),
+});
+console.log(res.status, await res.json());
+```
+
+</CodeGroup>
+
+호출은 `202`를 반환하고, 에이전트는 보낸 텍스트를 답으로 삼아 계속 진행합니다. 다른 세션이 휴대폰을 사용 중이면 호출은 `429` `device_busy`를 반환하고 답은 수락되지 않습니다. 해당 세션을 중지하거나 끝날 때까지 기다린 뒤 답을 다시 보내세요. 이 세션 자체의 실행이 아직 휴대폰을 점유하고 있으면 응답에 `data.continuation.queued: true`가 포함되고, 휴대폰이 비면 에이전트가 계속 진행합니다.
+
+같은 답을 다시 보내는 것은 안전합니다. 응답에 `idempotent: true`가 포함되고 아무것도 바뀌지 않습니다. 질문은 세션이 끝나거나 에이전트가 더 새로운 질문으로 넘어갈 때까지 답할 수 있습니다.
+
+### 오류
+
+| 상태 | `error` | 의미 |
+| --- | --- | --- |
+| `400` | `bad_request` | `correlation_id` 또는 `response`가 누락되었습니다. |
+| `403` | `secure_ask_dashboard_only` | 비밀번호나 코드를 묻는 질문입니다. 아래를 참고하세요. |
+| `404` | `not_found` | 세션 또는 해당 세션에 이 `correlation_id`를 가진 질문이 존재하지 않습니다. |
+| `409` | `conflict` | 질문에 이미 다른 텍스트로 답했습니다. 첫 번째 답이 유지됩니다. |
+| `410` | `stale_hitl_request` | 세션이 끝났거나 더 새로운 질문이 이 질문을 대체했습니다. |
+| `429` | `device_busy` | 다른 세션이 휴대폰을 사용 중입니다. 답이 수락되지 않았으니 휴대폰이 비면 다시 보내세요. |
+| `402` | `credits_exhausted`, `billing_required` | 결제 문제로 에이전트가 계속할 수 없습니다. [크레딧과 분](/ko/billing/credits-and-minutes)을 참고하세요. |
+
+## 비밀번호와 코드
+
+일부 질문은 비밀 정보를 요청합니다. 비밀번호나 로그인 코드입니다. 이벤트에서 `data.kind`는 `credential` 또는 `2fa`입니다. Lusor는 API로 비밀 값을 절대 받지 않으므로, 이런 질문은 다르게 처리됩니다:
+
+- **API 키로 시작한 세션**은 Lusor 앱의 워크스페이스 **Vault**에 저장된 비밀 정보를 이름으로 사용합니다. 아래 [저장된 비밀 정보 사용하기](#저장된-비밀-정보-사용하기)를 참고하세요. 이런 세션은 비밀 정보를 위해 멈추지 않습니다. 에이전트가 받지 못한 비밀 정보가 필요하면 세션은 즉시 `failed` 상태로 끝나고 `error`가 `secret_required:<name>`으로 설정됩니다. `<name>`은 필요한 항목을 나타내며, 예를 들어 `gmail_password`입니다.
+- **Lusor 앱에서 시작한 세션**은 멈추고 기다립니다. Lusor 앱만 답할 수 있습니다. API 키로 답을 보내면 `403`과 `error: "secure_ask_dashboard_only"`가 반환되고, 아무것도 저장되지 않으며 세션은 멈춘 상태로 유지됩니다.
+
+비밀 정보가 필요한 작업을 끝내려면 Vault에 저장하고 `secrets`에 이름을 지정하거나, 먼저 휴대폰의 앱에 직접 로그인하거나, [Lusor 앱](https://app.lusor.ai)에서 에이전트에게 작업을 맡기세요. 앱에서는 비밀 정보를 안전하게 요청할 수 있습니다.
+
+### 저장된 비밀 정보 사용하기
+
+1. [Lusor 앱](https://app.lusor.ai)에서 **Vault**를 열고 로그인 정보를 저장합니다. 예를 들어 "Gmail"이라는 항목에 `username`과 `password` 필드를 넣습니다. 비밀 정보는 앱에서만 추가, 변경, 삭제할 수 있으며 API 키로는 불가능합니다.
+2. API 키로 이름을 나열합니다: `GET /v1/workspaces/{workspaceId}/vault`. 각 항목에는 `slug`와 `fields`가 있습니다. 비밀 정보의 이름은 `<slug>.<field>`이며, 예를 들어 `gmail.password`입니다. 값은 절대 반환되지 않습니다.
+3. 세션을 만들 때 실행이 사용할 수 있는 비밀 정보의 이름을 지정합니다:
+
+```json
+{
+  "prompt": "Sign in to Gmail and read the newest email's subject",
+  "secrets": ["gmail.username", "gmail.password"]
+}
+```
+
+에이전트는 모델이 값을 보지 못한 채 휴대폰에 입력합니다. `secrets`를 지정하면 실행은 지정한 비밀 정보만 사용할 수 있습니다. `[]`는 아무것도 허용하지 않습니다. `secrets`를 지정하지 않으면 워크스페이스에 저장된 모든 비밀 정보를 사용할 수 있습니다.
+
+저장되지 않은 이름은 `422`와 `error: "unknown_secret"`을 반환하고 `missing`에 해당 이름들이 담기며, 세션은 생성되지 않습니다. 다른 `secrets` 목록으로 `Idempotency-Key`를 재사용하면 `409` `idempotency_conflict`가 반환됩니다.
