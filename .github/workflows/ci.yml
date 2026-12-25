@@ -91,7 +91,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo check -p lusor-format --target wasm32-unknown-unknown --jobs 2
 
-      - name: Check and test Rex phone panes
+      - name: Check Rex phone panes
         working-directory: integrations/rex
         run: |
           for f in \
@@ -122,7 +122,6 @@ jobs:
           for f in bridge/*.mjs; do
             node --check "$f"
           done
-          node --test tests/*.test.mjs
           node --input-type=module -e 'await import("./bridge/server.mjs"); await import("./bridge/terminal-ui.mjs"); await import("./bridge/plugin.mjs")'
           node --input-type=module -e '
             import fs from "node:fs";

@@ -1,6 +1,6 @@
 {
   "contributors": "https://api.lusor.ai/v1/public/cla/check?checkContributor=",
   "label": "cla-signed",
-  "message": "Thanks for your pull request, {{usersWithoutCLA}}! Signing the Lusor Contributor License Agreement (v1.0) is required before Lusor can merge or publish your contribution (and is optional for hiring challenge evaluation). Please review and sign at https://lusor.ai/cla, then comment `@cla-bot check` on this pull request.",
+  "message": "Thanks for your pull request, {{usersWithoutCLA}}! Signing the Lusor Contributor License Agreement (v1.0) is required before Lusor can merge or publish your contribution. Please review and sign at https://lusor.ai/cla, then comment `@cla-bot check` on this pull request.",
   "recheckComment": "The cla-bot has been summoned, and re-checked this pull request!"
 }
