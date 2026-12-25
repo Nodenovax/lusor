@@ -44,6 +44,7 @@ import { deviceDriverFactoryRegistered, NO_DEVICE_DRIVER } from "./device-driver
 import { createCatalogInstallProvider } from "./catalog-install.js";
 import { defaultTurnJudge } from "@lusor/local/system-probe";
 import { createSessionReadTool } from "./read-fence.js";
+import { resolveSkillLanguage, type SkillLanguage } from "./skill-paths.js";
 import { loadSessionConnectors } from "./session-connectors.js";
 import { unregisterSessionEgress } from "@lusor/local/egress";
 import { createRunAnalytics, messageGeneration } from "./analytics.js";
@@ -57,7 +58,29 @@ import { RunRefusedError } from "./run-failure.js";
 import { NO_DEVICE_CAPABILITIES, sessionControl } from "./session-control.js";
 import { getWorkspaceToolsPlugin } from "./workspace-tools.js";
 
+export { resolveSkillLanguage, type SkillLanguage };
+
 type SkillSource = { real: string; directory: boolean };
+
+function lstatIfExists(filePath: string, sessionId: string): fs.Stats | null | "error" {
+  try {
+    return fs.lstatSync(filePath);
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    console.warn(`[agent-service] skill '${filePath}' could not be inspected; skipping (session ${sessionId})`, error);
+    return "error";
+  }
+}
+
+function isRegularFile(realPath: string, sessionId: string): boolean {
+  try {
+    return fs.statSync(realPath).isFile();
+  } catch (error) {
+    console.warn(`[agent-service] skill '${realPath}' is unreadable; skipping (session ${sessionId})`, error);
+    return false;
+  }
+}
 
 function skillSource(p: string, sessionId: string): SkillSource | null {
   try {
@@ -98,13 +121,14 @@ function skillRunsOn(skillFile: string, platform: "ios" | "android"): boolean {
   }
 }
 
-type AppSkill = { filePath: string; readRoot: string };
+export type AppSkill = { filePath: string; readRoot: string; lang: SkillLanguage };
 
-function appSkillRoots(
+export function appSkillRoots(
   skillPaths: readonly string[] | undefined,
   platform: "ios" | "android",
   deviceless: boolean,
   sessionId: string,
+  skillLanguage: SkillLanguage = "en",
 ): AppSkill[] {
   if (deviceless) return [];
   return (skillPaths ?? []).filter((p) => {
@@ -120,16 +144,48 @@ function appSkillRoots(
     const discovered = loadSkills({ cwd: process.cwd(), agentDir: getAgentDir(), skillPaths: [p], includeDefaults: false })
       .skills;
     if (!source.directory) {
-      return skillRunsOn(source.real, platform)
-        ? discovered.map((skill) => ({ filePath: skill.filePath, readRoot: source.real }))
-        : [];
+      if (discovered.length === 0) return [];
+      if (skillLanguage === "ko" && path.basename(source.real) === "SKILL.md") {
+        const parentDir = path.dirname(source.real);
+        const koPath = path.join(parentDir, "SKILL.ko.md");
+        const koStat = lstatIfExists(koPath, sessionId);
+        if (koStat === "error") return [];
+        if (koStat !== null) {
+          if (koStat.isSymbolicLink() || !koStat.isFile()) {
+            console.warn(
+              `[agent-service] sibling skill '${koPath}' is not a regular file inside '${parentDir}'; skipping (session ${sessionId})`,
+            );
+            return [];
+          }
+          const koReal = skillRealInsideSource(parentDir, koPath, sessionId);
+          if (koReal === null) return [];
+          return skillRunsOn(koReal, platform) ? [{ filePath: koReal, readRoot: koReal, lang: "ko" }] : [];
+        }
+      }
+      if (!skillRunsOn(source.real, platform)) return [];
+      const lang: SkillLanguage = path.basename(source.real).toLowerCase().endsWith(".ko.md") ? "ko" : "en";
+      return [{ filePath: source.real, readRoot: source.real, lang }];
     }
     return discovered.flatMap((skill) => {
-      const root = path.basename(skill.filePath) === "SKILL.md" ? skill.baseDir : skill.filePath;
+      const isDirectorySkill = path.basename(skill.filePath) === "SKILL.md";
+      const root = isDirectorySkill ? skill.baseDir : skill.filePath;
       const fileReal = skillRealInsideSource(source.real, skill.filePath, sessionId);
       const rootReal = skillRealInsideSource(source.real, root, sessionId);
-      if (fileReal === null || rootReal === null || !skillRunsOn(skill.filePath, platform)) return [];
-      return [{ filePath: skill.filePath, readRoot: rootReal }];
+      if (fileReal === null || rootReal === null) return [];
+      if (skillLanguage === "ko" && isDirectorySkill) {
+        const koPath = path.join(skill.baseDir, "SKILL.ko.md");
+        const koStat = lstatIfExists(koPath, sessionId);
+        if (koStat === "error") return [];
+        if (koStat !== null) {
+          const koReal = skillRealInsideSource(source.real, koPath, sessionId);
+          if (koReal === null || skillRealInsideSource(rootReal, koPath, sessionId) === null) return [];
+          if (!isRegularFile(koReal, sessionId)) return [];
+          return skillRunsOn(koReal, platform) ? [{ filePath: koReal, readRoot: rootReal, lang: "ko" }] : [];
+        }
+      }
+      if (!skillRunsOn(fileReal, platform)) return [];
+      const lang: SkillLanguage = path.basename(fileReal).toLowerCase().endsWith(".ko.md") ? "ko" : "en";
+      return [{ filePath: fileReal, readRoot: rootReal, lang }];
     });
   });
 }
@@ -725,7 +781,8 @@ async function constructSession(
     const extensionFactories: ExtensionFactory[] = [
       createMobileUseExtension(sessionEnv, { catalogInstaller: createCatalogInstallProvider(sessionEnv), stopSignal: opts?.signal, onBilledGeneration: analytics?.generation, screenshotSink: analytics?.screenshots,
         transcript: sessionManager, requestAudit, startupUsage, sessionStartedAt, deviceDriver: opts?.deviceDriver,
-        piRetriesModel: () => settingsManager.getRetrySettings().enabled, systemProbeJudge: defaultTurnJudge }),
+        piRetriesModel: () => settingsManager.getRetrySettings().enabled, systemProbeJudge: defaultTurnJudge,
+        sendCheckModel: { model, completeSimple: (m, ctx, o) => modelRuntime.completeSimple(m, ctx, o) } }),
       forcedPromptModelExtension(),
       ...(deviceless ? [] : [deviceCodemodeExtension(deviceCodemodeMode(process.env))]),
       ...(opts?.extensions ?? []),
@@ -733,7 +790,8 @@ async function constructSession(
       ...(analytics ? [analytics.factory] : []),
     ];
 
-    const appSkills = appSkillRoots(req.skill_paths, platform, deviceless, req.session_id);
+    const skillLanguage = resolveSkillLanguage(req.skill_language);
+    const appSkills = appSkillRoots(req.skill_paths, platform, deviceless, req.session_id, skillLanguage);
     const appSkillPaths = appSkills.map((skill) => skill.filePath);
 
     sessionEnv.MOBILE_USE_READ_ROOTS = JSON.stringify(appSkills.map((skill) => skill.readRoot));
@@ -753,10 +811,20 @@ async function constructSession(
       appendSystemPromptOverride: () => [],
     });
     await resourceLoader.reload();
-    const readTool = await createSessionReadTool(
-      process.cwd(), sessionEnv,
-      new Map(resourceLoader.getSkills().skills.map((s) => [s.name, s.baseDir] as const)),
-    );
+    const langBySkillFile = new Map(appSkills.map((skill) => [skill.filePath, skill.lang] as const));
+    const loadedSkills = resourceLoader.getSkills().skills;
+    const skillDirs = new Map(loadedSkills.map((s) => [s.name, s.baseDir] as const));
+    const skillEntries = new Map(loadedSkills.map((s) => {
+      let realFile = s.filePath;
+      try { realFile = fs.realpathSync(s.filePath); } catch {}
+      const lang = langBySkillFile.get(realFile)
+        ?? (path.basename(s.filePath).toLowerCase().endsWith(".ko.md") ? "ko" : "en");
+      return [s.name, { baseDir: s.baseDir, lang, filePath: s.filePath }] as const;
+    }));
+    const readTool = await createSessionReadTool(process.cwd(), sessionEnv, skillDirs, {
+      skillLanguage,
+      skills: skillEntries,
+    });
 
     const mobileUseTools = mobileUseToolNames({
       platform,

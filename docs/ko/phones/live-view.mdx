@@ -1,0 +1,63 @@
+---
+title: "라이브 뷰"
+description: "WebRTC로 휴대폰 화면을 직접 만든 앱으로 스트리밍합니다."
+---
+
+라이브 뷰는 WebRTC를 통해 휴대폰 화면을 브라우저나 직접 만든 앱으로 스트리밍합니다. API는 앱과 휴대폰 사이의 시그널링을 전달합니다. 영상 자체는 WebRTC 연결을 통해 전송됩니다.
+
+## 사용 가능 대상
+
+| 휴대폰 | API 키 사용 시 |
+| --- | --- |
+| **본인 iPhone** | 사용 가능합니다. |
+| **본인 Android 휴대폰** | 사용 가능합니다. 휴대폰이 잠겨 있는 동안 일시 중지되고, 잠금이 해제되면 다시 시작됩니다. |
+| **Lusor Phone** | 사용할 수 없습니다. 모든 `/stream/*` 라우트가 `403 live_view_not_available_for_api_keys`를 반환합니다. |
+
+Lusor Phone의 라이브 뷰는 직접 제어에 적용되는 사용량 측정(metering) 밖에서 자체 연결을 통해 탭과 텍스트를 보낼 수 있으므로, API 키로는 열 수 없습니다. 코드에서 Lusor Phone을 보려면 `screenshot` 또는 `state` [직접 액션](/ko/interact/direct)을 보내세요. Lusor 앱에 로그인한 사용자는 여전히 모든 휴대폰을 볼 수 있습니다.
+
+## 라우트
+
+라이브 뷰는 휴대폰의 세션에 속합니다. 모든 라우트는 `/v1/sessions/{id}/stream/` 아래에 있으며, `{id}`는 세션 id입니다. 휴대폰이 없는 세션은 `409 no_device`를 반환합니다.
+
+| 라우트 | 용도 |
+| --- | --- |
+| `GET …/events` | 휴대폰의 시그널링 메시지를 전달하는 Server-Sent Events 스트림입니다. 가장 먼저 여세요. |
+| `GET …/ice-servers` | `RTCPeerConnection`에 사용할 STUN 및 TURN 서버입니다. |
+| `POST …/start` | 휴대폰에 스트리밍 시작을 요청합니다. 선택 사항: `width`, `height`, `fps`, `viewer_id`. |
+| `POST …/signal` | WebRTC answer 또는 ICE candidate를 휴대폰으로 보냅니다. |
+| `POST …/request_frame` | 허용되지만 본인 iPhone과 Android는 이를 무시합니다. 브라우저가 WebRTC를 통해 직접 키프레임을 요청하기 때문입니다. 멈춘 화면을 복구하려면 `connect`를 호출하세요. |
+| `POST …/keepalive` | 추가 keep-alive를 보냅니다. 선택 사항입니다. Lusor는 스트림이 활성 상태인 동안 이미 25초마다 keep-alive를 보냅니다. |
+| `POST …/connect` | 처음부터 다시 시작하지 않고 재연결합니다. 본문은 `start`와 동일합니다. |
+| `POST …/stop` | 라이브 뷰를 중지합니다. |
+
+## 흐름
+
+<Steps>
+  <Step title="이벤트 스트림 열기">
+    API 키로 `GET /v1/sessions/{id}/stream/events`를 호출합니다. 각 이벤트의 이름은 `signal`이며, `data`는 휴대폰에서 온 JSON 메시지 하나로 `action`을 포함합니다: `webrtc_offer`, `webrtc_ice`, `stream_ready`, `stream_error`, `stream_stopped` 또는 `ice_update_applied`. 15초마다 keep-alive 주석이 도착합니다.
+  </Step>
+  <Step title="ICE 서버 가져오기">
+    `GET /v1/sessions/{id}/stream/ice-servers`를 호출합니다. `data.iceServers`를 변경하지 않고 그대로 `RTCPeerConnection`에 전달하세요. 휴대폰은 TURN 릴레이를 통해서만 스트리밍하므로, `iceServers`가 `null`이면 `start`는 `error`가 `no_relay`인 `stream_error`로 끝납니다.
+  </Step>
+  <Step title="스트림 시작하기">
+    `POST /v1/sessions/{id}/stream/start`를 호출합니다. 휴대폰이 이벤트 스트림으로 `webrtc_offer`를 보내 응답합니다.
+  </Step>
+  <Step title="offer에 응답하기">
+    offer를 remote description으로 설정하고 answer를 생성한 뒤, `POST /v1/sessions/{id}/stream/signal`과 `{ "message": { "type": "webrtc_answer", … } }`로 전송합니다. 각 ICE candidate도 `"type": "webrtc_ice"`로 같은 방식으로 보내세요. 휴대폰의 `webrtc_ice` 이벤트는 도착하는 대로 적용합니다.
+  </Step>
+  <Step title="완료되면 중지하기">
+    `POST /v1/sessions/{id}/stream/stop`을 호출합니다.
+  </Step>
+</Steps>
+
+`signal`은 `message`의 나머지 부분을 변경하지 않고 휴대폰에 전달합니다. `webrtc_answer` 또는 `webrtc_ice`가 아닌 `message.type`은 `400`을 반환합니다.
+
+## 여러 뷰어
+
+여러 뷰어가 하나의 휴대폰을 볼 때는 `start`, `connect`, `keepalive`, `request_frame`, `stop`에 동일한 `viewer_id`를 전달하세요. 기본값은 세션 id입니다. `signal`에서는 메시지 안에 넣습니다: `{ "message": { "type": "webrtc_answer", "viewer_id": "…", … } }`.
+
+세션의 모든 뷰어는 하나의 이벤트 스트림을 공유하며, 각 메시지에는 대상 `viewer_id`가 포함되므로 다른 뷰어를 위한 메시지는 무시하세요. 휴대폰은 최대 4명의 뷰어에게 스트리밍합니다. 다섯 번째 `start`는 `error`가 `viewer_limit`인 `stream_error`를 받습니다.
+
+## 자격 증명 만료
+
+`ice-servers`에서 받은 TURN 자격 증명에는 `expiresAt` 시간(Unix 초)이 있습니다. 라이브 뷰 도중에 이를 갱신하는 것은 아직 API로 제공되지 않습니다. `expiresAt` 이후에는 새 라이브 뷰를 시작하세요.

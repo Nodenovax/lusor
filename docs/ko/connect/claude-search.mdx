@@ -1,0 +1,93 @@
+---
+title: "Claude (Lusor Search)"
+description: "Claude와 Claude Code를 Lusor Search(https://mcp.lusor.ai/search)에 연결해 읽기 전용 공개 앱 스토어, YouTube, 소셜, 쇼핑, 장소 조회를 사용합니다."
+---
+
+Lusor Search는 `https://mcp.lusor.ai/search`에 있는 읽기 전용 원격 MCP 서버로, 아홉 개의 고정 플랫폼(Apple App Store, Google Play, YouTube, TikTok, Instagram, X, Amazon, Google Shopping, Google Maps)에서 공개 조회를 제공합니다.
+
+[Lusor 계정](https://app.lusor.ai)으로 로그인해 OAuth 2.1로 연결하거나, 워크스페이스 API 키(`Authorization: Bearer lusor_...`)로 인증합니다. 별도의 컴패니언 앱이나 추가 하드웨어는 필요하지 않습니다.
+
+커스텀 커넥터는 웹, Claude Desktop, Claude 모바일 앱에서 Claude Free, Pro, Max, Team, Enterprise 요금제 모두에서 작동합니다.
+
+## Pro, Max, Free 요금제
+
+<Steps>
+  <Step title="커넥터 추가">
+    Claude에서 **Customize -> Connectors**를 열고 **+ Add**를 선택한 다음 **Add custom connector**를 선택합니다.
+  </Step>
+  <Step title="서버 URL 입력">
+    커넥터 이름을 `Lusor Search`로 지정하고 다음을 입력합니다:
+
+    ```
+    https://mcp.lusor.ai/search
+    ```
+
+    **Continue**를 선택하고 감지된 로그인 설정을 그대로 둔 다음 **Add**를 선택합니다.
+  </Step>
+  <Step title="계정 연결">
+    **Connect**를 선택하고 Lusor에 로그인한 뒤 워크스페이스를 선택하고 액세스를 허용합니다.
+  </Step>
+</Steps>
+
+## Team 및 Enterprise 요금제
+
+Owner(또는 커넥터 관리 권한이 있는 Enterprise 역할)가 조직을 위해 Lusor Search를 한 번 추가합니다. 그런 다음 각 멤버가 자신의 Lusor 계정을 연결합니다.
+
+<Steps>
+  <Step title="Owner: Lusor Search 추가">
+    **Organization settings -> Connectors**를 열고 **Add**를 선택한 다음 **Custom -> Web**을 선택합니다. 이름을 `Lusor Search`로 지정하고 `https://mcp.lusor.ai/search`를 입력한 뒤 **Continue**와 **Add**를 선택합니다.
+  </Step>
+  <Step title="멤버: 연결">
+    각 멤버는 **Customize -> Connectors**를 열고 `Lusor Search`를 찾아 **Connect**를 선택한 뒤 Lusor에 로그인합니다.
+  </Step>
+</Steps>
+
+## Claude Code
+
+터미널에서 원격 MCP 서버를 등록합니다:
+
+```bash
+claude mcp add --transport http lusor-search https://mcp.lusor.ai/search
+```
+
+Claude Code에서 MCP 커넥터 목록을 열고 `lusor-search`를 선택한 뒤 **Authenticate**를 선택해 OAuth 2.1로 로그인합니다. Claude Code가 해당 URL을 원격 HTTP MCP 서버로 처리하도록 `--transport http`가 필요합니다.
+
+OAuth 로그인 대신 워크스페이스 API 키를 사용하려면 authorization 헤더를 전달합니다:
+
+```bash
+claude mcp add --transport http lusor-search https://mcp.lusor.ai/search \
+  --header "Authorization: Bearer $LUSOR_API_KEY"
+```
+
+## Claude에서 워크스페이스 API 키 사용
+
+Claude에서 OAuth 로그인 없이 연결하려면 커넥터를 추가할 때 **Authentication**을 **No sign in**으로 설정합니다. **Request headers**에서 [Lusor](https://app.lusor.ai)의 워크스페이스 **API keys** 페이지에 있는 `Bearer lusor_...` 값을 `Authorization`에 추가합니다. 해당 커넥터를 사용하는 모든 사람이 그 키의 워크스페이스를 공유합니다.
+
+## 도구
+
+Lusor Search는 아홉 개의 고정 공개 플랫폼을 다루는 다섯 개의 읽기 전용 도구를 제공합니다. 모든 도구는 다음 MCP 주석을 선언합니다:
+
+- `readOnlyHint: true`
+- `destructiveHint: false`
+- `idempotentHint: false` (조회는 실시간이며 과금되므로 클라이언트가 자동으로 재시도하지 않습니다)
+- `openWorldHint: true`
+
+| 도구 | 플랫폼 | 작업 |
+| --- | --- | --- |
+| `lusor_app_store` | Apple App Store | `search`, `app` (`app_id` 또는 `bundle_id` 기준), `charts` (`top-free`, `top-paid`), `reviews` |
+| `lusor_play_store` | Google Play | `search`, `app` (`package_id` 기준), `reviews` |
+| `lusor_youtube` | YouTube | `search`, `video`, `channel`, `comments`, `transcript` |
+| `lusor_social` | TikTok, Instagram, X | TikTok (`profile`, `video`, `search`), Instagram (`profile`), X (`profile`) |
+| `lusor_commerce_places` | Amazon, Google Shopping, Google Maps | Amazon (`search`, `asin` 기준 `product`; 선택적 `deep: true`는 표준 조회보다 더 많은 크레딧을 사용하는 확장 카탈로그 조회를 선택하므로 표준 조회로 시작하세요), Google Shopping (`search`), Google Maps (`search`) |
+
+## 예시 프롬프트
+
+- **모바일 앱 목록 비교:** "Apple App Store와 Google Play의 무료 금융 앱 상위 5개를 비교하고 최근 리뷰에서 반복되는 주제를 요약해 줘."
+- **YouTube 동영상 요약:** "이 YouTube 동영상 URL의 세부 정보와 자막을 가져온 다음 주요 요점과 댓글의 인기 시청자 질문을 나열해 줘."
+- **제품 및 지역 장소 조사:** "Amazon과 Google Shopping에서 인체공학적 책상 조명을 조회해 가격과 평점을 비교한 다음, Google Maps에서 Austin의 평점 높은 조명 쇼룸을 찾아 줘."
+
+## 크레딧 및 한도
+
+성공한 조회는 Lusor 워크스페이스 크레딧을 소모합니다. 차단된 요청과 잘못된 입력은 0 크레딧이 청구됩니다. 응답을 기다리는 중 조회가 시간 초과되면 백엔드가 이미 완료되어 크레딧이 청구되었을 수 있으므로, 시간 초과된 호출을 자동으로 재시도하지 마세요.
+
+[app.lusor.ai/settings/plans](https://app.lusor.ai/settings/plans)에서 워크스페이스 요금제와 크레딧을 관리하거나 [lusor.ai/pricing](https://lusor.ai/pricing)에서 요금제 세부 정보를 확인하세요. 법적 약관은 [Privacy Policy](https://lusor.ai/privacy)와 [Terms of Service](https://lusor.ai/terms)를 참조하세요.

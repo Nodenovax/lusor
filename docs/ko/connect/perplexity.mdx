@@ -1,0 +1,38 @@
+---
+title: "Perplexity"
+description: "Perplexity에 Lusor를 사용자 지정 원격 커넥터로 추가합니다."
+---
+
+사용자 지정 원격 커넥터는 Perplexity Pro, Max, Enterprise에서 사용할 수 있습니다. Enterprise 조직에서는 관리자가 먼저 **Allow members to add custom connectors**를 켜야 합니다.
+
+<Steps>
+  <Step title="커넥터 추가">
+    사이드바에서 **Plugins**를 엽니다(아직 Plugins가 보이지 않으면 **Customize → Connectors**를 엽니다). **Add custom → Add MCP connector**를 선택한 다음 **Remote**를 선택합니다.
+  </Step>
+  <Step title="양식 작성">
+    | 필드 | 값 |
+    | --- | --- |
+    | Name | `Lusor` |
+    | MCP server URL | `https://mcp.lusor.ai/mcp` |
+    | Authentication (**Advanced** 아래) | OAuth |
+    | Transport | Streamable HTTP |
+
+    클라이언트 ID와 시크릿은 비워 둡니다. Perplexity가 Lusor에 직접 등록됩니다. 확인 항목에 체크한 뒤 **Add**를 선택합니다.
+  </Step>
+  <Step title="로그인">
+    Lusor 카드를 선택해 로그인을 시작합니다. Lusor에 로그인하고 워크스페이스를 선택합니다.
+  </Step>
+  <Step title="사용해 보기">
+    Perplexity에 *"Lusor를 사용해서 내 휴대폰 목록을 보여 줘."*라고 요청합니다.
+  </Step>
+</Steps>
+
+## 플러그인으로 설치
+
+Perplexity는 GitHub에서 Lusor를 플러그인으로 가져올 수도 있습니다. Plugins 페이지에서 **Add custom → Upload plugin or skill**을 선택하고 `https://github.com/lusor-ai/plugins/tree/main/plugins/lusor`를 가져온 다음, 추가된 Lusor 커넥터를 연결합니다.
+
+## 조직 커넥터
+
+관리자는 **Organization settings → Connectors**를 열고 **Custom connector**를 선택한 뒤 같은 필드를 입력합니다. 새 조직 커넥터는 꺼진 상태로 시작합니다. 멤버가 사용할 수 있도록 켜면, 멤버는 각자의 Lusor 계정으로 로그인합니다.
+
+Lusor가 MCP를 통해 허용하는 내용은 [AI 앱 연결](/ko/connect)을 참고하세요.

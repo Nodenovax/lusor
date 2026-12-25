@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search Olive Young in Korean for 선크림 as a guest and read the top product title and KRW price",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "3.62.0"
+    }
+  ]
+}

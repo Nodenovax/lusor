@@ -39,7 +39,7 @@ Lusor Phone minutes are time on your monthly and annual Lusor Phone subscription
 
 Lusor Internet is the data your Lusor Phones use. It counts everything they send and receive through Lusor's connection, even when no agent is running. The monthly Lusor Internet GB pool is shared across your billing account (organization), not separate per workspace.
 
-Every completed Cloud iPhone catalog app install from the Dashboard, API, SDK, or MCP (`lusor_install_app`) also meters its on-disk IPA size in bytes against that billing-account monthly Lusor Internet GB pool first, then debits credits at your plan's extra GB rate ($5.00/GB on Free down to $4.40/GB on Business, respecting your **Overages** setting). This applies to every completed install, including cached apps. Failed installs never charge.
+Every completed Cloud iPhone app install meters the downloaded app's on-disk IPA size in bytes against that billing-account monthly Lusor Internet GB pool first, then debits credits at your plan's extra GB rate ($5.00/GB on Free down to $4.40/GB on Business, respecting your **Overages** setting). This applies to both catalog app installs (from the Dashboard, REST API, SDK, or API-key MCP `lusor_install_app`, one app at a time) and native in-phone App Store installs (tapping Install in the App Store app on the phone, or agent-driven App Store installs), including cached apps. Failed installs never charge.
 
 Traffic through your own proxy doesn't use your Lusor Internet data and costs nothing extra. Your proxy provider may charge you for it.
 
@@ -50,7 +50,7 @@ Traffic through your own proxy doesn't use your Lusor Internet data and costs no
 - **Overages on:** usage past your allowance is paid from your credits, at 1,000 credits per US dollar.
 - **Overages off:** Lusor doesn't charge for usage past your allowance. Agents cannot use Lusor Phone minutes past it. Direct API control stops once the meter sees your allowance is used up. The meter checks about every 5 minutes while your API key controls a phone, so commands sent before that check can still reach the phone, at no charge. Your Lusor Phones' internet can pause until you add credits or turn Overages on.
 
-Before starting a Cloud iPhone catalog app install, Lusor checks your billing account's remaining monthly Lusor Internet GB pool and credit balance against the app's listed size plus any active installs in flight. If projected bytes exceed the included pool while **Overages** is off (even before the pool reaches 0), the API refuses the request with `402 internet_overages_disabled`. If **Overages** is on and your credits cannot cover the projected overage, the API refuses with `402 credits_exhausted`. Completed Cloud iPhone installs return `ipaBytes` and `creditsUsed` on the install record.
+Before starting a Cloud iPhone app install (catalog or native in-phone App Store), Lusor checks your billing account's remaining monthly Lusor Internet GB pool and credit balance against the app's listed size (or a 100 MB floor when omitted) plus active installs in flight. If projected bytes exceed the included pool while **Overages** is off (even before the pool reaches 0), Lusor refuses the request with `402 internet_overages_disabled`. If **Overages** is on and your credits cannot cover the projected overage, Lusor refuses with `402 credits_exhausted`. Completed Cloud iPhone catalog installs return `ipaBytes` and `creditsUsed` on the install record.
 
 Overages is off by default on the Free plan. Workspace admins can turn it on or off with the **Overages** switch in **Billing**.
 
@@ -74,6 +74,14 @@ When you run low, or to unlock pay-as-you-go Cloud Android on the Free plan, you
 Pay-as-you-go Cloud Android (US Android 17) meters 20 credits per powered-on minute and requires a one-time top-up minimum $5 on Free (2,500 credits at Free's $2.00 per 1,000 rate, about 2 hours powered on, $0.04/min effective). Paid plans unlock pay-as-you-go automatically ($0.02/min from included monthly credits valued at 1,000 credits per $1; add-on credit packs follow your plan's per-1,000 rate above). Pausing a pay-as-you-go phone is free for 7 days, with a warning from day 5 and automatic deletion after 7 days paused. See [Lusor Phones](/help/lusor-phones).
 
 To buy a pack, open **Billing** and choose **Add credits** on the **Credits** card. Workspace admins can buy credits.
+
+## Bonuses and partner programs
+
+Paid credit packs are separate from optional bonuses, approved creator credits, and cash referrals:
+
+- **Optional Social Credit Pack bonus credits.** Claim up to 650 total optional bonus credits across 5 opt-in social tasks under **Getting Started** in the Lusor app, including up to 325 instant credits (not 650 plus 325; prior claims reduce what remains): GitHub star (250 total, 125 instant), X follow (100 total, 50 instant), LinkedIn follow (100 total, 50 instant), LinkedIn like on Lusor's pinned post (100 total, 50 instant, separate from following the LinkedIn page), and YouTube subscribe (100 total, 50 instant). At zero balance, claim eligible instant tasks first because phone verification requires a positive credit balance. Every social task is strictly opt-in and never runs automatically during setup.
+- **Ambassadors.** Approved creators receive monthly Lusor credits for publishing one qualifying public contribution every 30 days, rather than cash. See [Ambassadors and Affiliates](/ambassadors-and-affiliates).
+- **Affiliates.** Earn a 15% recurring cash commission on each referred customer's payments for 12 months, rather than a credit bonus. See [Ambassadors and Affiliates](/ambassadors-and-affiliates).
 
 ## When you run out
 

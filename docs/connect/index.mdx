@@ -3,7 +3,7 @@ title: "Connect an AI app"
 description: "Give Claude, ChatGPT, Cursor, Codex, Grok, Perplexity and other AI apps your phones through the Lusor MCP server."
 ---
 
-To connect Claude, ChatGPT, Cursor, Codex, or another MCP client to your real iPhone, Android phone, or Cloud Android phone, add Lusor's remote [MCP](https://modelcontextprotocol.io) server at `https://mcp.lusor.ai/mcp` and sign in with your Lusor account. OAuth sign-in grants 19 phone and app-data tools without exposing an API key, while a workspace API key (`LUSOR_API_KEY`) grants 26 tools including Cloud Android lifecycle and direct `/v1` API calls.
+To connect Claude, ChatGPT, Cursor, Codex, or another MCP client to your real iPhone, Android phone, or Cloud Android phone, add Lusor's remote [MCP](https://modelcontextprotocol.io) server at `https://mcp.lusor.ai/mcp` and sign in with your Lusor account. OAuth sign-in grants 20 phone and app-data tools without exposing an API key, while a workspace API key (`LUSOR_API_KEY`) grants 27 tools including Cloud Android lifecycle and direct `/v1` API calls.
 
 ```
 https://mcp.lusor.ai/mcp
@@ -46,10 +46,10 @@ You don't need to wait for an app directory listing. Adding Lusor by URL works t
 
 <CardGroup cols={2}>
   <Card title="Gumloop" href="/connect/gumloop">Custom MCP server setup for Gumloop agents and workflows</Card>
-  <Card title="n8n" href="/connect/n8n">Built-in HTTP Request polling and MCP Client over Streamable HTTP</Card>
+  <Card title="n8n" href="/connect/n8n">n8n-nodes-lusor community node (Lusor Trigger webhooks and actions), HTTP Request polling, and MCP Client over Streamable HTTP</Card>
   <Card title="Clay" href="/connect/clay">HTTP API enrichment columns with saved header credentials and task ID lookup</Card>
-  <Card title="Make" href="/connect/make">Built-in MCP Client over Streamable HTTP or HTTP > Make a request with Sleep and GET polling</Card>
-  <Card title="Zapier" href="/connect/zapier">API/Webhooks + Delay For, extended-runtime Code steps, or MCP Client (Beta) inside 30-second step limits</Card>
+  <Card title="Make" href="/connect/make">Built-in MCP Client, signed outbound webhooks (callbackUrl or /v1/webhooks), or HTTP > Make a request with Sleep and GET polling</Card>
+  <Card title="Zapier" href="/connect/zapier">Signed outbound webhooks (callbackUrl or /v1/webhooks), API/Webhooks + Delay For, extended-runtime Code steps, or MCP Client (Beta)</Card>
   <Card title="Activepieces" href="/connect/activepieces">Built-in HTTP, Delay, Code and MCP Client pieces for Cloud and self-hosted flows</Card>
   <Card title="Pipedream" href="/connect/pipedream">Pipedream Workflows deprecated (offline Dec 4, 2026); migration guide to n8n, Make, Activepieces, or @lusor/sdk</Card>
   <Card title="Langflow" href="/connect/langflow">Built-in MCP Tools (HTTP/SSE) with Global Variables and API Request component</Card>
@@ -73,7 +73,7 @@ You don't need to wait for an app directory listing. Adding Lusor by URL works t
 
 ## What the app gets
 
-Every tool name starts with `lusor_`. When you sign in with Lusor, the app gets these 19 tools for Lusor Core, agent tasks and your own iPhone or Android:
+Every tool name starts with `lusor_`. When you sign in with Lusor, the app gets these 20 tools for Lusor Core, agent tasks and your own iPhone or Android:
 
 | Tools | What they do |
 | --- | --- |
@@ -89,9 +89,10 @@ Every tool name starts with `lusor_`. When you sign in with Lusor, the app gets 
 | `lusor_check_connection` | Check whether a phone is online, busy, paused, or needs setup steps on the phone. Read-only; starts nothing. |
 | `lusor_screenshot`, `lusor_screen_state` | See the screen and its elements. |
 | `lusor_phone_action` | Tap, type, swipe, press a button or open an app. |
+| `lusor_extra_credits` | Check your plan and remaining credits, list optional free social bonus tasks, claim instant credits only after you confirm, start optional phone verification, and view paid plan or credit pack links. |
 | `lusor_report_issue` | Report a bug or suggest a feature as a public issue in [lusor-ai/lusor](https://github.com/lusor-ai/lusor), or report an account problem as a private support ticket. Emails, phone numbers and codes are removed, and you see the exact text before anything is sent. |
 
-That is the whole set when you sign in with Lusor. A connection that uses an API key gets 26 tools: those 19 plus seven more.
+That is the whole set when you sign in with Lusor. A connection that uses an API key gets 27 tools: those 20 plus seven more.
 
 | Tools | What they do |
 | --- | --- |
@@ -105,7 +106,7 @@ The API checks every call, so the app can do no more than an API key can. On a c
 
 ## Signing in
 
-There are two ways to authenticate. Signing in with Lusor gives the 19 tools above; an API key also gives the 7 Lusor Phone and API tools (26 total).
+There are two ways to authenticate. Signing in with Lusor gives the 20 tools above; an API key also gives the 7 Lusor Phone and API tools (27 total).
 
 - **Sign in with Lusor (OAuth).** The app shows a Lusor sign-in when you connect. You choose the workspace to connect, and the app never sees a key. This is the default in every interactive AI app and coding agent above (and is also supported locally in Python LangChain with `auth="oauth"`).
 - **API key.** For server-side SDK and framework clients (Dify, CrewAI, OpenAI Agents SDK, Claude Agent SDK, Mastra, LangChain, LangGraph, PydanticAI, Google ADK, LlamaIndex, Agno, AWS Strands, Microsoft Agent Framework, Vercel AI SDK, and Firecrawl + Lusor) and clients that expand environment variables in headers at runtime, send an `Authorization: Bearer` header backed by the `LUSOR_API_KEY` environment variable from your workspace's **API keys** page in the [Lusor app](https://app.lusor.ai). Keep API keys in a secret manager or runtime environment, never in shell history, repository config, or static plaintext headers. A key is tied to one workspace. See [Authentication](/authentication).
@@ -122,9 +123,9 @@ Lusor is listed in [ChatGPT's app directory](/connect/chatgpt) and is being subm
 
 ## FAQ
 
-### What is the difference between the 19 OAuth tools and 26 API-key tools?
+### What is the difference between the 20 OAuth tools and 27 API-key tools?
 
-Signing in with Lusor (OAuth) exposes 19 tools covering phone control, screenshots, screen state, Lusor Core (`scrape`, `search`, `map`, `crawl`, `interact`, `agent`), and listing or checking phones. Authenticating with a workspace API key in `Authorization: Bearer $LUSOR_API_KEY` exposes 26 tools, adding 7 tools for buying, removing, or wiping Cloud Android phones, installing catalog apps, and calling `/v1` API endpoints. Those 7 tools refuse and start nothing on OAuth connections.
+Signing in with Lusor (OAuth) exposes 20 tools covering phone control, screenshots, screen state, Lusor Core (`scrape`, `search`, `map`, `crawl`, `interact`, `agent`), extra credit options, and listing or checking phones. Authenticating with a workspace API key in `Authorization: Bearer $LUSOR_API_KEY` exposes 27 tools, adding 7 tools for buying, removing, or wiping Cloud Android phones, installing catalog apps, and calling `/v1` API endpoints. Those 7 tools refuse and start nothing on OAuth connections.
 
 ### How do I connect an iPhone or Android phone to use over MCP?
 

@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search Naver in Korean for 서울역 맛집 while signed out and read the top organic search results",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "12.25.1"
+    }
+  ]
+}

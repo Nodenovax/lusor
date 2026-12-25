@@ -24,6 +24,7 @@ from ..models.device_timed_power_state_type_3_type_1 import DeviceTimedPowerStat
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
+    from ..models.device_prepaid_billing import DevicePrepaidBilling
     from ..models.device_route import DeviceRoute
 
 
@@ -56,6 +57,7 @@ class Device:
             automatically deleted (7 days after pause); null while running or booting.
         timed_pause_warned_at (datetime.datetime | None | Unset): When the pre-deletion pause warning email was sent for
             a paused pay-as-you-go phone; null if not sent.
+        prepaid_billing (DevicePrepaidBilling | Unset):
         platform (str | Unset): Live platform, or validated last-known platform while offline.
         android_version (None | str | Unset): Live-only; omitted while the device is offline.
         api_level (int | None | Unset): Live-only; omitted while the device is offline.
@@ -91,6 +93,7 @@ class Device:
     timed_paused_at: datetime.datetime | None | Unset = UNSET
     timed_delete_at: datetime.datetime | None | Unset = UNSET
     timed_pause_warned_at: datetime.datetime | None | Unset = UNSET
+    prepaid_billing: DevicePrepaidBilling | Unset = UNSET
     platform: str | Unset = UNSET
     android_version: None | str | Unset = UNSET
     api_level: int | None | Unset = UNSET
@@ -177,6 +180,10 @@ class Device:
         else:
             timed_pause_warned_at = self.timed_pause_warned_at
 
+        prepaid_billing: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.prepaid_billing, Unset):
+            prepaid_billing = self.prepaid_billing.to_dict()
+
         platform = self.platform
 
         android_version: None | str | Unset
@@ -260,6 +267,8 @@ class Device:
             field_dict["timedDeleteAt"] = timed_delete_at
         if timed_pause_warned_at is not UNSET:
             field_dict["timedPauseWarnedAt"] = timed_pause_warned_at
+        if prepaid_billing is not UNSET:
+            field_dict["prepaidBilling"] = prepaid_billing
         if platform is not UNSET:
             field_dict["platform"] = platform
         if android_version is not UNSET:
@@ -289,6 +298,7 @@ class Device:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.device_prepaid_billing import DevicePrepaidBilling  # noqa: PLC0415
         from ..models.device_route import DeviceRoute  # noqa: PLC0415
 
         d = dict(src_dict)
@@ -474,6 +484,13 @@ class Device:
 
         timed_pause_warned_at = _parse_timed_pause_warned_at(d.pop("timedPauseWarnedAt", UNSET))
 
+        _prepaid_billing = d.pop("prepaidBilling", UNSET)
+        prepaid_billing: DevicePrepaidBilling | Unset
+        if isinstance(_prepaid_billing, Unset):
+            prepaid_billing = UNSET
+        else:
+            prepaid_billing = DevicePrepaidBilling.from_dict(_prepaid_billing)
+
         platform = d.pop("platform", UNSET)
 
         def _parse_android_version(data: object) -> None | str | Unset:
@@ -581,6 +598,7 @@ class Device:
             timed_paused_at=timed_paused_at,
             timed_delete_at=timed_delete_at,
             timed_pause_warned_at=timed_pause_warned_at,
+            prepaid_billing=prepaid_billing,
             platform=platform,
             android_version=android_version,
             api_level=api_level,

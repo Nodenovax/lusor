@@ -1,0 +1,162 @@
+---
+title: "Kits 및 App Skills"
+description: "코딩 에이전트와 실제 Android, iOS 워크플로를 위한 Lusor App Skills와 실행 가능한 MIT Kit을 설치합니다."
+---
+
+Lusor는 [`github.com/lusor-ai/lusor`](https://github.com/lusor-ai/lusor)의 모바일 자동화 지식을 MIT 라이선스의 두 계층으로 나눕니다:
+
+- **App Skills (`skills/`).** [Agent Skills](https://agentskills.io) 형식의 간결한 앱별 탐색 매뉴얼로, 에이전트에게 한 앱에서 컨트롤이 어디에 있는지, 어떤 경로가 동작하는지, 어떤 함정을 피해야 하는지 알려줍니다.
+- **Lusor Kits (`kits/`).** 설치 가능한 `SKILL.md`를 타입이 지정된 `@lusor/sdk` 러너(`run.ts`), JSON Schema(`output.schema.json`), 선언된 `capabilities`와 일시 중지 게이트, 그리고 검증된 실제 휴대폰 출력(`sample-output.json`)과 함께 제공하는 실행 가능한 결과 우선 작업입니다.
+
+## 코딩 에이전트에 설치
+
+다음 한 명령으로 모든 Lusor Kit과 App Skill을 Claude Code, Codex, Cursor, Gemini CLI, Cline, Windsurf, Kiro, Pi 또는 다른 Agent Skills 클라이언트에 설치합니다:
+
+```bash
+npx skills add lusor-ai/lusor
+```
+
+별도의 [`lusor-ai/skills`](https://github.com/lusor-ai/skills) 카탈로그에서 핵심 MCP 및 워크플로 스킬, App Skill, 실행 가능한 Kit 중에서 선택하려면 다음을 실행합니다:
+
+```bash
+npx skills add lusor-ai/skills
+```
+
+검증된 앱 스킬은 [browseapps.sh](https://browseapps.sh/)에서 확인할 수 있습니다.
+
+Lusor의 휴대폰 에이전트는 `platform` 프런트 매터가 실행 중인 휴대폰(`android` 또는 `ios`)과 일치하는 `skills/`의 유지 관리 스킬을 자동으로 로드합니다. 초안 및 커뮤니티 스킬은 `skills-unverified/`에서 시작하며, 검토되고 실제 휴대폰에서 검증되기 전까지 자동으로 로드되지 않습니다.
+
+## 검증된 한국 앱 스킬
+
+8개의 한국 국내 앱 스킬이 `skills/`에 있으며 [browseapps.sh](https://browseapps.sh/)에 나열되어 있습니다:
+
+- **실제 한국어 한글 검색 흐름(6개 앱).** `naver`, `naver-map`, `kakaomap`, `coupang`, `olive-young`, `catchtable`. 실제 휴대폰 Android 검사로 각 앱의 로그아웃 상태 한국어 한글 검색과 결과 읽기를 검증했습니다.
+- **로그아웃 상태 설정 및 로그인 화면 검사(2개 앱).** `baemin`(차단 주소 게이트를 통과하는 게스트 온보딩)과 `kakaotalk`(로그인하지 않은 첫 실행 기기 설정 및 로그인 옵션). 두 스킬 모두 개인 정보 입력, 메시지 전송, 주문 전에 중지합니다.
+- **`skills-unverified/`의 미검증 초안.** `korail`은 검증되지 않은 읽기 전용 시간표, 경로, 요금, 좌석 가용성 조회 초안으로 `skills-unverified/korail/SKILL.md`에 남아 있으며, 실제 휴대폰에서 검증되기 전까지 자동으로 로드되지 않습니다.
+
+[`lusor-ai/skills`](https://github.com/lusor-ai/skills)에서 검증된 한국 스킬을 하나씩 설치합니다:
+
+```bash
+npx skills add lusor-ai/skills --skill naver
+npx skills add lusor-ai/skills --skill naver-map
+npx skills add lusor-ai/skills --skill kakaomap
+npx skills add lusor-ai/skills --skill coupang
+npx skills add lusor-ai/skills --skill olive-young
+npx skills add lusor-ai/skills --skill catchtable
+npx skills add lusor-ai/skills --skill baemin
+npx skills add lusor-ai/skills --skill kakaotalk
+```
+
+## 사용 가능한 Kit
+
+| Kit | 기능 | 일시 중지 게이트 | 반환 내용 |
+| --- | --- | --- | --- |
+| [`mobile-qa-checkout`](https://github.com/lusor-ai/lusor/tree/main/kits/mobile-qa-checkout) | `read`, `act` | `ALLOW_FINISH=true`가 아니면 Checkout Overview에서 `finishTapped: false`로 중지 | 라인 항목, 항목 합계, 세금, 주문 합계, `finishVisible`, `finishTapped` |
+| [`amazon-price-compare`](https://github.com/lusor-ai/lusor/tree/main/kits/amazon-price-compare) | `read` | 읽기 전용 쇼핑 흐름. 요청하지 않는 한 장바구니에 추가하거나 주문하지 않습니다(선택적 `LUSOR_EXIT_COUNTRY`는 휴대폰 종료 국가를 설정) | Buy Box 가격, 정가, 평점, 리뷰 수, 순위가 매겨진 New 및 Used 오퍼 |
+| [`airbnb-stay-finder`](https://github.com/lusor-ai/lusor/tree/main/kits/airbnb-stay-finder) | `read` | 읽기 전용. 요청하지 않는 한 예약, 위시리스트 저장, 호스트 메시지 전송을 하지 않습니다 | `MAX_NIGHTLY_USD` 미만의 순위가 매겨진 숙소, 표시된 다박 합계와 1박 가격을 분리 |
+| [`tiktok-video-research`](https://github.com/lusor-ai/lusor/tree/main/kits/tiktok-video-research) | `read` | 읽기 전용. 스폰서 게시물, LIVE, Shop 카드를 건너뛰며, 요청하지 않는 한 좋아요, 댓글, 팔로우를 하지 않습니다 | 크리에이터 표시 이름, 캡션, 참여 수, 스폰서 플래그, 구조화된 요점 |
+| [`authenticated-purchase`](https://github.com/lusor-ai/lusor/tree/main/kits/authenticated-purchase) | `read`, `act`, `transact` | 주문하기 전 프롬프트 기반 `awaiting_human` 체크포인트. 러너는 중복 키가 없는 USD 단위의 엄격한 원시 JSON `checkout_approval` 객체를 요구하고, `totalUsd`를 `MAX_TOTAL_USD`와 비교하며, 인식된 잘못된 형식이나 한도 초과 체크아웃 시도에 대해 안전하게 실패(fail closed)하고, 명시적인 사람의 `approve` 이후에만 승인하며(프롬프트 기반이며 런타임 하드 보장은 아님), 일반적인 비체크아웃 질문에는 주문 승인을 부여하지 않고 사람에게 프롬프트를 보냅니다. Vault `secrets`는 모델 프롬프트에 들어가지 않고 휴대폰에 입력됩니다 | 영수증 요약, 항목 가격, 세금, 합계, `approvalGatePassed`, `secretExposedToModel`, 녹화 참조 |
+
+## Kit 실행
+
+### 사전 요구 사항
+
+- Node.js 18.17 이상(Kits는 `@lusor/sdk` 2.1.0을 대상으로 함).
+- [Lusor 앱](https://app.lusor.ai)의 **API keys**에서 발급한 Lusor 워크스페이스 API 키(`LUSOR_API_KEY`).
+- 워크스페이스의 **Phones**에 연결된 휴대폰(직접 페어링한 iPhone 또는 Android, 또는 Lusor Cloud Phone). 워크스페이스에 휴대폰이 두 대 이상이면 `LUSOR_DEVICE_ID`를 내보내세요.
+- `authenticated-purchase`의 경우, 먼저 Lusor **Vault**에 로그인을 저장하고 `<slug>.<field>` 참조를 `VAULT_SECRETS`에 전달하세요.
+
+### 휴대폰에서 실행하기 전에 로컬에서 검증
+
+저장소를 클론하고 아무 Kit 폴더에서나 무해한 `typecheck` 검사를 실행하여 API를 호출하거나 휴대폰을 건드리지 않고 의존성과 TypeScript 타입을 검증합니다:
+
+```bash
+git clone https://github.com/lusor-ai/lusor.git
+cd lusor/kits/mobile-qa-checkout
+npm install
+npm run typecheck
+```
+
+예상 결과: `tsc --noEmit`이 오류 없이 `0`으로 종료됩니다.
+
+### Kit 실행하기
+
+시크릿 관리자나 추적되지 않는 `.env` 파일에서 `LUSOR_API_KEY`를 환경에 로드한 다음(셸 명령이나 커밋된 파일에 키를 그대로 붙여넣지 마세요), Swag Labs 체크아웃 QA Kit을 실행합니다(이 Kit은 결정적 `page.snapshot()`과 `{ ref, seq }` 탭을 사용하고 `StaleRefError` 복구를 수행하며, 예상치 못한 화면이 나타나면 AI 에이전트 프롬프트 턴으로 폴백합니다):
+
+```bash
+npm start
+```
+
+예상 결과: 러너가 `output.schema.json`에 대해 출력을 검증하고 `FINISH`를 탭하기 전에 중지하면서 JSON을 stdout에 출력합니다:
+
+```json
+{
+  "status": "passed_to_overview",
+  "app": "com.swaglabsmobileapp",
+  "items": [
+    { "name": "Sauce Labs Backpack", "unitPriceUsd": 29.99, "quantity": 1 },
+    { "name": "Sauce Labs Bike Light", "unitPriceUsd": 9.99, "quantity": 1 }
+  ],
+  "itemTotalUsd": 39.98,
+  "taxUsd": 3.2,
+  "totalUsd": 43.18,
+  "finishVisible": true,
+  "finishTapped": false,
+  "fallbackUsed": false
+}
+```
+
+### Lusor Cloud 없이 로컬에서 실행
+
+환경에 `OPENAI_API_KEY`를 로드한 상태에서(예: 시크릿 관리자 또는 추적되지 않는 `.env` 파일) `npx lusor-ai`를 사용하여 자신의 Android 휴대폰(Wi-Fi `adb connect`, USB `adb`, 또는 Android Emulator)이나 iPhone(격리된 터널 WDA, USB `iproxy`, 또는 iOS Simulator)에서 모바일 비디오 리서치를 실행할 수도 있습니다:
+
+```bash
+npx lusor-ai crawl app://tiktok --formats video --limit 5 \
+  --prompt "Find startup marketing videos and extract creator display name, caption, engagement counts, and 4 structured takeaways."
+```
+
+[Local CLI](/ko/core/local-cli)와 [Video scraping](/ko/core/video-scraping)을 참고하세요.
+
+## App Skill 구조
+
+`skills/<app>/` 아래의 각 스킬은 간결한 레이아웃을 따릅니다:
+
+```text
+skills/<app>/
+├── SKILL.md            # Required instructions with YAML front matter
+├── verification.json   # Optional real-phone verification record
+└── references/         # Optional flat .md files for longer flows (no subfolders)
+```
+
+`SKILL.md`는 YAML 프런트 매터에 `name`, `description`, `keywords`, `platform`(`android`, `ios`, 또는 `[android, ios]`), 그리고 `app_package` 또는 `bundle_id`를 선언합니다. 스킬은 탐색과 정당한 앱 컨트롤에 집중하세요:
+
+- 화면 좌표가 아니라 보이는 레이블과 역할로 컨트롤을 설명합니다.
+- 구매, 예약, 주문, 메시지 전송, 게시, 삭제 전에는 행동 전 확인 규칙을 유지합니다.
+- 개인 데이터, 자격 증명, 계정 이름, 보안 및 CAPTCHA 우회 방법을 포함하지 마세요.
+- 스킬 Markdown에서 em dash, en dash, 이중 하이픈을 피하세요.
+
+## 일반적인 실패와 복구
+
+| 증상 또는 오류 | 원인 | 해결 |
+| --- | --- | --- |
+| `No connected phone found` | API 키의 워크스페이스에 온라인 휴대폰이 없거나 `LUSOR_DEVICE_ID`가 일치하지 않음 | [app.lusor.ai](https://app.lusor.ai)의 **Phones**에서 휴대폰을 연결하거나 `npx lusor-ai devices --cloud`를 실행하여 정확한 휴대폰 id를 복사합니다. |
+| `authenticated-purchase`에서 `422 unknown_secret` | `VAULT_SECRETS`의 `<slug>.<field>` 항목 중 하나가 워크스페이스 Vault에 저장되지 않음 | Lusor 앱의 **Vault**에 항목을 저장하고 `GET /v1/workspaces/{workspaceId}/vault`로 정확한 이름을 확인합니다. |
+| `authenticated-purchase`가 체크아웃을 자동으로 거부 | 인식된 체크아웃 `hitl_requested` 프롬프트가 USD 단위의 유효한 원시 JSON `checkout_approval` 객체가 아니었거나(예: 산문, markdown 펜스, 중복/누락/예상치 못한 키, 비USD 통화 포함), `totalUsd`가 `MAX_TOTAL_USD`를 초과함 | stderr 사유를 확인하고, 체크아웃 프롬프트가 USD 단위의 엄격한 원시 JSON `checkout_approval` 형식과 일치하는지 검증하고, 의도한 경우 `MAX_TOTAL_USD`를 조정한 뒤 다시 실행합니다. |
+| `mobile-qa-checkout`에서 `StaleRefError` | `page.snapshot()`과 `page.tap()` 사이에 화면이 변경됨 | 러너가 `page.snapshot()`을 자동으로 다시 읽고, 화면이 달라지면 같은 세션에서 에이전트 턴으로 폴백합니다. |
+
+## 관련 문서
+
+<CardGroup cols={2}>
+  <Card title="안전 및 사람 승인" icon="shield-halved" href="/ko/core/safety-and-human-approvals">
+    Vault 시크릿, 지출 한도, awaiting_human 게이트가 실행을 어떻게 보호하는지 확인합니다.
+  </Card>
+  <Card title="로컬 CLI" icon="terminal" href="/ko/core/local-cli">
+    클라우드 계정 없이 자신의 휴대폰에서 Lusor를 로컬로 실행합니다.
+  </Card>
+  <Card title="Pi 기반" icon="microchip" href="/ko/core/built-on-pi">
+    Lusor가 플랫폼으로 필터링된 스킬을 로드하고 page.* 코드를 실행하는 방법을 알아봅니다.
+  </Card>
+  <Card title="AI 에이전트용 문서" icon="robot" href="/ko/connect/for-agents">
+    코딩 에이전트를 llms.txt, OpenAPI 스펙, Lusor 스킬로 안내합니다.
+  </Card>
+</CardGroup>

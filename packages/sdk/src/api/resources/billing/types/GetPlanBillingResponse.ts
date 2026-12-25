@@ -10,6 +10,22 @@ export namespace GetPlanBillingResponse {
         plan: Data.Plan;
         /** Credits left to spend. */
         creditsRemaining: number;
+        /**
+         * Present only when `creditsRemaining` is 0 and the
+         * verified workspace has an open, unclaimed GitHub star
+         * bonus. Omitted when credits remain, when the bonus is
+         * ineligible or already claimed, or when workspace
+         * eligibility cannot be confirmed.
+         */
+        githubStarBonus?: Data.GithubStarBonus | undefined;
+        /**
+         * Present only when `creditsRemaining` is 0 and the
+         * verified workspace has at least one eligible social
+         * onboarding task with remaining credits. Omitted when
+         * credits remain, when no eligible social tasks remain,
+         * or when workspace eligibility cannot be confirmed.
+         */
+        socialCreditPack?: Data.SocialCreditPack | undefined;
     }
 
     export namespace Data {
@@ -23,5 +39,78 @@ export namespace GetPlanBillingResponse {
             Business: "business",
         } as const;
         export type Plan = (typeof Plan)[keyof typeof Plan];
+
+        /**
+         * Present only when `creditsRemaining` is 0 and the
+         * verified workspace has an open, unclaimed GitHub star
+         * bonus. Omitted when credits remain, when the bonus is
+         * ineligible or already claimed, or when workspace
+         * eligibility cannot be confirmed.
+         */
+        export interface GithubStarBonus {
+            /** Verified workspace UUID eligible for the bonus. */
+            workspaceId: string;
+            /** Credits available to claim now in the dashboard. */
+            manualCredits: number;
+            /** Total credits available after phone verification. */
+            totalCredits: number;
+        }
+
+        /**
+         * Present only when `creditsRemaining` is 0 and the
+         * verified workspace has at least one eligible social
+         * onboarding task with remaining credits. Omitted when
+         * credits remain, when no eligible social tasks remain,
+         * or when workspace eligibility cannot be confirmed.
+         */
+        export interface SocialCreditPack {
+            /** Verified workspace UUID eligible for the social credit pack. */
+            workspaceId: string;
+            /** Number of eligible social tasks with remaining credits. */
+            availableCount: number;
+            /** Credits available to claim now without phone verification. */
+            honorCreditsAvailable: number;
+            /** Total remaining credits across all available social tasks after phone verification. */
+            totalCreditsAvailable: number;
+            /** Available social onboarding tasks in display order. */
+            tasks: SocialCreditPack.Tasks.Item[];
+        }
+
+        export namespace SocialCreditPack {
+            export type Tasks = Tasks.Item[];
+
+            export namespace Tasks {
+                export interface Item {
+                    /** Social onboarding task identifier. */
+                    id: Item.Id;
+                    /** Human-readable task label. */
+                    label: string;
+                    /** Target URL for the social task. */
+                    url: string;
+                    /** Credits granted on instant honor claim. */
+                    honorCredits: number;
+                    /** Total credits granted when verified on a phone. */
+                    verifiedCredits: number;
+                    /** Credits still available to earn for this task. */
+                    remainingCredits: number;
+                    /** Whether the task is open for instant honor claim. */
+                    canHonorClaim: boolean;
+                    /** Whether the task can be verified on a phone for full or top-up credits. */
+                    canVerifyOnPhone: boolean;
+                }
+
+                export namespace Item {
+                    /** Social onboarding task identifier. */
+                    export const Id = {
+                        GithubStar: "github_star",
+                        LinkedinFollow: "linkedin_follow",
+                        LinkedinLike: "linkedin_like",
+                        XFollow: "x_follow",
+                        YoutubeSubscribe: "youtube_subscribe",
+                    } as const;
+                    export type Id = (typeof Id)[keyof typeof Id];
+                }
+            }
+        }
     }
 }

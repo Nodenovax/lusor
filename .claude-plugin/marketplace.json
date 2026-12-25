@@ -15,7 +15,10 @@
         "./skills/lusor",
         "./skills/phone-app-data",
         "./skills/phone-tasks",
-        "./skills/phone-setup"
+        "./skills/phone-setup",
+        "./skills/phone-fleet",
+        "./skills/phone-controls",
+        "./skills/phone-secure-references"
       ]
     }
   ]

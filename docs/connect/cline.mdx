@@ -35,7 +35,7 @@ Cline connects to remote Streamable HTTP MCP servers with OAuth sign-in in both 
     Select **Authorize OAuth** (or **Authenticate**) next to `lusor`. Sign in to Lusor in your browser and choose your workspace.
   </Step>
   <Step title="Verify and try a read-only check">
-    Confirm `lusor` shows connected with its 19 sign-in tools under **Configure**. In a Cline task, ask: *"List my Lusor phones."*
+    Confirm `lusor` shows connected with its 20 sign-in tools under **Configure**. In a Cline task, ask: *"List my Lusor phones."*
 
     Expected result: Cline calls `lusor_list_phones` and lists each phone's name, id, and online status without opening any app.
   </Step>
@@ -63,7 +63,7 @@ Cline CLI reads `~/.cline/data/settings/cline_mcp_settings.json` (override with 
   </Step>
 </Steps>
 
-Use browser OAuth sign-in in both the Cline IDE extension and Cline CLI so no workspace API key is placed in shell history, repository config, or static `Authorization` headers in `cline_mcp_settings.json`. For unattended server runs that need all 26 MCP tools, use a server-side client or SDK that reads `LUSOR_API_KEY` from the environment at runtime.
+Use browser OAuth sign-in in both the Cline IDE extension and Cline CLI so no workspace API key is placed in shell history, repository config, or static `Authorization` headers in `cline_mcp_settings.json`. For unattended server runs that need all 27 MCP tools, use a server-side client or SDK that reads `LUSOR_API_KEY` from the environment at runtime.
 
 ## Add Kits, App Skills, and the local CLI
 

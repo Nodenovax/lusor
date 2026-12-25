@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` (and your Microsoft Foundry or model provider credentials w
 
 ## Option 1: Microsoft Agent Framework `MCPStreamableHTTPTool`
 
-Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 26 API-key tools (OAuth sign-in in interactive clients exposes 19 tools). `MCPStreamableHTTPTool` accepts `static_headers` for a workspace key or `header_provider` for per-run tokens derived from host context; both send auth headers only to the configured origin and strip them on cross-origin redirects.
+Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 27 API-key tools (OAuth sign-in in interactive clients exposes 20 tools). `MCPStreamableHTTPTool` accepts `static_headers` for a workspace key or `header_provider` for per-run tokens derived from host context; both send auth headers only to the configured origin and strip them on cross-origin redirects.
 
 Start with `allowed_tools` limited to `lusor_list_phones` and `lusor_check_connection`, and set `approval_mode` with `"default": "always_require"` so phone mutations require explicit approval.
 
@@ -215,7 +215,7 @@ Pass the `workbench` and `build_autogen_lusor_tools(api_key)` into `autogen_agen
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

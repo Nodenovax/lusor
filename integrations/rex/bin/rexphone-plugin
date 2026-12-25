@@ -1,0 +1,50 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "${REXPHONE_NO_PATH_AUGMENT:-0}" != 1 ]; then
+  PATH="${PATH:-/usr/bin:/bin}"
+  for _dir in /usr/bin /opt/homebrew/bin /usr/local/bin "${HOME:+$HOME/.local/bin}" "${HOME:+$HOME/.volta/bin}" "${HOME:+$HOME/.asdf/shims}" "${HOME:+$HOME/.local/share/mise/shims}"; do
+    [ -n "$_dir" ] || continue
+    case ":$PATH:" in
+      *":$_dir:"*) ;;
+      *) PATH="$PATH:$_dir" ;;
+    esac
+  done
+  unset _dir
+  export PATH
+fi
+
+resolve_dir() {
+  local target="$1"
+  while [ -L "$target" ]; do
+    local dir; dir="$(cd -P "$(dirname "$target")" && pwd)"
+    target="$(readlink "$target")"
+    case "$target" in /*) ;; *) target="$dir/$target" ;; esac
+  done
+  cd -P "$(dirname "$target")" && pwd
+}
+
+here="$(resolve_dir "${BASH_SOURCE[0]}")"
+
+plugin_mjs=""
+for d in \
+  "$here/bridge" \
+  "$here/../bridge" \
+  "$here/../share/rexphone/bridge" \
+  "${HOME:+$HOME/.local/share/rexphone/bridge}" \
+  "${HOME:+$HOME/Applications/RexPhone.app/Contents/Resources/bridge}" \
+  "/Applications/RexPhone.app/Contents/Resources/bridge"; do
+  [ -n "$d" ] && [ -f "$d/plugin.mjs" ] && { plugin_mjs="$d/plugin.mjs"; break; }
+done
+
+if [ -z "$plugin_mjs" ]; then
+  echo "rexphone-plugin: bridge/plugin.mjs not found" >&2
+  exit 1
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "rexphone-plugin: node 22 or later is required" >&2
+  exit 1
+fi
+
+exec node "$plugin_mjs" "$@"

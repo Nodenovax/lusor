@@ -1,0 +1,93 @@
+---
+title: "Claude (Lusor Search)"
+description: "Connect Claude and Claude Code to read-only public app store, YouTube, social, shopping, and places lookups through Lusor Search at https://mcp.lusor.ai/search."
+---
+
+Lusor Search is a read-only remote MCP server at `https://mcp.lusor.ai/search` for public lookups across nine fixed platforms: Apple App Store, Google Play, YouTube, TikTok, Instagram, X, Amazon, Google Shopping, and Google Maps.
+
+Connect with OAuth 2.1 by signing in with a [Lusor account](https://app.lusor.ai), or authenticate with a workspace API key (`Authorization: Bearer lusor_...`). No companion app or extra hardware is required.
+
+Custom connectors work on Claude Free, Pro, Max, Team, and Enterprise plans on the web, Claude Desktop, and Claude mobile apps.
+
+## Pro, Max, and Free
+
+<Steps>
+  <Step title="Add the connector">
+    In Claude, open **Customize -> Connectors**, select **+ Add**, then select **Add custom connector**.
+  </Step>
+  <Step title="Enter the server URL">
+    Name the connector `Lusor Search` and enter:
+
+    ```
+    https://mcp.lusor.ai/search
+    ```
+
+    Select **Continue**, keep the detected sign-in settings, and select **Add**.
+  </Step>
+  <Step title="Connect your account">
+    Select **Connect**, sign in to Lusor, choose your workspace, and allow access.
+  </Step>
+</Steps>
+
+## Team and Enterprise
+
+An Owner (or an Enterprise role with permission to manage connectors) adds Lusor Search once for the organization. Each member then connects their own Lusor account.
+
+<Steps>
+  <Step title="Owner: add Lusor Search">
+    Open **Organization settings -> Connectors**, select **Add**, then select **Custom -> Web**. Name it `Lusor Search`, enter `https://mcp.lusor.ai/search`, and select **Continue** and **Add**.
+  </Step>
+  <Step title="Members: connect">
+    Each member opens **Customize -> Connectors**, finds `Lusor Search`, selects **Connect**, and signs in to Lusor.
+  </Step>
+</Steps>
+
+## Claude Code
+
+Register the remote MCP server from your terminal:
+
+```bash
+claude mcp add --transport http lusor-search https://mcp.lusor.ai/search
+```
+
+In Claude Code, open your MCP connectors list, select `lusor-search`, and choose **Authenticate** to sign in with OAuth 2.1. `--transport http` is required so Claude Code treats the URL as a remote HTTP MCP server.
+
+To use a workspace API key instead of OAuth sign-in, pass an authorization header:
+
+```bash
+claude mcp add --transport http lusor-search https://mcp.lusor.ai/search \
+  --header "Authorization: Bearer $LUSOR_API_KEY"
+```
+
+## Use a workspace API key in Claude
+
+To connect without OAuth sign-in in Claude, set **Authentication** to **No sign in** when adding the connector. Under **Request headers**, add `Authorization` with the value `Bearer lusor_...` from your workspace's **API keys** page in [Lusor](https://app.lusor.ai). Everyone who uses that connector shares that key's workspace.
+
+## Tools
+
+Lusor Search exposes five read-only tools covering nine fixed public platforms. Every tool declares the following MCP annotations:
+
+- `readOnlyHint: true`
+- `destructiveHint: false`
+- `idempotentHint: false` (lookups are live and metered, so clients do not auto-retry them)
+- `openWorldHint: true`
+
+| Tool | Platforms | Actions |
+| --- | --- | --- |
+| `lusor_app_store` | Apple App Store | `search`, `app` (by `app_id` or `bundle_id`), `charts` (`top-free`, `top-paid`), `reviews` |
+| `lusor_play_store` | Google Play | `search`, `app` (by `package_id`), `reviews` |
+| `lusor_youtube` | YouTube | `search`, `video`, `channel`, `comments`, `transcript` |
+| `lusor_social` | TikTok, Instagram, X | TikTok (`profile`, `video`, `search`), Instagram (`profile`), X (`profile`) |
+| `lusor_commerce_places` | Amazon, Google Shopping, Google Maps | Amazon (`search`, `product` by `asin`; optional `deep: true` selects an extended catalog lookup that uses more credits than a standard lookup, so start with the standard lookup), Google Shopping (`search`), Google Maps (`search`) |
+
+## Example prompts
+
+- **Compare mobile app listings:** "Compare the top 5 free finance apps on the Apple App Store and Google Play, and summarize recurring themes in their recent reviews."
+- **Summarize a YouTube video:** "Fetch the details and transcript for this YouTube video URL, then list the main takeaways and top viewer questions from the comments."
+- **Research products and local places:** "Look up ergonomic desk lamps on Amazon and Google Shopping to compare prices and ratings, then find top-rated lighting showrooms in Austin on Google Maps."
+
+## Credits and limits
+
+Successful lookups consume Lusor workspace credits. Blocked requests and invalid inputs charge 0 credits. If a lookup times out while waiting for a response, the backend may already have completed and charged credits, so do not automatically retry timed-out calls.
+
+Manage your workspace plan and credits at [app.lusor.ai/settings/plans](https://app.lusor.ai/settings/plans), or review plan details at [lusor.ai/pricing](https://lusor.ai/pricing). For legal terms, see the [Privacy Policy](https://lusor.ai/privacy) and [Terms of Service](https://lusor.ai/terms).

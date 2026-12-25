@@ -1,0 +1,508 @@
+namespace lusor_blood
+
+priv struct XmlTag {
+    name: str,
+    closing: bool,
+    self_closing: bool,
+    attrs_raw: str,
+}
+
+priv fn is_xml_attr_name_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_' || b == ':' || b == '.' || b == '-'
+}
+
+priv fn is_ascii_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+priv fn decode_xml_entity(entity: str) -> Option<u32> {
+    if entity == "amp" {
+        return .Some(38u32)
+    }
+    if entity == "lt" {
+        return .Some(60u32)
+    }
+    if entity == "gt" {
+        return .Some(62u32)
+    }
+    if entity == "quot" {
+        return .Some(34u32)
+    }
+    if entity == "apos" {
+        return .Some(39u32)
+    }
+    if entity.len() < 2 || entity.byte(0) != '#' {
+        return .None
+    }
+    let code: u64 = 0
+    if entity.len() >= 3 && (entity.byte(1) == 'x' || entity.byte(1) == 'X') {
+        let hex = entity[2..entity.len()]
+        if hex.is_empty() {
+            return .None
+        }
+        let i: u64 = 0
+        while i < hex.len() {
+            if !std.text.is_ascii_hexdigit(hex.byte(i)) {
+                return .None
+            }
+            i += 1
+        }
+        code = std.num.parse_u64_radix(hex, 16) catch {
+            std.Malformed { .. } => return .None,
+            std.Overflow { .. } => return .None,
+        }
+    } else {
+        let dec = entity[1..entity.len()]
+        if dec.is_empty() {
+            return .None
+        }
+        let i: u64 = 0
+        while i < dec.len() {
+            if !std.text.is_ascii_digit(dec.byte(i)) {
+                return .None
+            }
+            i += 1
+        }
+        code = std.num.parse_u64(dec) catch {
+            std.Malformed { .. } => return .None,
+            std.Overflow { .. } => return .None,
+        }
+    }
+    if code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) {
+        return .None
+    }
+    .Some(code.to_u32())
+}
+
+/// Decodes standard XML named entities and decimal/hex numeric character references.
+pub fn unescape_xml(value: str) -> str from {} {
+    if !value.contains("&") {
+        return value.clone()
+    }
+    let n = value.len()
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        if value.byte(i) == '&' {
+            let semi = std.text.find_byte_in(value, i + 1, n, ';')
+            if semi < n {
+                let entity = value[i + 1..semi]
+                if decode_xml_entity(entity) is .Some(cp) {
+                    out.push_str(std.text.from_scalar(cp))
+                    i = semi + 1
+                    continue
+                }
+            }
+        }
+        let d = std.text.decode_char(value, i)
+        out.push_str(value[i..i + d.len])
+        i += d.len
+    }
+    out.to_str() catch { std.Malformed { .. } => value.clone() }
+}
+
+/// Parses an Android bounds string formatted as [left,top][right,bottom].
+pub fn parse_bounds(raw: str) -> Option<Bounds> {
+    let n = raw.len()
+    if n < 9 || raw.byte(0) != '[' || raw.byte(n - 1) != ']' {
+        return .None
+    }
+    let mid = raw.find("][") catch { NotFound { .. } => return .None }
+    let first = raw[1..mid]
+    let second = raw[mid + 2..n - 1]
+    let c1 = first.find(",") catch { NotFound { .. } => return .None }
+    let c2 = second.find(",") catch { NotFound { .. } => return .None }
+    let left = std.num.parse_i64(first[0..c1]) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    let top = std.num.parse_i64(first[c1 + 1..first.len()]) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    let right = std.num.parse_i64(second[0..c2]) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    let bottom = std.num.parse_i64(second[c2 + 1..second.len()]) catch {
+        std.Malformed { .. } => return .None,
+        std.Overflow { .. } => return .None,
+    }
+    .Some(Bounds { left, top, right, bottom })
+}
+
+/// Computes visible integer percentage (0..=100) of bounds clipped against screen.
+pub fn bounds_visibility_pct(b: Bounds, screen: ScreenSize) -> u32 {
+    let bw = b.right - b.left
+    let bh = b.bottom - b.top
+    if bw <= 0 || bh <= 0 {
+        return 0
+    }
+    let sw = screen.width.to_i64()
+    let sh = screen.height.to_i64()
+    let rx = std.num.min(b.right, sw)
+    let lx = std.num.max(b.left, 0i64)
+    let by = std.num.min(b.bottom, sh)
+    let ty = std.num.max(b.top, 0i64)
+    let w = rx - lx
+    let h = by - ty
+    if w <= 0 || h <= 0 {
+        return 0
+    }
+    let area = bw * bh
+    if area <= 0 {
+        return 0
+    }
+    let pct = (w * h * 100) / area
+    std.num.clamp(pct, 0i64, 100i64).to_u32()
+}
+
+priv fn scan_uiautomator_tags(xml: str) -> Vec<XmlTag> {
+    let tokens: Vec<XmlTag> = []
+    let n = xml.len()
+    let i: u64 = 0
+
+    while i < n {
+        let start = std.text.find_byte_in(xml, i, n, '<')
+        if start >= n {
+            break
+        }
+        let cursor = start + 1
+        if cursor >= n {
+            break
+        }
+
+        let ch = xml.byte(cursor)
+        if ch == '?' || ch == '!' {
+            let gt = std.text.find_byte_in(xml, cursor, n, '>')
+            if gt >= n {
+                break
+            }
+            i = gt + 1
+            continue
+        }
+
+        let closing = false
+        if ch == '/' {
+            closing = true
+            cursor += 1
+        }
+
+        let name_start = cursor
+        while cursor < n && is_xml_attr_name_byte(xml.byte(cursor)) {
+            cursor += 1
+        }
+        let name = xml[name_start..cursor]
+        if name != "hierarchy" && name != "node" {
+            i = if cursor > start + 1 { cursor } else { start + 1 }
+            continue
+        }
+
+        let attrs_start = cursor
+        let quote: u8 = 0
+        let gt_pos = n
+        while cursor < n {
+            let b = xml.byte(cursor)
+            if quote != 0 {
+                if b == quote {
+                    quote = 0
+                }
+            } else if b == '"' || b == '\'' {
+                quote = b
+            } else if b == '>' {
+                gt_pos = cursor
+                break
+            }
+            cursor += 1
+        }
+        if gt_pos >= n {
+            break
+        }
+
+        let attrs_end = gt_pos
+        let self_closing = false
+        if !closing {
+            let trim_end = attrs_end
+            while trim_end > attrs_start && is_ascii_ws(xml.byte(trim_end - 1)) {
+                trim_end -= 1
+            }
+            if trim_end > attrs_start && xml.byte(trim_end - 1) == '/' {
+                self_closing = true
+                attrs_end = trim_end - 1
+            }
+        }
+
+        tokens.push(XmlTag {
+            name: name.clone(),
+            closing,
+            self_closing,
+            attrs_raw: xml[attrs_start..attrs_end].clone(),
+        })
+        i = gt_pos + 1
+    }
+
+    tokens
+}
+
+/// Parses XML attributes supporting both double-quoted and single-quoted values.
+pub fn parse_xml_attributes(raw: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    let n = raw.len()
+    let i: u64 = 0
+
+    while i < n {
+        while i < n && is_ascii_ws(raw.byte(i)) {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let key_start = i
+        while i < n && is_xml_attr_name_byte(raw.byte(i)) {
+            i += 1
+        }
+        if i == key_start {
+            i += 1
+            continue
+        }
+        let key = raw[key_start..i]
+        while i < n && is_ascii_ws(raw.byte(i)) {
+            i += 1
+        }
+        if i >= n || raw.byte(i) != '=' {
+            continue
+        }
+        i += 1
+        while i < n && is_ascii_ws(raw.byte(i)) {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let quote = raw.byte(i)
+        if quote != '"' && quote != '\'' {
+            continue
+        }
+        i += 1
+        let val_start = i
+        while i < n && raw.byte(i) != quote {
+            i += 1
+        }
+        if i >= n {
+            break
+        }
+        let val = unescape_xml(raw[val_start..i].clone())
+        out.insert(key.clone(), move val)
+        i += 1
+    }
+
+    out
+}
+
+priv fn attr_non_empty(attrs: Map<str, str>, key: str) -> Option<str> {
+    if attrs.get_view(key) is .Some(v) {
+        if !v.is_empty() {
+            return .Some(v.to_owned())
+        }
+    }
+    .None
+}
+
+priv fn attr_bool(attrs: Map<str, str>, key: str) -> bool {
+    if attrs.get_view(key) is .Some(v) {
+        return v == "true"
+    }
+    false
+}
+
+priv fn format_stable_node_id(idx: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(12)
+    out.push_str("node_")
+    if idx < 10 {
+        out.push_str("00")
+    } else if idx < 100 {
+        out.push_byte('0')
+    }
+    out.push_u64(idx)
+    out.to_str() catch { std.Malformed { .. } => "node_000" }
+}
+
+/// Extracts display rotation (0..=3) from <hierarchy rotation="...">.
+pub fn uiautomator_rotation(xml: str) -> u32 {
+    let tags = scan_uiautomator_tags(xml)
+    for tag in tags {
+        if tag.name == "hierarchy" && !tag.closing {
+            let attrs = parse_xml_attributes(tag.attrs_raw)
+            if attrs.get_view("rotation") is .Some(v) {
+                let parsed = std.num.parse_u32(v.to_owned()) catch {
+                    std.Malformed { .. } => return 0,
+                    std.Overflow { .. } => return 0,
+                }
+                return parsed
+            }
+            return 0
+        }
+    }
+    0
+}
+
+/// Infers the dominant visible Android package name from a uiautomator XML dump.
+pub fn uiautomator_package(xml: str, screen: ScreenSize) -> Option<str> {
+    let counts: Map<str, u64> = Map.new()
+    let order: Vec<str> = []
+    let system_ui_count: u64 = 0
+
+    let tags = scan_uiautomator_tags(xml)
+    for tag in tags {
+        if tag.name != "node" || tag.closing {
+            continue
+        }
+        let attrs = parse_xml_attributes(tag.attrs_raw)
+        let bounds_opt: Option<Bounds> = if attrs.get_view("bounds") is .Some(raw_b) {
+            parse_bounds(raw_b.to_owned())
+        } else {
+            .None
+        }
+        let .Some(b) = bounds_opt else { continue }
+        if bounds_visibility_pct(b, screen) == 0 {
+            continue
+        }
+        let pkg = if attrs.get_view("package") is .Some(raw_p) {
+            raw_p.to_owned().trim()
+        } else {
+            ""
+        }
+        if pkg.is_empty() || pkg == "android" {
+            continue
+        }
+        if pkg == "com.android.systemui" {
+            system_ui_count += 1
+            continue
+        }
+        if counts.lookup(pkg) is .Some(prev) {
+            counts.insert(pkg.clone(), prev + 1)
+        } else {
+            order.push(pkg.clone())
+            counts.insert(move pkg, 1)
+        }
+    }
+
+    let best: Option<str> = .None
+    let best_count: u64 = 0
+    for pkg in order {
+        if counts.lookup(pkg) is .Some(c) {
+            if c > best_count {
+                best = .Some(pkg.clone())
+                best_count = c
+            }
+        }
+    }
+
+    if best is .Some(_) {
+        return best
+    }
+    if system_ui_count > 0 {
+        return .Some("com.android.systemui")
+    }
+    .None
+}
+
+/// Parses an Android uiautomator XML hierarchy into visible StructuredNode items.
+pub fn parse_uiautomator_xml(xml: str, screen: ScreenSize) -> Vec<StructuredNode> {
+    let nodes: Vec<StructuredNode> = []
+    let kept: Vec<bool> = []
+    let depth: i64 = -1
+
+    let tags = scan_uiautomator_tags(xml)
+    for tag in tags {
+        if tag.name != "node" {
+            continue
+        }
+        if tag.closing {
+            depth -= 1
+            continue
+        }
+        depth += 1
+
+        let attrs = parse_xml_attributes(tag.attrs_raw)
+        let bounds_opt: Option<Bounds> = if attrs.get_view("bounds") is .Some(raw_b) {
+            parse_bounds(raw_b.to_owned())
+        } else {
+            .None
+        }
+        let visible: u32 = if bounds_opt is .Some(b) {
+            bounds_visibility_pct(b, screen)
+        } else {
+            0
+        }
+        let is_kept = bounds_opt.is_some() && visible > 0
+
+        if depth >= 0 {
+            let ud = depth.to_u64()
+            let need = ud + 1
+            if kept.len() < need {
+                kept.reserve(need - kept.len())
+                while kept.len() < need {
+                    kept.push(false)
+                }
+            }
+            kept[ud] = is_kept
+        }
+
+        if bounds_opt is .Some(b) {
+            if visible > 0 {
+                let u_depth = if depth >= 0 { depth.to_u64() } else { 0u64 }
+                let parent_kept = u_depth > 0 && u_depth - 1 < kept.len() && kept[u_depth - 1]
+                let drawing_order: Option<u32> = if parent_kept {
+                    if attrs.get_view("drawing-order") is .Some(raw_ord) {
+                        let ord = std.num.parse_u32(raw_ord.to_owned()) catch {
+                            std.Malformed { .. } => 0u32,
+                            std.Overflow { .. } => 0u32,
+                        }
+                        if ord > 0 { .Some(ord) } else { .None }
+                    } else {
+                        .None
+                    }
+                } else {
+                    .None
+                }
+
+                let password = attr_bool(attrs, "password")
+                let class_name = attr_non_empty(attrs, "class") ?? "unknown"
+                let text: Option<str> = if password { .None } else { attr_non_empty(attrs, "text") }
+                let content_desc: Option<str> = if password { .None } else { attr_non_empty(attrs, "content-desc") }
+                let password_opt: Option<bool> = if password { .Some(true) } else { .None }
+
+                nodes.push(StructuredNode {
+                    stable_id: format_stable_node_id(nodes.len() + 1),
+                    class_name,
+                    resource_id: attr_non_empty(attrs, "resource-id"),
+                    text,
+                    content_desc,
+                    bounds: b,
+                    depth: u_depth,
+                    visibility_pct: visible.to_f64(),
+                    flags: NodeFlags {
+                        clickable: attr_bool(attrs, "clickable"),
+                        focusable: attr_bool(attrs, "focusable"),
+                        checkable: attr_bool(attrs, "checkable"),
+                        scrollable: attr_bool(attrs, "scrollable"),
+                        long_clickable: attr_bool(attrs, "long-clickable"),
+                        focused: attr_bool(attrs, "focused"),
+                        enabled: attr_bool(attrs, "enabled"),
+                        checked: .Some(attr_bool(attrs, "checked")),
+                        selected: .Some(attr_bool(attrs, "selected")),
+                        password: password_opt,
+                    },
+                    drawing_order,
+                })
+            }
+        }
+
+        if tag.self_closing {
+            depth -= 1
+        }
+    }
+
+    nodes
+}

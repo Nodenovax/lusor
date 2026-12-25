@@ -36,6 +36,7 @@ function createHarness(opts: {
   readMode?: "tree" | "hybrid";
   inlineCapture?: boolean;
   els?: readonly InteractElement[];
+  refuse?: { verb: string; error: string };
 } = {}) {
   const platform = opts.platform ?? "android";
   let readCalls = 0;
@@ -80,6 +81,7 @@ function createHarness(opts: {
     ask,
     dispatch: async (request): Promise<InteractDispatchOutcome<InteractElement>> => {
       dispatched.push(request);
+      if (opts.refuse?.verb === request.verb) return { ok: false, error: opts.refuse.error };
       if (opts.inlineCapture && request.capture) {
         inlineSeq++;
         return { ok: true, settledCapture: makeScreen(`inline-${inlineSeq}`, opts.els) };
@@ -209,5 +211,53 @@ describe("InteractEngine core parity", () => {
     expect(clearRes.verb).toBe("clear");
     expect(clearRes.unsupported).toBe(true);
     expect(h.dispatched).toHaveLength(1);
+  });
+
+  describe("fill on an iPhone picker wheel", () => {
+    const wheels: InteractElement[] = [
+      { index: 1, label: "", value: "17 o\u2019clock", cls: "PickerWheel", frame: [140, 316, 60, 292] },
+      { index: 2, label: "", value: "00 minutes", cls: "PickerWheel", frame: [204, 316, 50, 292] },
+      { index: 3, label: "Title", ident: "title", cls: "TextField", frame: [40, 150, 300, 22] },
+    ];
+
+    test("sets the row with set_value at the wheel's centre, without a tap or typing", async () => {
+      const h = createHarness({ platform: "ios", els: wheels });
+      const snap = h.engine.adoptRead(makeScreen("wheels", wheels), { settled: true });
+
+      const res = await h.engine.fill({ ref: "e1", seq: snap.seq, text: "35", capture: false });
+
+      expect(res).toMatchObject({ ok: true, verb: "fill", ref: "e1", point: { x: 229, y: 462 } });
+      expect(h.dispatched.map((d) => [d.verb, d.params])).toEqual([["set_value", { x: 229, y: 462, value: "35" }]]);
+      expect(h.counts()).toEqual({ readCalls: 0, settleCalls: 0, shotCalls: 0, checkerCalls: 0 });
+    });
+
+    test("reports the runner's refusal of a row the wheel does not have", async () => {
+      const error = "value_not_set: the wheel shows '00 minutes', not '75'";
+      const h = createHarness({ platform: "ios", els: wheels, refuse: { verb: "set_value", error } });
+      h.engine.adoptRead(makeScreen("wheels", wheels), { settled: true });
+
+      expect(await h.engine.fill({ ref: "e1", text: "75", capture: false })).toMatchObject({ ok: false, verb: "fill", error });
+      expect(h.dispatched).toHaveLength(1);
+    });
+
+    test("refuses a stale wheel ref before anything is sent", async () => {
+      const h = createHarness({ platform: "ios", els: wheels });
+      const snap = h.engine.adoptRead(makeScreen("wheels", wheels), { settled: true });
+      await h.engine.fill({ ref: "e0", seq: snap.seq, text: "9", capture: false });
+
+      const stale = await h.engine.fill({ ref: "e1", seq: snap.seq, text: "35", capture: false });
+
+      expect(stale.ok).toBe(false);
+      expect(stale.staleRef).toBeDefined();
+      expect(h.dispatched.map((d) => d.verb)).toEqual(["set_value"]);
+    });
+
+    test("still taps and types into a text field beside the wheels", async () => {
+      const h = createHarness({ platform: "ios", els: wheels });
+      h.engine.adoptRead(makeScreen("wheels", wheels), { settled: true });
+
+      expect((await h.engine.fill({ selector: { kind: "res", value: "title" }, text: "35", capture: false })).ok).toBe(true);
+      expect(h.dispatched.map((d) => d.verb)).toEqual(["tap", "type"]);
+    });
   });
 });

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.1]
+
+### Added
+
+- Idle Lusor Cloud watch-only live video streaming directly in the Live View side pane, with metered Tap, Back, and Home controls.
+
+### Fixed
+
+- Native Cloud live video frame decoding in the Live View side pane, fixing black screens during Cloud phone sessions.
+- Tap coordinate mapping across screen rotation and session handover so taps stay aligned with the current display geometry.
+
 ## [0.5.0]
 
 ### Added

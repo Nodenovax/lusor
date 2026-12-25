@@ -1,9 +1,16 @@
-import { execFile } from "node:child_process";
-import { accessSync, constants as fsConstants } from "node:fs";
+import { spawn } from "node:child_process";
+import { accessSync, constants as fsConstants, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API_KEYS_URL, PHONES_URL, listCloudDevices } from "./lusor.mjs";
+import {
+  API_KEYS_URL,
+  PHONES_URL,
+  PRODUCTION_API,
+  listCloudDevices,
+  resolveEnvOrPersistentCredentials,
+  sanitizedChildEnv,
+} from "./lusor.mjs";
 
 export const DEFAULT_WDA_URL = "http://127.0.0.1:8100";
 
@@ -130,15 +137,123 @@ export function formatPhoneLabel(phone) {
   return `${PLATFORMS[phone.platform] ?? phone.platform} · ${LINK_LABELS[phone.link] ?? phone.link}`;
 }
 
+const ADB_DISCOVER_TIMEOUT_MS = 5_000;
+const ADB_EXIT_DRAIN_MS = 50;
+const ADB_KILL_GRACE_MS = 500;
+const MAX_ADB_STDOUT_BYTES = 1024 * 1024;
+
 export function discoverAndroid(adbPath = findAdb()) {
   if (!adbPath) return Promise.resolve({ adb: null, phones: [] });
   return new Promise((resolve) => {
-    execFile(adbPath, ["devices", "-l"], { encoding: "utf8", timeout: 5_000 }, (error, stdout) => {
-      if (error) {
-        resolve({ adb: adbPath, phones: [] });
+    let settled = false;
+    let exited = false;
+    let exitCode = null;
+    let exitSignal = null;
+    let stdoutEnded = false;
+    let overflowed = false;
+    let totalBytes = 0;
+    const chunks = [];
+    let drainTimer = null;
+
+    let child;
+    try {
+      child = spawn(adbPath, ["devices", "-l"], {
+        stdio: ["ignore", "pipe", "ignore"],
+        env: sanitizedChildEnv(),
+      });
+    } catch {
+      resolve({ adb: adbPath, phones: [] });
+      return;
+    }
+
+    const cleanup = () => {
+      clearTimeout(timeoutTimer);
+      if (drainTimer) {
+        clearTimeout(drainTimer);
+        drainTimer = null;
+      }
+      if (child.stdout) {
+        child.stdout.removeAllListeners("data");
+        child.stdout.removeAllListeners("end");
+        child.stdout.removeAllListeners("close");
+        child.stdout.destroy();
+      }
+      child.unref();
+    };
+
+    const finish = (phones) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ adb: adbPath, phones });
+    };
+
+    const finishFromStdout = () => {
+      if (overflowed || exitCode !== 0 || exitSignal !== null) {
+        finish([]);
         return;
       }
-      resolve({ adb: adbPath, phones: parseAndroidDevices(stdout ?? "", adbPath) });
+      const stdout = Buffer.concat(chunks).toString("utf8");
+      finish(parseAndroidDevices(stdout, adbPath));
+    };
+
+    const timeoutTimer = setTimeout(() => {
+      if (settled) return;
+      if (!exited) {
+        try {
+          child.kill("SIGTERM");
+        } catch {}
+        const killTimer = setTimeout(() => {
+          if (exited) return;
+          try {
+            child.kill("SIGKILL");
+          } catch {}
+        }, ADB_KILL_GRACE_MS);
+        killTimer.unref?.();
+        child.once("exit", () => clearTimeout(killTimer));
+      }
+      finish([]);
+    }, ADB_DISCOVER_TIMEOUT_MS);
+
+    child.stdout?.on("error", () => {});
+    child.stdout?.on("data", (chunk) => {
+      if (settled || overflowed) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_ADB_STDOUT_BYTES) {
+        overflowed = true;
+        chunks.length = 0;
+        finish([]);
+        return;
+      }
+      chunks.push(buf);
+    });
+
+    const onStdoutDone = () => {
+      stdoutEnded = true;
+      if (exited && !settled) finishFromStdout();
+    };
+    child.stdout?.once("end", onStdoutDone);
+    child.stdout?.once("close", onStdoutDone);
+
+    child.once("error", () => {
+      finish([]);
+    });
+
+    child.once("exit", (code, signal) => {
+      exited = true;
+      exitCode = code;
+      exitSignal = signal;
+      if (settled) return;
+      if (code !== 0 || signal !== null) {
+        finish([]);
+        return;
+      }
+      if (stdoutEnded) {
+        finishFromStdout();
+        return;
+      }
+      drainTimer = setTimeout(finishFromStdout, ADB_EXIT_DRAIN_MS);
     });
   });
 }
@@ -169,11 +284,13 @@ export async function discoverWda(extraUrls = []) {
   return { checked: candidates, phones: found.filter(Boolean) };
 }
 
-export async function discoverAll({ includeCloud = true, wdaUrls = [] } = {}) {
+export async function discoverAll({ includeCloud = true, wdaUrls = [], apiKey, apiUrl, adbPath } = {}) {
   const [android, wda, cloud] = await Promise.all([
-    discoverAndroid(),
+    discoverAndroid(adbPath),
     discoverWda(wdaUrls),
-    includeCloud ? listCloudDevices() : Promise.resolve({ status: "skipped", devices: [], error: null }),
+    includeCloud
+      ? listCloudDevices({ apiKey, apiUrl })
+      : Promise.resolve({ status: "skipped", devices: [], error: null }),
   ]);
   const phones = [...android.phones, ...wda.phones, ...cloud.devices];
   return {
@@ -201,10 +318,62 @@ export function matchPhone(phones, selector) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+const MAX_CREDENTIALS_STDIN_BYTES = 64 * 1024;
+
+export function parseDiscoveryCredentialsStdin(raw) {
+  if (typeof raw !== "string") {
+    throw new Error("invalid credentials payload on stdin");
+  }
+  if (Buffer.byteLength(raw, "utf8") > MAX_CREDENTIALS_STDIN_BYTES) {
+    throw new Error("credentials payload on stdin exceeds size limit");
+  }
+  if (raw.includes("\0")) {
+    const parts = raw.split("\0");
+    if (parts.length !== 2) {
+      throw new Error("invalid NUL-delimited credentials payload on stdin");
+    }
+    const [rawKey, rawUrl] = parts;
+    const apiKey = rawKey.trim();
+    const apiUrl = rawUrl.trim();
+    if (/[\r\n]/.test(apiKey) || /[\r\n]/.test(apiUrl)) {
+      throw new Error("credentials payload on stdin contains invalid control characters");
+    }
+    return {
+      apiKey: apiKey || null,
+      apiUrl: apiUrl || PRODUCTION_API,
+    };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { apiKey: null, apiUrl: PRODUCTION_API };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error("invalid credentials JSON on stdin");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("credentials JSON on stdin must be an object");
+  }
+  const checkField = (val, name) => {
+    if (val === undefined || val === null) return null;
+    if (typeof val !== "string" || /[\r\n\0]/.test(val)) {
+      throw new Error(`invalid ${name} in credentials stdin`);
+    }
+    return val.trim() || null;
+  };
+  return {
+    apiKey: checkField(parsed.apiKey, "apiKey"),
+    apiUrl: checkField(parsed.apiUrl, "apiUrl") ?? PRODUCTION_API,
+  };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const wdaUrls = [];
   let includeCloud = true;
+  let credentialsStdin = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--wda-url" && args[i + 1]) {
       wdaUrls.push(args[++i]);
@@ -212,8 +381,26 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       wdaUrls.push(args[i].slice(10));
     } else if (args[i] === "--local-only") {
       includeCloud = false;
+    } else if (args[i] === "--credentials-stdin") {
+      credentialsStdin = true;
     }
   }
-  const result = await discoverAll({ includeCloud, wdaUrls });
+  let creds;
+  if (!includeCloud) {
+    creds = { apiKey: null, apiUrl: PRODUCTION_API };
+  } else if (credentialsStdin) {
+    delete process.env.LUSOR_API_KEY;
+    delete process.env.LUSOR_API_URL;
+    delete process.env.REXPHONE_ENV_FILE;
+    creds = parseDiscoveryCredentialsStdin(readFileSync(0, "utf8"));
+  } else {
+    creds = resolveEnvOrPersistentCredentials();
+  }
+  const result = await discoverAll({
+    includeCloud,
+    wdaUrls,
+    apiKey: creds.apiKey,
+    apiUrl: creds.apiUrl,
+  });
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }

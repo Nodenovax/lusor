@@ -91,4 +91,11 @@ export interface ScrapeTaskInput {
      * credential: hand out the shortest one that does the job.
      */
     expiresIn?: number;
+    /**
+     * Optional HTTPS URL to receive a signed POST webhook when this run
+     * completes or fails. Must use `https://`, contain no credentials or
+     * whitespace, and target a public host. Signed with the workspace's
+     * run webhook signing secret (`lusor-signature` header).
+     */
+    callbackUrl?: string;
 }

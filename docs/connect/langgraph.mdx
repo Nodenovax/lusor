@@ -24,7 +24,7 @@ Load `LUSOR_API_KEY` (and `LANGGRAPH_MODEL` plus your provider key when running 
 
 ## Option 1: `StateGraph` + `ToolNode` with `MultiServerMCPClient`
 
-Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 26 API-key tools (OAuth sign-in in interactive clients exposes 19 tools). The script below runs a deterministic zero-credit `lusor_list_phones.ainvoke({})` check first, filters the discovered list to read-only tools before passing it to `model.bind_tools()` and `ToolNode`, and runs the graph only when `RUN_GRAPH=1` and `LANGGRAPH_MODEL` are set.
+Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 27 API-key tools (OAuth sign-in in interactive clients exposes 20 tools). The script below runs a deterministic zero-credit `lusor_list_phones.ainvoke({})` check first, filters the discovered list to read-only tools before passing it to `model.bind_tools()` and `ToolNode`, and runs the graph only when `RUN_GRAPH=1` and `LANGGRAPH_MODEL` are set.
 
 ```python langgraph_mcp.py
 from __future__ import annotations
@@ -206,7 +206,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Graph invokes an unintended phone action | All 26 MCP tools were bound directly to `ToolNode` | Filter `await mcp_client.get_tools()` to a per-node allowlist before `model.bind_tools()` and `ToolNode`. |
+| Graph invokes an unintended phone action | All 27 MCP tools were bound directly to `ToolNode` | Filter `await mcp_client.get_tools()` to a per-node allowlist before `model.bind_tools()` and `ToolNode`. |
 | `401` on MCP or REST requests | Missing, revoked, or malformed `LUSOR_API_KEY` | Verify `LUSOR_API_KEY` under **API keys** in [app.lusor.ai](https://app.lusor.ai). Send `Authorization: Bearer` for MCP and `X-Api-Key` for `/v1`. |
 | `400 device_required` | Multiple phones exist in the workspace and `device` was omitted | Call `lusor_list_phones` or `GET /v1/devices` and pass the target phone id. |
 | `lusor_agent` rejects `maxCredits` over MCP | Remote MCP uses `max_duration_seconds`, not `maxCredits` | Pass `max_duration_seconds` over MCP, or use a `@tool` wrapper calling REST `POST /v1/agent` for `maxCredits`. |
@@ -218,7 +218,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
     Use high-level create_agent / createAgent helpers with MCPAdapter in Python or TypeScript.
   </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Interact" icon="arrow-pointer" href="/interact">
     Drive multi-turn phone sessions with 0-based snapshot refs and selectors.

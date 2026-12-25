@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1]
+
+Upgraded Lusor Cloud Live View in the Pi Roam plugin (`lusor.phone-use`):
+
+- Decodes native Cloud live video frames directly in the Live View side pane, fixing black screens during Cloud phone sessions.
+- Adds idle Cloud watch-only live video streaming with metered Tap, Back, and Home controls directly from the side pane.
+- Protects tap coordinates across screen rotation and session handover so taps always map to the current display geometry.
+
 ## [0.5.0]
 
 Added a native Live View side pane to the Pi Roam 1.10.0 plugin (`lusor.phone-use`):

@@ -1,0 +1,633 @@
+namespace lusor_blood
+
+/// Regular-expression source describing every state marker combination emitted in order.
+pub const STATE_MARKERS_SOURCE: str = r#"(?: (?:Checked|Unchecked))?(?: Selected)?(?: Disabled)?(?: Value [^ ()]+ \(min [^ ()]+, max [^ ()]+\))?"#
+
+priv const EDITABLE_TEXT_LIMIT: u64 = 2048
+priv const INCOMPLETE_UTF16_LEN: u64 = 12
+priv const TEXT_LEGEND: str = r#"Text escapes: \n = real LF line break; \\n = literal backslash-n; \r = CR (JSON string escapes)."#
+
+priv fn incomplete_marker() -> str {
+    let e = std.text.from_scalar(0x2026u32)
+    "${e}[truncated]"
+}
+
+priv fn short_class_name(class_name: str) -> str {
+    let idx = class_name.rfind(".") catch { NotFound { .. } => return class_name.clone() }
+    class_name[idx + 1..class_name.len()].clone()
+}
+
+priv fn short_resource_id(resource_id: str) -> str {
+    let idx = resource_id.rfind("/") catch { NotFound { .. } => return resource_id.clone() }
+    resource_id[idx + 1..resource_id.len()].clone()
+}
+
+priv fn display_text(node: StructuredNode) -> str {
+    if node.text is .Some(t) {
+        if !t.is_empty() {
+            return sanitize_prompt_text(t)
+        }
+    }
+    if node.content_desc is .Some(d) {
+        if !d.is_empty() {
+            return sanitize_prompt_text(d)
+        }
+    }
+    ""
+}
+
+priv fn has_text_escapes(text: str) -> bool {
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let b = text.byte(i)
+        if b == '\\' || b == '"' || b <= 0x1F {
+            return true
+        }
+        i += 1
+    }
+    false
+}
+
+/// Formats an IEEE-754 f64 using exact ECMAScript Number.prototype.toString(10) rules.
+pub fn push_js_number(mut out: std.text.Builder, value: f64) {
+    if std.f64.is_nan(value) {
+        out.push_str("NaN")
+        return
+    }
+    if std.f64.is_infinite(value) {
+        if value < 0.0 {
+            out.push_str("-Infinity")
+        } else {
+            out.push_str("Infinity")
+        }
+        return
+    }
+    if value == 0.0 {
+        out.push_byte('0')
+        return
+    }
+    let abs_val = value
+    if value < 0.0 {
+        out.push_byte('-')
+        abs_val = -value
+    }
+
+    let raw: str = ""
+    std.text.push_f64_shortest_compact(mut raw, abs_val)
+
+    let rlen = raw.len()
+    let e_pos = rlen
+    let i: u64 = 0
+    while i < rlen {
+        let b = raw.byte(i)
+        if b == 'e' || b == 'E' {
+            e_pos = i
+            break
+        }
+        i += 1
+    }
+
+    let exp_part: i64 = 0
+    if e_pos < rlen {
+        let exp_str = raw[e_pos + 1..rlen]
+        let parsed = std.num.parse_i64(exp_str) catch {
+            std.Malformed { .. } => 0,
+            std.Overflow { .. } => 0,
+        }
+        exp_part = parsed
+    }
+
+    let digits = std.bytes.Bytes.with_capacity(32)
+    let int_count: i64 = 0
+    let seen_dot = false
+    let j: u64 = 0
+    while j < e_pos {
+        let b = raw.byte(j)
+        if b == '.' {
+            seen_dot = true
+        } else if b >= '0' && b <= '9' {
+            if !seen_dot {
+                int_count += 1
+            }
+            digits.push_byte(b)
+        }
+        j += 1
+    }
+
+    let dlen = digits.len()
+    let dview = digits.view_of()
+    let first_nz: u64 = 0
+    while first_nz < dlen && dview[first_nz] == '0' {
+        first_nz += 1
+    }
+    if first_nz >= dlen {
+        out.push_byte('0')
+        return
+    }
+    let last_nz = dlen - 1
+    while last_nz > first_nz && dview[last_nz] == '0' {
+        last_nz -= 1
+    }
+
+    let k = (last_nz - first_nz + 1).to_i64()
+    let n = int_count - first_nz.to_i64() + exp_part
+
+    if k <= n && n <= 21 {
+        let idx = first_nz
+        while idx <= last_nz {
+            out.push_byte(dview[idx])
+            idx += 1
+        }
+        let z: i64 = 0
+        while z < n - k {
+            out.push_byte('0')
+            z += 1
+        }
+    } else if 0 < n && n <= k {
+        let split_at = first_nz + n.to_u64()
+        let idx = first_nz
+        while idx < split_at {
+            out.push_byte(dview[idx])
+            idx += 1
+        }
+        out.push_byte('.')
+        while idx <= last_nz {
+            out.push_byte(dview[idx])
+            idx += 1
+        }
+    } else if -5 <= n && n <= 0 {
+        out.push_str("0.")
+        let zeros = -n
+        let z: i64 = 0
+        while z < zeros {
+            out.push_byte('0')
+            z += 1
+        }
+        let idx = first_nz
+        while idx <= last_nz {
+            out.push_byte(dview[idx])
+            idx += 1
+        }
+    } else {
+        out.push_byte(dview[first_nz])
+        if k > 1 {
+            out.push_byte('.')
+            let idx = first_nz + 1
+            while idx <= last_nz {
+                out.push_byte(dview[idx])
+                idx += 1
+            }
+        }
+        let exp = n - 1
+        if exp >= 0 {
+            out.push_str("e+")
+            out.push_u64(exp.to_u64())
+        } else {
+            out.push_str("e-")
+            out.push_u64((-exp).to_u64())
+        }
+    }
+}
+
+/// Formats an IEEE-754 f64 as a JS number string.
+pub fn format_js_number(value: f64) -> str {
+    let out = std.text.Builder.with_capacity(32)
+    push_js_number(mut out, value)
+    out.finish()
+}
+
+priv fn push_state_markers(mut out: std.text.Builder, node: StructuredNode) {
+    let f = node.flags
+    if f.checkable {
+        if f.checked is .Some(checked) {
+            if checked {
+                out.push_str(" Checked")
+            } else {
+                out.push_str(" Unchecked")
+            }
+        }
+    }
+    if f.selected is .Some(sel) {
+        if sel {
+            out.push_str(" Selected")
+        }
+    }
+    if !f.enabled && is_actionable(node) {
+        out.push_str(" Disabled")
+    }
+    if node.range is .Some(r) {
+        out.push_str(" Value ")
+        push_js_number(mut out, r.current)
+        out.push_str(" (min ")
+        push_js_number(mut out, r.min)
+        out.push_str(", max ")
+        push_js_number(mut out, r.max)
+        out.push_byte(')')
+    }
+}
+
+priv fn escaped_utf16_len_range(s: str, from: u64, to: u64) -> u64 {
+    let total: u64 = 0
+    let pos = from
+    while pos < to {
+        let d = std.text.decode_char(s, pos)
+        let cp = d.c
+        if cp == 34 || cp == 92 || cp == 8 || cp == 12 || cp == 10 || cp == 13 || cp == 9 {
+            total += 2
+        } else if cp < 0x20 {
+            total += 6
+        } else if cp >= 0x10000 {
+            total += 2
+        } else {
+            total += 1
+        }
+        pos += d.len
+    }
+    total
+}
+
+priv fn push_hex_digit_lower(mut out: std.text.Builder, nibble: u32) {
+    if nibble < 10 {
+        out.push_byte((48u32 + nibble).to_u8())
+    } else {
+        out.push_byte((97u32 + (nibble - 10)).to_u8())
+    }
+}
+
+priv fn json_escape_range_into(mut out: std.text.Builder, s: str, from: u64, to: u64) {
+    let pos = from
+    while pos < to {
+        let d = std.text.decode_char(s, pos)
+        let cp = d.c
+        if cp == 34 {
+            out.push_str(r#"\""#)
+        } else if cp == 92 {
+            out.push_str(r#"\\"#)
+        } else if cp == 8 {
+            out.push_str(r#"\b"#)
+        } else if cp == 12 {
+            out.push_str(r#"\f"#)
+        } else if cp == 10 {
+            out.push_str(r#"\n"#)
+        } else if cp == 13 {
+            out.push_str(r#"\r"#)
+        } else if cp == 9 {
+            out.push_str(r#"\t"#)
+        } else if cp < 0x20 {
+            out.push_str(r#"\u00"#)
+            push_hex_digit_lower(mut out, (cp / 16) % 16)
+            push_hex_digit_lower(mut out, cp % 16)
+        } else {
+            out.push_str(s[pos..pos + d.len])
+        }
+        pos += d.len
+    }
+}
+
+priv fn next_redaction_token_end(s: str, at: u64) -> u64 {
+    let n = s.len()
+    if at >= n {
+        return n
+    }
+
+    // [REDACTED:...]
+    if std.text.matches_at(s, at, "[REDACTED:") {
+        let scan = at + 10
+        while scan < n {
+            if s.byte(scan) == ']' {
+                return scan + 1
+            }
+            scan += 1
+        }
+    }
+
+    // [redacted <digits>]
+    if std.text.matches_at(s, at, "[redacted ") {
+        let scan = at + 10
+        let digits: u64 = 0
+        while scan < n && std.text.is_ascii_digit(s.byte(scan)) {
+            scan += 1
+            digits += 1
+        }
+        if digits > 0 && scan < n && s.byte(scan) == ']' {
+            return scan + 1
+        }
+    }
+
+    // U+27E6 <digits> U+27E7
+    let first = std.text.decode_char(s, at)
+    if first.c == 0x27E6 {
+        let scan = at + first.len
+        let digits: u64 = 0
+        while scan < n && std.text.is_ascii_digit(s.byte(scan)) {
+            scan += 1
+            digits += 1
+        }
+        if digits > 0 && scan < n {
+            let close = std.text.decode_char(s, scan)
+            if close.c == 0x27E7 {
+                return scan + close.len
+            }
+        }
+    }
+
+    // Repeated Private Use Area char ([\uE000-\uF8FF])\1
+    if first.c >= 0xE000 && first.c <= 0xF8FF {
+        let next_pos = at + first.len
+        if next_pos < n {
+            let second = std.text.decode_char(s, next_pos)
+            if second.c == first.c {
+                return next_pos + second.len
+            }
+        }
+    }
+
+    at + first.len
+}
+
+priv fn push_shown_text_part(mut out: std.text.Builder, node: StructuredNode, display: str) {
+    if display.is_empty() {
+        return
+    }
+    out.push_str(" \"")
+    let quoted_utf16_len = escaped_utf16_len_range(display, 0, display.len()) + 2
+    if !is_editable(node) || quoted_utf16_len <= EDITABLE_TEXT_LIMIT {
+        json_escape_range_into(mut out, display, 0, display.len())
+        out.push_byte('"')
+        return
+    }
+
+    let prefix_utf16: u64 = 0
+    let pos: u64 = 0
+    let n = display.len()
+    while pos < n {
+        let next_pos = next_redaction_token_end(display, pos)
+        let tok_len = escaped_utf16_len_range(display, pos, next_pos)
+        if prefix_utf16 + tok_len + INCOMPLETE_UTF16_LEN + 2 > EDITABLE_TEXT_LIMIT {
+            break
+        }
+        json_escape_range_into(mut out, display, pos, next_pos)
+        prefix_utf16 += tok_len
+        pos = next_pos
+    }
+    out.push_str(incomplete_marker())
+    out.push_byte('"')
+}
+
+priv fn push_indent(mut out: std.text.Builder, depth: u64) {
+    let i: u64 = 0
+    while i < depth {
+        out.push_str("    ")
+        i += 1
+    }
+}
+
+priv fn push_id_attr(mut out: std.text.Builder, resource_id: Option<str>) {
+    if resource_id is .Some(res) {
+        if !res.is_empty() {
+            out.push_str(" id=\"")
+            out.push_str(sanitize_prompt_text(short_resource_id(res)))
+            out.push_byte('"')
+        }
+    }
+}
+
+/// Computes JS Math.round((a + b) / 2), rounding .5 toward +infinity.
+pub fn js_round_midpoint(a: i64, b: i64) -> i64 {
+    let s = a + b + 1
+    if s >= 0 {
+        s / 2
+    } else {
+        (s - 1) / 2
+    }
+}
+
+priv fn push_bool_str(mut out: std.text.Builder, v: bool) {
+    if v {
+        out.push_str("true")
+    } else {
+        out.push_str("false")
+    }
+}
+
+priv fn format_line_default(mut out: std.text.Builder, node: StructuredNode, prefix: str, display: str) {
+    push_indent(mut out, node.depth)
+    out.push_str(prefix)
+    out.push_byte('<')
+    out.push_str(sanitize_prompt_text(short_class_name(node.class_name)))
+    push_id_attr(mut out, node.resource_id)
+    out.push_str(" />")
+    push_shown_text_part(mut out, node, display)
+    push_state_markers(mut out, node)
+    let b = node.bounds
+    out.push_str("  [")
+    out.push_i64(b.left)
+    out.push_byte(',')
+    out.push_i64(b.top)
+    out.push_str("][")
+    out.push_i64(b.right)
+    out.push_byte(',')
+    out.push_i64(b.bottom)
+    out.push_byte(']')
+}
+
+priv fn format_line_compact(mut out: std.text.Builder, node: StructuredNode, prefix: str, display: str) {
+    if !prefix.is_empty() {
+        out.push_str(prefix)
+        out.push_byte(' ')
+    }
+    out.push_str(sanitize_prompt_text(short_class_name(node.class_name)))
+    push_shown_text_part(mut out, node, display)
+    push_state_markers(mut out, node)
+    let cx = js_round_midpoint(node.bounds.left, node.bounds.right)
+    let cy = js_round_midpoint(node.bounds.top, node.bounds.bottom)
+    out.push_str(" @")
+    out.push_i64(cx)
+    out.push_byte(',')
+    out.push_i64(cy)
+}
+
+priv fn format_line_full(mut out: std.text.Builder, node: StructuredNode, prefix: str, display: str) {
+    push_indent(mut out, node.depth)
+    out.push_str(prefix)
+    out.push_byte('<')
+    out.push_str(sanitize_prompt_text(short_class_name(node.class_name)))
+    push_id_attr(mut out, node.resource_id)
+    out.push_str(" class=\"")
+    out.push_str(sanitize_prompt_text(node.class_name))
+    out.push_str("\" bounds=\"[")
+    let b = node.bounds
+    out.push_i64(b.left)
+    out.push_byte(',')
+    out.push_i64(b.top)
+    out.push_str("][")
+    out.push_i64(b.right)
+    out.push_byte(',')
+    out.push_i64(b.bottom)
+    out.push_str("]\" depth=")
+    out.push_u64(node.depth)
+    out.push_str(" visibility=")
+    push_js_number(mut out, node.visibility_pct)
+    let f = node.flags
+    out.push_str(" focused=")
+    push_bool_str(mut out, f.focused)
+    out.push_str(" enabled=")
+    push_bool_str(mut out, f.enabled)
+    out.push_str(" clickable=")
+    push_bool_str(mut out, f.clickable)
+    out.push_str(" focusable=")
+    push_bool_str(mut out, f.focusable)
+    out.push_str(" checkable=")
+    push_bool_str(mut out, f.checkable)
+    out.push_str(" scrollable=")
+    push_bool_str(mut out, f.scrollable)
+    out.push_str(" long_clickable=")
+    push_bool_str(mut out, f.long_clickable)
+    if f.checked is .Some(checked) {
+        out.push_str(" checked=")
+        push_bool_str(mut out, checked)
+    }
+    if f.selected is .Some(selected) {
+        out.push_str(" selected=")
+        push_bool_str(mut out, selected)
+    }
+    if node.range is .Some(r) {
+        out.push_str(" range=")
+        push_js_number(mut out, r.current)
+        out.push_byte('/')
+        push_js_number(mut out, r.min)
+        out.push_byte('/')
+        push_js_number(mut out, r.max)
+    }
+    out.push_str(" />")
+    push_shown_text_part(mut out, node, display)
+}
+
+/// Renders a StructuredNode list into the LLM-facing tree string plus interactive index table.
+pub fn format_elements(nodes: Vec<StructuredNode>, opts: FormatOptions) -> FormatResult {
+    let verbosity = opts.verbosity
+    let only = opts.only
+    let compact_filter = verbosity == Verbosity.Compact && only != OnlyFilter.Clickable
+
+    let interactive: Vec<InteractiveElement> = []
+    let rendered = std.text.Builder.with_capacity(nodes.len() * 64)
+    let needs_legend = false
+    let line_count: u64 = 0
+
+    for node in nodes {
+        if !matches_only(node, only) {
+            continue
+        }
+        if compact_filter && !is_interactive(node) {
+            continue
+        }
+
+        if line_count > 0 {
+            rendered.push_byte('\n')
+        }
+        line_count += 1
+
+        let display = display_text(node)
+        if !needs_legend && has_text_escapes(display) {
+            needs_legend = true
+        }
+
+        let prefix: str = ""
+        if is_interactive(node) {
+            let idx = interactive.len() + 1
+            prefix = "[$idx]"
+            interactive.push(InteractiveElement {
+                index: idx,
+                bounds: node.bounds,
+                stable_id: node.stable_id.clone(),
+            })
+        }
+
+        match verbosity {
+            Verbosity.Compact => format_line_compact(mut rendered, node, prefix, display),
+            Verbosity.Default => format_line_default(mut rendered, node, prefix, display),
+            Verbosity.Full => format_line_full(mut rendered, node, prefix, display),
+        }
+    }
+
+    let body = rendered.finish()
+    let elements = if needs_legend {
+        let with_legend = std.text.Builder.with_capacity(TEXT_LEGEND.len() + 1 + body.len())
+        with_legend.push_str(TEXT_LEGEND)
+        if !body.is_empty() {
+            with_legend.push_byte('\n')
+            with_legend.push_str(body)
+        }
+        with_legend.finish()
+    } else {
+        body
+    }
+
+    FormatResult {
+        element_count: interactive.len(),
+        elements,
+        interactive,
+    }
+}
+
+/// Renders screen elements with the given FormatOptions.
+pub fn format_screen_elements(nodes: Vec<StructuredNode>, opts: FormatOptions) -> FormatResult {
+    format_elements(nodes, opts)
+}
+
+/// Renders interactive screen elements in compact verbosity.
+pub fn format_screen_compact(nodes: Vec<StructuredNode>) -> FormatResult {
+    format_elements(nodes, FormatOptions { verbosity: Verbosity.Compact, only: OnlyFilter.All })
+}
+
+/// Builds a concise plain-text screen header summarizing app, screen dimensions, seq, and count.
+pub fn format_screen_header(
+    app: Option<str>,
+    size: Option<ScreenSize>,
+    seq: Option<u64>,
+    element_count: u64,
+) -> str {
+    let out = std.text.Builder.with_capacity(96)
+    out.push_str("Screen")
+    if app is .Some(a) {
+        if !a.is_empty() {
+            out.push_str(" | app: ")
+            out.push_str(sanitize_prompt_text(a))
+        }
+    }
+    if size is .Some(s) {
+        out.push_str(" | size: ")
+        out.push_u64(s.width.to_u64())
+        out.push_byte('x')
+        out.push_u64(s.height.to_u64())
+    }
+    if seq is .Some(n) {
+        out.push_str(" | seq: ")
+        out.push_u64(n)
+    }
+    out.push_str(" | interactive: ")
+    out.push_u64(element_count)
+    out.finish()
+}
+
+/// Renders a Markdown screen representation combining the header and formatted element tree.
+pub fn format_screen_markdown(
+    nodes: Vec<StructuredNode>,
+    app: Option<str>,
+    size: Option<ScreenSize>,
+    seq: Option<u64>,
+) -> str {
+    let res = format_elements(nodes, FormatOptions { verbosity: Verbosity.Default, only: OnlyFilter.All })
+    let header = format_screen_header(app, size, seq, res.element_count)
+    let out = std.text.Builder.with_capacity(header.len() + res.elements.len() + 32)
+    out.push_str("# ")
+    out.push_str(header)
+    out.push_str("\n\n```text\n")
+    out.push_str(res.elements)
+    if !res.elements.is_empty() {
+        out.push_byte('\n')
+    }
+    out.push_str("```\n")
+    out.finish()
+}

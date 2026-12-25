@@ -1,0 +1,105 @@
+---
+title: "Claude"
+description: "Lusor의 원격 MCP 서버를 통해 Claude와 Claude Code를 실제 iPhone, Android 또는 클라우드 Lusor Phone에 연결합니다."
+---
+
+Claude가 실제 iPhone 또는 Android 휴대폰을 제어하게 하려면 휴대폰을 Lusor와 페어링하고 `https://mcp.lusor.ai/mcp`의 Lusor 원격 MCP 서버를 추가하세요. 웹, Desktop 또는 모바일의 Claude에서 커스텀 커넥터로 Lusor 계정에 로그인하거나, 아래의 [Claude Code](#claude-code) 명령을 실행하세요.
+
+iOS 27에서는 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)으로 Wi-Fi를 통해 컴퓨터 없이 iPhone을 페어링하거나 Mac 경로를 사용하세요. iOS 17부터 26까지는 전체 Xcode가 설치된 Apple silicon Mac에서 [Lusor Mac 앱](/ko/help/connect-your-iphone)으로 첫 설정 시 USB 케이블을 사용하고 이후 Wi-Fi로 페어링하세요. Android 12 이상에서는 컴퓨터에서 일회성 로그인 코드 승인을 통해 [Lusor Launcher](/ko/help/connect-your-android)로 페어링하거나, 클라우드 [Lusor Phone](/ko/help/lusor-phones)을 추가하세요.
+
+커스텀 커넥터는 Claude의 Free, Pro, Max, Team, Enterprise 요금제에서 웹, Claude Desktop, 모바일 앱 모두에서 작동합니다. Free 요금제에서는 커스텀 커넥터를 하나 추가할 수 있습니다.
+
+## Claude용 휴대폰 옵션
+
+| 휴대폰 옵션 | 설정 요구 사항 | 계정 및 비용 | 적합한 용도 |
+| --- | --- | --- | --- |
+| **내 iPhone (iOS 27)** | [Lusor iPhone 앱](/ko/help/install-the-iphone-app)(TestFlight 베타)을 설치하고 컴퓨터 없이 Wi-Fi로 페어링하거나 Mac 경로를 사용합니다. | Lusor 계정에서 무료로 페어링(요금제 휴대폰 슬롯 사용). | iOS 27의 개인 iOS 앱과 로그인된 계정. |
+| **내 iPhone (iOS 17부터 26)** | 전체 Xcode가 설치된 Apple silicon Mac에서 [Lusor Mac 앱](/ko/help/connect-your-iphone)으로 첫 설정 시 USB 케이블을 사용하고 이후 Wi-Fi로 페어링합니다. | Lusor 계정에서 무료로 페어링(요금제 휴대폰 슬롯 사용). | iOS 17부터 26까지의 개인 iOS 앱. |
+| **내 Android (Android 12+)** | 휴대폰에 [Lusor Launcher](/ko/help/connect-your-android)를 설치하고 컴퓨터에서 일회성 로그인 코드를 승인합니다. Mac이 필요 없습니다. | Lusor 계정에서 무료로 페어링(요금제 휴대폰 슬롯 사용). | 개인 Android 앱과 로그인된 계정. |
+| **Lusor Cloud Android** | [Lusor 앱](https://app.lusor.ai)의 **Phones** 페이지 또는 API로 Cloud Android 휴대폰을 추가합니다. 하드웨어나 페어링이 필요 없습니다. | Lusor 계정 및 요금제, Cloud Android 휴대폰당 월 $40. | 상시 실행, 깨끗한 초기화, 지역 IP/GPS, 병렬 작업. |
+
+## Pro, Max, Free
+
+<Steps>
+  <Step title="커넥터 추가">
+    Claude에서 **Customize → Connectors**를 열고 **+ Add**를 선택한 다음 **Add custom connector**를 선택합니다.
+  </Step>
+  <Step title="URL 입력">
+    이름을 `Lusor`로 지정하고 다음을 입력합니다.
+
+    ```
+    https://mcp.lusor.ai/mcp
+    ```
+
+    **Continue**를 선택합니다. Claude가 Lusor가 로그인을 사용한다는 것을 감지합니다. 감지된 설정을 유지하고 **Add**를 선택합니다.
+  </Step>
+  <Step title="계정 연결">
+    **Connect**를 선택합니다. Lusor에 로그인하고 Claude가 사용할 휴대폰이 있는 워크스페이스를 선택한 다음 액세스를 허용합니다.
+  </Step>
+  <Step title="사용해 보기">
+    새 채팅에서 *"내 Lusor 휴대폰 목록을 보여 줘."*라고 요청하세요. 그런 다음 작업을 시도해 보세요. 예를 들어 *"내 Lusor 휴대폰에서 Chrome을 열고 Austin의 날씨를 검색해 줘."*와 같이 요청합니다.
+  </Step>
+</Steps>
+
+## Team 및 Enterprise
+
+Owner(또는 Enterprise에서는 라이브러리 관리 권한이 있는 역할)가 조직을 위해 Lusor를 한 번 추가합니다. 그런 다음 각 구성원이 자신의 Lusor 계정을 연결합니다.
+
+<Steps>
+  <Step title="Owner: 조직에 Lusor 추가">
+    **Organization settings → Connectors**를 열고 **Add**를 선택한 다음 **Custom → Web**을 선택합니다. 이름을 `Lusor`로 지정하고 `https://mcp.lusor.ai/mcp`를 입력한 다음 **Continue**와 **Add**를 선택합니다.
+  </Step>
+  <Step title="구성원: 연결">
+    각 구성원은 **Customize → Connectors**에서 Lusor를 찾아 **Connect**를 선택하고 Lusor에 로그인합니다.
+  </Step>
+</Steps>
+
+## Claude Code
+
+```bash
+claude mcp add --transport http lusor https://mcp.lusor.ai/mcp
+```
+
+그런 다음 Claude Code에서 `/mcp`를 실행하고 `lusor`를 선택한 뒤 **Authenticate**를 선택하여 Lusor에 로그인합니다. `--transport http`는 필수입니다. 이 옵션이 없으면 Claude Code는 해당 URL을 로컬 명령으로 처리합니다. 대신 API 키를 사용하려면 `--header "Authorization: Bearer $LUSOR_API_KEY"`를 추가하세요.
+
+## 대신 API 키 사용
+
+로그인 없이 연결하려면 커넥터를 추가할 때 **Authentication**을 **No sign in**으로 설정합니다. **Request headers**에서 `Authorization`을 추가하고 값으로 `Bearer lusor_...`를 입력합니다(워크스페이스의 **API keys** 페이지에서 발급한 키). 그러면 해당 커넥터를 사용하는 모든 사람이 그 키의 워크스페이스를 공유하게 됩니다.
+
+<Note>
+Claude는 사용자의 컴퓨터가 아니라 Anthropic의 클라우드에서 Lusor에 접근하므로 모든 Claude 앱에서 동일하게 작동합니다. 로그인 세부 정보와 Lusor가 MCP를 통해 허용하는 범위(OAuth 로그인 시 20개 도구, 워크스페이스 API 키 사용 시 27개 도구)는 [AI 앱 연결](/ko/connect#로그인)을, 워크스페이스 API 키는 [인증](/ko/authentication)을 참고하세요.
+</Note>
+
+## 원격 MCP와 로컬 CLI(`npx lusor-ai`) 비교
+
+웹의 Claude, Claude Desktop, Claude 모바일 앱은 `https://mcp.lusor.ai/mcp`의 원격 MCP 서버를 통해서만 연결하며, 이 서버는 Lusor 계정과 페어링된 휴대폰 또는 Cloud Android 휴대폰이 필요합니다.
+
+터미널에서 Claude Code를 사용하면서 Lusor 계정 없이 자신의 컴퓨터에서 휴대폰을 직접 제어하려면, 오픈소스 [Local CLI](/ko/core/local-cli)(`npx lusor-ai`)를 원격 MCP와 함께 또는 대신 실행할 수 있습니다.
+
+- **로컬 Android.** `PATH`에 `adb`가 필요하며, Wi-Fi를 통한 Android 휴대폰(`adb connect` 또는 Wireless Debugging), USB `adb`, 또는 Android Emulator가 필요합니다. Mac과 Lusor 계정이 필요 없습니다.
+- **로컬 iPhone.** Lusor WebDriverAgent 러너를 실행하는 Xcode가 설치된 Mac이 필요합니다(암호화된 CoreDevice 터널이나 SSH 루프백 포워딩 같은 격리된 터널을 통한 `--wda-url`, USB `iproxy`, 또는 iOS Simulator).
+- **녹화.** Lusor MCP를 통해 실행되는 호스팅 에이전트 세션은 기본적으로 비디오와 작업 단계를 녹화합니다. 로컬 `npx lusor-ai` 실행은 `--record`를 전달할 때만 컴퓨터에 `recording.mp4`와 `steps.json`을 저장합니다.
+
+## 벤치마크 참고
+
+2026년 11월 9일 프로덕션 Lusor 빌드(DeepSeek V4.1 Flash, 낮은 추론 노력)에서 Lusor Harness는 Mobilerun의 AndroidWorld 채점기 포크에서 116/116, Google의 원래 채점기에서 114/116을 기록했으며, 작업당 중앙값 48.2초, 전체 116개 작업의 총 모델 비용은 $2.95였습니다. `lusor-ai/lusor`의 오픈소스 CLI와 로컬 러너는 별도 릴리스이며 벤치마크되지 않았습니다. [AndroidWorld 결과](/ko/benchmarks/androidworld-results)를 참고하세요.
+
+## FAQ
+
+### Claude가 iPhone을 제어하려면 Mac이 필요한가요?
+
+iOS 버전과 설정 경로에 따라 다릅니다. iOS 27에서는 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)(TestFlight 베타)이 Lusor 계정을 사용하여 컴퓨터 없이 Wi-Fi로 페어링합니다. iOS 17부터 26까지 Lusor Cloud를 통한 페어링은 전체 Xcode와 [Lusor Mac 앱](/ko/help/connect-your-iphone)이 설치된 Apple silicon Mac이 필요합니다(첫 설정 시 USB 케이블, 이후 Wi-Fi). 오픈소스 `npx lusor-ai` CLI를 iPhone에 대해 로컬로 실행하는 경우에도 WebDriverAgent를 실행하는 Xcode가 설치된 Mac이 필요합니다.
+
+### Cloud Phone 없이 Claude가 내 Android 휴대폰을 제어할 수 있나요?
+
+예. Android 12 이상에 [Lusor Launcher](/ko/help/connect-your-android)를 설치하고 Lusor 워크스페이스에 무료로 페어링한 다음 Claude를 `https://mcp.lusor.ai/mcp`에 연결하세요. Claude Code에서는 Lusor 계정 없이 Wi-Fi(`adb connect` 또는 Wireless Debugging), USB `adb`, 또는 Android Emulator를 통해 `npx lusor-ai`를 로컬로 실행할 수도 있습니다.
+
+### Claude에서 OAuth 로그인과 API 키의 차이는 무엇인가요?
+
+Lusor로 로그인(OAuth)하면 API 키를 노출하지 않고도 휴대폰 제어, Lusor Core(`scrape`, `map`, `crawl`, `interact`, `agent`), 휴대폰 목록 조회 또는 확인을 아우르는 20개 도구가 Claude에 제공됩니다. `Authorization: Bearer` 워크스페이스 API 키를 사용하면 27개 도구가 제공되며, Cloud Android 휴대폰 구매, 제거, 초기화, 카탈로그 앱 설치, `/v1` API 엔드포인트 직접 호출을 위한 7개 도구가 추가됩니다. [AI 앱 연결](/ko/connect#앱이-받는-도구)을 참고하세요.
+
+### Claude가 내 휴대폰에서 실행하는 작업은 녹화되나요?
+
+Lusor MCP를 통해 시작된 호스팅 에이전트 세션은 기본적으로 Lusor 앱에 비디오와 단계별 스크린샷이 녹화됩니다. `npx lusor-ai`를 사용하는 로컬 CLI 실행은 `--record`를 전달할 때만 녹화하며, 파일을 컴퓨터에 로컬로 저장합니다. [녹화 및 재생](/ko/agents/recordings-and-replay)을 참고하세요.
+
+마지막 업데이트: 2026-12-18

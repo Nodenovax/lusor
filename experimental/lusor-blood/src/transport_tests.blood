@@ -1,0 +1,201 @@
+namespace lusor_blood
+
+test "adb parses devices states transports and recovery hints" {
+    let out = "* daemon not running; starting now at tcp:5037\n* daemon started successfully\nList of devices attached\nR3CT100ABCD            device usb:1-2 product:dm1q model:SM_S911U device:dm1q transport_id:1\n192.168.1.42:5555      unauthorized transport_id:2\nemulator-5554          offline product:sdk_gphone64_arm64 model:sdk_gphone64_arm64 device:emu64a transport_id:3\nABC123456789           no permissions (udev rules) usb:1-4 transport_id:4\nadb-R5CX123._adb-tls-connect._tcp device product:b0q model:Pixel_9 transport_id:5\n"
+    let devs = parse_adb_devices(out)
+    assert devs.len() == 5
+    assert devs[0].serial == "R3CT100ABCD"
+    assert devs[0].state == AdbDeviceState.Device
+    assert devs[0].connection == AdbConnection.Usb
+    assert devs[0].model == .Some("SM_S911U")
+
+    assert devs[1].connection == AdbConnection.Wifi
+    assert devs[1].state == AdbDeviceState.Unauthorized
+    assert devs[2].connection == AdbConnection.Emulator
+    assert devs[2].state == AdbDeviceState.Offline
+    assert devs[3].state == AdbDeviceState.NoPermissions
+    assert devs[4].connection == AdbConnection.Wifi
+
+    let steps = adb_recovery_steps(devs)
+    assert steps.len() == 3
+}
+
+test "adb wm size text encoding and package validation" {
+    assert parse_wm_size("Physical size: 1080x2400\n") == .Some(ScreenSize { width: 1080, height: 2400 })
+    assert parse_wm_size("Physical size: 1080x2400\nOverride size: 720x1600\n") == .Some(ScreenSize { width: 720, height: 1600 })
+    assert parse_wm_size("Physical size: 0x2400\n") == .None
+
+    let enc1 = encode_adb_text_args("hello world")
+    assert enc1.len() == 1
+    assert enc1[0] == "hello%sworld"
+
+    let enc2 = encode_adb_text_args("100%safe")
+    assert enc2.len() == 2
+    assert enc2[0] == "100\\%"
+    assert enc2[1] == "safe"
+
+    assert validate_package_name("com.android.settings")
+    assert !validate_package_name("settings")
+    assert !validate_package_name("com.bad;rm -rf /")
+    assert validate_activity_name(".MainActivity")
+    assert validate_activity_name("com.example.Main$$Inner")
+    assert !validate_activity_name(";id")
+    assert parse_resolved_launcher_activity("priority=0\ncom.android.settings/.Settings\n", "com.android.settings") == .Some(".Settings")
+}
+
+test "wda loopback url rejects tls non-loopback credentials and handles ipv6" {
+    let v4 = parse_loopback_wda_url("http://127.0.0.1:8100/")?
+    assert v4.normalized == "http://127.0.0.1:8100"
+    assert v4.port == 8100
+    assert !v4.is_v6
+
+    let v6 = parse_loopback_wda_url("http://[::1]:8100")?
+    assert v6.normalized == "http://[::1]:8100"
+    assert v6.is_v6
+    assert v6.port == 8100
+
+    let lh = parse_loopback_wda_url("http://localhost:8100")?
+    assert lh.normalized == "http://localhost:8100"
+
+    let https_refused = false
+    try { let _ = parse_loopback_wda_url("https://127.0.0.1:8100")? } catch { TransportError { .. } => { https_refused = true } }
+    assert https_refused
+
+    let lan_refused = false
+    try { let _ = parse_loopback_wda_url("http://192.168.1.50:8100")? } catch { TransportError { .. } => { lan_refused = true } }
+    assert lan_refused
+
+    let cred_refused = false
+    try { let _ = parse_loopback_wda_url("http://user:pass@127.0.0.1:8100")? } catch { TransportError { .. } => { cred_refused = true } }
+    assert cred_refused
+}
+
+test "wda http request framing chunked decoding and a11y tree parsing" {
+    let url = parse_loopback_wda_url("http://127.0.0.1:8100")?
+    let req = build_http_request(url, "POST", "/gestures/tap", .Some("{\"rect\":\"{{10,20},{0,0}}\"}"))
+    let req_str = req.to_str()?
+    assert req_str.starts_with("POST /gestures/tap HTTP/1.1\r\n")
+    assert req_str.contains("Host: 127.0.0.1:8100\r\n")
+    assert req_str.contains("Content-Type: application/json\r\n")
+    assert !req_str.contains("/wda/")
+
+    let chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n{\"ok\": \r\n5\r\ntrue}\r\n0\r\n\r\n"
+    let resp = parse_http_response(chunked)?
+    assert resp.status == 200
+    assert std.text.from_utf8(resp.body)? == "{\"ok\": true}"
+
+    let tree = "Button, {{10, 20}, {100, 40}}, label: 'Continue', identifier: 'btn_continue'\nPickerWheel, {{20, 300}, {120, 180}}, label: 'Hour', value: '9'\n"
+    let els = parse_wda_a11y_tree(tree)
+    assert els.len() == 2
+    assert els[0].class_name == "Button"
+    assert els[0].text == .Some("Continue")
+    assert els[0].id == .Some("btn_continue")
+    assert els[0].frame == Frame { x: 10, y: 20, width: 100, height: 40 }
+    assert els[1].is_picker_wheel()
+    assert els[1].value == .Some("9")
+}
+
+test "session resume rejects conflicting --id and --device or --wda-url fail-closed" {
+    let android_sess = PersistedSession {
+        id: "s-and",
+        platform: Platform.Android,
+        device: "emulator-5554",
+    }
+    validate_resume_target(android_sess, .Some("emulator-5554"), .None)?
+
+    let diff_and = false
+    try { validate_resume_target(android_sess, .Some("emulator-5574"), .None)? } catch { SessionError { code, .. } => { diff_and = code == "device_mismatch" } }
+    assert diff_and
+
+    let cross_wda = false
+    try { validate_resume_target(android_sess, .None, .Some("http://127.0.0.1:8100"))? } catch { SessionError { code, .. } => { cross_wda = code == "device_mismatch" } }
+    assert cross_wda
+
+    let both = false
+    try { validate_resume_target(android_sess, .Some("emulator-5554"), .Some("http://127.0.0.1:8100"))? } catch { SessionError { code, .. } => { both = code == "bad_request" } }
+    assert both
+
+    let ios_sess = PersistedSession {
+        id: "s-ios",
+        platform: Platform.Ios,
+        device: "http://127.0.0.1:8100",
+        wda_url: .Some("http://127.0.0.1:8100"),
+    }
+    validate_resume_target(ios_sess, .None, .Some("http://127.0.0.1:8100/"))?
+    let diff_port = false
+    try { validate_resume_target(ios_sess, .None, .Some("http://127.0.0.1:8101"))? } catch { SessionError { code, .. } => { diff_port = code == "device_mismatch" } }
+    assert diff_port
+}
+
+test "session persistence round trip and symlink confinement under MemFs" {
+    provide { std.sys.MemFs } {
+        let dir = "/home/user/.lusor/sessions"
+        let snap = SnapshotScreen {
+            seq: 2,
+            size: .Some(ScreenSize { width: 1080, height: 2400 }),
+            app: .Some("com.android.settings"),
+            elements: [],
+            formatted: .Some("<FrameLayout />"),
+        }
+        let sess = PersistedSession {
+            id: "demo-1",
+            platform: Platform.Android,
+            device: "emulator-5554",
+            seq: 2,
+            snapshot: .Some(move snap),
+        }
+        save_session(dir, sess)?
+        let loaded = load_session(dir, "demo-1")?
+        assert loaded.id == "demo-1"
+        assert loaded.platform == Platform.Android
+        assert loaded.device == "emulator-5554"
+        assert loaded.seq == 2
+        assert loaded.snapshot.is_some()
+
+        std.sys.Fs.symlink("/etc/passwd", "$dir/evil.json")?
+        let sym_refused = false
+        try { let _ = load_session(dir, "evil")? } catch { SessionError { code, .. } => { sym_refused = code == "unsafe_path" } }
+        assert sym_refused
+    }
+}
+
+test "session lock returns busy on contention and rejects symlinks under MemFs" {
+    provide { std.sys.MemFs } {
+        let dir = "/home/user/.lusor/sessions"
+        let lock1 = acquire_session_lock(dir, "demo-lock")?
+        let got_busy = false
+        try {
+            let lock_dup = acquire_session_lock(dir, "demo-lock")?
+            release_session_lock(move lock_dup)
+        } catch {
+            SessionError { code, .. } => { got_busy = code == "busy" }
+        }
+        assert got_busy
+        release_session_lock(move lock1)
+
+        let lock2 = acquire_session_lock(dir, "demo-lock")?
+        release_session_lock(move lock2)
+
+        std.sys.Fs.symlink("/etc/passwd", "$dir/evil-lock.lock")?
+        let sym_lock_refused = false
+        try {
+            let l = acquire_session_lock(dir, "evil-lock")?
+            release_session_lock(move l)
+        } catch {
+            SessionError { code, .. } => { sym_lock_refused = code == "unsafe_path" }
+        }
+        assert sym_lock_refused
+    }
+}
+
+test "adb text validator rejects empty and NUL bytes" {
+    validate_adb_text("hello world")?
+    let empty_err = false
+    try { validate_adb_text("")? } catch { TransportError { .. } => { empty_err = true } }
+    assert empty_err
+
+    let nul_str = std.text.from_utf8([104u8, 0u8, 105u8])?
+    let nul_err = false
+    try { validate_adb_text(nul_str)? } catch { TransportError { .. } => { nul_err = true } }
+    assert nul_err
+}

@@ -1018,8 +1018,10 @@ export class DevicesClient {
     /**
      * `rotating`: the countries a phone can be bought in or moved to on the
      * residential route. `persistent`: the countries a static IP is sold in.
-     * ISO 3166-1 alpha-2 codes, lowercase. Any other country answers 400
-     * `unsupported_country` at purchase and on a location change.
+     * `cloudAndroidRegions`: the approved countries for Cloud Android device
+     * regions (monthly and pay-as-you-go). ISO 3166-1 alpha-2 codes,
+     * lowercase. Any other country answers 400 `unsupported_country` at
+     * purchase and on a location change.
      *
      * @param {Lusor.ListInternetLocationsRequest} request
      * @param {DevicesClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -2595,8 +2597,9 @@ export class DevicesClient {
      * Powered-on pay-as-you-go phones are metered at 20 credits/min and
      * require at least 20 credits to start or resume. Paused phones are free
      * for 7 days, receive a warning before day 7, and are automatically
-     * deleted after 7 days paused. Pay-as-you-go phones use managed US
-     * Internet routing and US location defaults.
+     * deleted after 7 days paused. Pay-as-you-go phones use managed rotating
+     * Internet routing in the selected `country` (default `us`, from
+     * `cloudAndroidRegions` on `GET /v1/workspaces/{workspaceId}/internet/locations`).
      *
      * Send an `Idempotency-Key` header so network retries return the same
      * `deviceId` without creating a second phone.

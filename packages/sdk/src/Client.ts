@@ -6,6 +6,7 @@ import { AppMapsClient } from "./api/resources/appMaps/client/Client.js";
 import { BillingClient } from "./api/resources/billing/client/Client.js";
 import { CatalogClient } from "./api/resources/catalog/client/Client.js";
 import { CrawlTasksClient } from "./api/resources/crawlTasks/client/Client.js";
+import { DataClient } from "./api/resources/data/client/Client.js";
 import { DatasetsClient } from "./api/resources/datasets/client/Client.js";
 import { EmailsClient } from "./api/resources/emails/client/Client.js";
 import { FilesClient } from "./api/resources/files/client/Client.js";
@@ -21,6 +22,7 @@ import { RoutinesClient } from "./api/resources/routines/client/Client.js";
 import { ScrapeTasksClient } from "./api/resources/scrapeTasks/client/Client.js";
 import { SecretsClient } from "./api/resources/secrets/client/Client.js";
 import { SkillsClient } from "./api/resources/skills/client/Client.js";
+import { WebhooksClient } from "./api/resources/webhooks/client/Client.js";
 import { WorkspacesClient } from "./api/resources/workspaces/client/Client.js";
 import type { BaseClientOptions, BaseRequestOptions } from "./BaseClient.js";
 import { normalizeClientOptionsWithAuth, type NormalizedClientOptionsWithAuth } from "./BaseClient.js";
@@ -67,6 +69,8 @@ export class LusorClient {
     protected _persistentIps: PersistentIpsClient | undefined;
     protected _numberOrders: NumberOrdersClient | undefined;
     protected _routines: RoutinesClient | undefined;
+    protected _webhooks: WebhooksClient | undefined;
+    protected _data: DataClient | undefined;
 
     constructor(options: LusorClient.Options = {}) {
         this._options = normalizeClientOptionsWithAuth(options);
@@ -170,6 +174,14 @@ export class LusorClient {
 
     public get routines(): RoutinesClient {
         return (this._routines ??= new RoutinesClient(this._options));
+    }
+
+    public get webhooks(): WebhooksClient {
+        return (this._webhooks ??= new WebhooksClient(this._options));
+    }
+
+    public get data(): DataClient {
+        return (this._data ??= new DataClient(this._options));
     }
 
     /**

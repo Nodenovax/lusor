@@ -36,7 +36,7 @@ OpenHands CLI 1.0 and later stores MCP server definitions in JSON at `~/.openhan
     ```
   </Step>
   <Step title="Verify registration and sign in">
-    Run `openhands mcp list` (or `/mcp` inside an OpenHands conversation) to confirm `lusor` is enabled. On the first tool call, OpenHands opens your browser to authorize with Lusor and choose your workspace. OAuth sign-in exposes 19 tools.
+    Run `openhands mcp list` (or `/mcp` inside an OpenHands conversation) to confirm `lusor` is enabled. On the first tool call, OpenHands opens your browser to authorize with Lusor and choose your workspace. OAuth sign-in exposes 20 tools.
   </Step>
   <Step title="Try a zero-credit read-only check">
     In an OpenHands conversation, ask: *"List my Lusor phones and check connection status."*
@@ -62,13 +62,13 @@ Agent Canvas stores MCP servers with encrypted credentials in its settings store
     - **Server Type:** `SHTTP` (Streamable HTTP)
     - **Server name:** `lusor`
     - **URL:** `https://mcp.lusor.ai/mcp`
-    - **Authentication:** choose **OAuth** for browser sign-in (19 tools), or **Bearer token** and paste your workspace key from **API keys** in [app.lusor.ai](https://app.lusor.ai) into **API Key** (OpenHands sends `Authorization: Bearer <token>`, stores it encrypted, and exposes 26 tools).
+    - **Authentication:** choose **OAuth** for browser sign-in (20 tools), or **Bearer token** and paste your workspace key from **API keys** in [app.lusor.ai](https://app.lusor.ai) into **API Key** (OpenHands sends `Authorization: Bearer <token>`, stores it encrypted, and exposes 27 tools).
   </Step>
 </Steps>
 
 ## Use an API key in OpenHands CLI or Python SDK
 
-For all 26 API-key tools in OpenHands CLI, pass `--header` with `$LUSOR_API_KEY`:
+For all 27 API-key tools in OpenHands CLI, pass `--header` with `$LUSOR_API_KEY`:
 
 ```bash
 openhands mcp add lusor --transport http \
@@ -95,7 +95,7 @@ mcp_config = {
 }
 ```
 
-For interactive local SDK scripts, you can replace `headers` with `"auth": "oauth"` (19 tools).
+For interactive local SDK scripts, you can replace `headers` with `"auth": "oauth"` (20 tools).
 
 ## Add Kits, App Skills, and the local CLI
 

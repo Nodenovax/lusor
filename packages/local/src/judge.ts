@@ -89,6 +89,10 @@ function judgeConfig(): JudgeConfig | null {
   return { apiKey, api, model, header: h ? [h[1]!, h[2]!] : null };
 }
 
+export function isJudgeConfigured(): boolean {
+  return judgeConfig() !== null;
+}
+
 function imageRequest(dataUrl: string, header: [string, string] | null): ImageHooks {
   const ref = randomUUID();
   const format = dataUrl.startsWith("data:image/png;") ? "png" : "jpeg";

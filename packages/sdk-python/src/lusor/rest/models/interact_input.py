@@ -9,6 +9,7 @@ from attrs import field as _attrs_field
 
 from ..models.interact_format_type_0 import InteractFormatType0
 from ..models.read_mode import ReadMode
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -72,6 +73,11 @@ class InteractInput:
             default. Scrape and crawl have the screen picture judge where each
             page ends, so they take `hybrid` or `screen`; `tree` there is a
             `400 bad_request`. It applies to this call or turn only.
+        skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+            `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+            (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+            Omitted on a new run defaults to `en`; omitted on a continuation turn
+            inherits the session's persisted skill language.
         workspace_id (UUID | Unset): Workspace scope for a credential that can reach several. A
             workspace-bound API key may omit it.
         halt_on_interruption (bool | Unset): What the turn does when the phone's passcode or Face ID prompt
@@ -127,6 +133,7 @@ class InteractInput:
     ) = UNSET
     formats: list[InteractFormatType0 | ScrapeJsonFormat | ScrapeScreenshotFormat] | Unset = UNSET
     read: ReadMode | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
     workspace_id: UUID | Unset = UNSET
     halt_on_interruption: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
@@ -285,6 +292,10 @@ class InteractInput:
         if not isinstance(self.read, Unset):
             read = self.read.value
 
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
+
         workspace_id: str | Unset = UNSET
         if not isinstance(self.workspace_id, Unset):
             workspace_id = str(self.workspace_id)
@@ -304,6 +315,8 @@ class InteractInput:
             field_dict["formats"] = formats
         if read is not UNSET:
             field_dict["read"] = read
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
         if workspace_id is not UNSET:
             field_dict["workspaceId"] = workspace_id
         if halt_on_interruption is not UNSET:
@@ -730,6 +743,13 @@ class InteractInput:
         else:
             read = ReadMode(_read)
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
         _workspace_id = d.pop("workspaceId", UNSET)
         workspace_id: UUID | Unset
         if isinstance(_workspace_id, Unset):
@@ -745,6 +765,7 @@ class InteractInput:
             direct=direct,
             formats=formats,
             read=read,
+            skill_language=skill_language,
             workspace_id=workspace_id,
             halt_on_interruption=halt_on_interruption,
         )

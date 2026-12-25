@@ -1,0 +1,171 @@
+---
+title: "iPhone 연결하기"
+description: "Lusor Mac 앱으로 내 iPhone을 단계별로 설정하여 에이전트가 사용할 수 있게 합니다."
+---
+
+이 단계를 마치면 iPhone이 **Phones** 페이지에 내 휴대폰으로 표시되고, 워크스페이스의 에이전트가 이를 사용할 수 있습니다.
+
+iOS 17 이상의 iPhone은 Lusor Mac 앱을 통해 연결됩니다. iOS 27에서는 컴퓨터 없이 Wi-Fi로 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)을 대신 사용할 수 있습니다.
+
+iOS 17~26에서는 Mac 앱이 iPhone에 Lusor Link라는 작은 드라이버를 설치하여 에이전트가 화면을 보고 탭, 입력, 스와이프할 수 있게 합니다. 이 설정은 몇 분 정도 걸리며, 대부분은 드라이버가 설치되는 동안 소요됩니다. iOS 27에서는 Mac 앱이 Xcode, 서명, 드라이버 빌드를 건너뛰고 Developer Mode가 켜져 있으면 연결합니다.
+
+## 요구 사항
+
+- **Apple silicon이 탑재된 Mac.** Lusor Mac 앱은 Intel Mac에서 실행되지 않습니다.
+- **Mac App Store의 최신 Xcode를 실행할 수 있는 macOS.** iOS 17~26에서만 필요합니다.
+- **Command Line Tools가 아닌 전체 Xcode.** iOS 17~26에서만 필요합니다. Mac App Store에서 Xcode를 설치하고(약 15GB), 한 번 열어 라이선스에 동의합니다. Lusor는 Xcode를 사용해 드라이버에 서명하고 설치합니다. Xcode에는 iOS 구성 요소도 필요합니다. 이 구성 요소가 없으면 Lusor가 설정 중에 설치를 제안합니다. iOS 27에서는 Xcode를 건너뜁니다.
+- **Xcode에 로그인된 Apple ID.** iOS 17~26에서만 필요합니다. 둘 중 하나면 됩니다:
+  - 무료 개인 Apple ID. 서명이 7일간 유효하므로 매주 다시 서명해야 합니다.
+  - 유료 Apple Developer 계정. 서명이 1년간 유효하며 매주 알림이 없습니다.
+
+  Apple ID는 Xcode에만 남고 Lusor로 전송되지 않습니다. iOS 27에서는 이 항목을 건너뜁니다.
+- **데이터 전송을 지원하는 USB 케이블.** 첫 연결에 필요합니다. 이후에는 iPhone이 Wi-Fi로 연결할 수 있습니다.
+- **Developer Mode가 켜진 iOS 17 이상의 iPhone**과 해당 암호. Apple은 iOS 16에서 Developer Mode를 도입했지만, Lusor Mac 페어링에는 iOS 17 이상이 필요합니다.
+- **요금제에 남은 휴대폰 슬롯.** iPhone은 슬롯 하나를 사용합니다. [요금제와 크레딧](/ko/help/plans-and-credits)을 참고하세요.
+
+## Mac 앱 설치 및 로그인
+
+1. [Lusor Mac 앱을 설치](/ko/help/install-the-mac-app)하고 엽니다.
+2. **Sign in to Lusor**에서 **Continue in browser**를 선택한 다음, 브라우저에서 로그인하거나 계정을 만듭니다.
+3. Lusor가 **Which organization?**을 묻으면 이 iPhone에 사용할 조직을 선택합니다.
+4. **Which workspace?**에서 iPhone이 참여할 워크스페이스를 선택한 다음 **Continue**를 선택합니다.
+5. **Now pair your iPhone**에서 **Pair my iPhone**을 선택합니다.
+
+## iPhone을 케이블로 연결
+
+1. iPhone의 잠금을 해제하고 USB 케이블로 Mac에 연결합니다.
+2. **Connect your iPhone**에서 **Next**를 선택합니다.
+
+설정이 끝날 때까지 iPhone의 잠금을 해제한 상태로 유지하세요. 설정하려는 iPhone만 연결하세요. 나중에 iPhone을 더 추가하려면 [다른 iPhone 추가](#다른-iphone-추가)를 참고하세요.
+
+## 이 컴퓨터 신뢰
+
+1. iPhone에 **Trust This Computer?** 알림이 나타나면 **Trust**를 탭합니다.
+2. iPhone 암호를 입력합니다.
+3. Mac에서 **Detect my iPhone**을 선택합니다.
+
+알림이 나타나지 않으면 iPhone을 분리했다가 다시 연결하고 잠금을 해제하세요.
+
+## Developer Mode 켜기
+
+1. iPhone에서 **Settings** → **Privacy & Security** → **Developer Mode**를 엽니다.
+2. **Developer Mode**를 켭니다.
+3. iOS가 재시작을 요청하면 **Restart**를 탭합니다.
+4. iPhone이 재시작되면 잠금을 해제합니다. iOS가 Developer Mode를 켤지 묻습니다. **Turn On**을 탭한 다음 암호를 입력합니다.
+5. iPhone의 잠금을 해제한 상태로 연결을 유지합니다. Mac에서 **Check my settings**를 선택합니다.
+
+<Tip>
+**Privacy & Security**에 **Developer Mode**가 없다면 iPhone을 Mac에 연결하고 신뢰한 상태로 유지한 다음, Settings를 다시 여세요.
+</Tip>
+
+## 드라이버 서명 방법 선택
+
+**iOS 17~26에서만 해당됩니다.** iOS 27에서는 Lusor가 서명과 드라이버 설치를 건너뜁니다. [마무리하고 온라인 상태 확인](#마무리하고-온라인-상태-확인)으로 계속 진행하세요.
+
+**Choose signing method**에서 Xcode에 사용하는 Apple ID 유형을 선택합니다:
+
+- **Personal Apple ID**: 무료, 7일마다 다시 서명.
+- **Apple Developer account**: 연간 서명, 매주 알림 없음.
+
+Xcode에 둘 이상의 Apple 개발 팀이 로그인되어 있으면 Lusor가 **Choose the Apple team for Lusor**를 요청합니다.
+
+## 드라이버 설치
+
+**iOS 17~26에서만 해당됩니다.** iOS 27에서는 Lusor가 Lusor Link 빌드와 설치를 건너뜁니다. [마무리하고 온라인 상태 확인](#마무리하고-온라인-상태-확인)으로 계속 진행하세요.
+
+1. **Install the iPhone driver**에서 **Build and Install**을 선택합니다.
+2. Lusor가 iPhone에 Lusor Link에 서명하고 설치하는 동안 기다립니다. iPhone의 잠금을 해제한 상태로 유지하세요.
+
+Lusor가 **Install iOS support for Xcode**를 표시하면 **Install iOS support**를 선택하고 다운로드가 끝날 때까지 기다립니다. 용량이 큽니다. 그런 다음 **Try again**을 선택합니다.
+
+## 마무리하고 온라인 상태 확인
+
+1. Lusor가 iPhone에 연결하고(iOS 17~26에서는 드라이버를 실행) 워크스페이스에 추가합니다. 이 과정에서 **Adding to your workspace**가 표시됩니다.
+2. **Connected to** *your workspace*가 표시되면 설정이 완료된 것입니다. **Explore Lusor**를 선택합니다.
+
+이제 케이블을 분리할 수 있습니다. iPhone은 Mac과 같은 네트워크에 있는 동안 Wi-Fi로 계속 작동합니다.
+
+## 장시간 세션을 위해 iPhone 준비 유지
+
+- **Mac을 켜고 온라인 상태로 유지하고 Lusor를 열어 두세요.** 에이전트는 Mac 앱을 통해 iPhone에 접근합니다.
+- **iPhone의 잠금을 해제한 상태로 유지하세요.** iPhone이 잠기면 자동화가 일시 중지되고 Lusor가 **Unlock your iPhone**을 표시합니다. 잠금을 해제하고 암호를 입력한 다음 **Reconnect**를 선택하세요.
+- **iPhone을 Mac과 같은 Wi-Fi 네트워크에 두거나** 케이블로 연결하세요.
+- **분리하는 대신 일시 중지하세요.** 잠시 동안 에이전트가 iPhone을 사용하지 못하게 하려면 Lusor 메뉴 막대 메뉴에서 **Pause iPhone**을 선택하세요.
+
+## 작동 확인
+
+1. [app.lusor.ai](https://app.lusor.ai)에서 **Phones** 페이지를 엽니다. iPhone이 목록에 표시되고, 화면 아래에 **Offline**이 아니라 **No agent on this phone**이라고 표시됩니다.
+2. Lusor 메뉴 막대 메뉴에서 상태가 **Connected iPhones: 1**로 표시되고 그 뒤에 iPhone 이름이 나옵니다.
+3. iPhone에서 채팅을 시작하고 짧은 작업을 보냅니다. [첫 번째 작업](/ko/help/your-first-task)을 참고하세요.
+
+## 문제 해결
+
+<AccordionGroup>
+  <Accordion title="iPhone이 감지되지 않음">
+    잠금을 해제한 iPhone을 USB 케이블로 연결하고, iPhone에서 **Trust**를 탭한 다음, Lusor가 감지하는 동안 잠금을 해제한 상태로 유지하세요. 그런 다음 **Try Again**을 선택합니다.
+
+    Lusor가 **No iPhone is connected**라고 표시하면, 이전 설정에서 기억하고 있는 iPhone에 현재 접근할 수 없다는 뜻입니다. 설정하려는 iPhone을 USB 케이블로 연결하고 잠금을 해제한 다음 **Try Again**을 선택하세요.
+  </Accordion>
+  <Accordion title="이 Mac 신뢰">
+    iPhone이 아직 이 Mac을 신뢰하지 않았습니다. iPhone의 잠금을 해제하고, 이 컴퓨터를 신뢰할지 묻는 메시지가 나오면 **Trust**를 탭한 다음 암호를 입력하세요. 메시지가 나타나지 않으면 iPhone을 분리했다가 다시 연결한 다음 **Check Again**을 선택하세요.
+  </Accordion>
+  <Accordion title="Developer Mode 켜기 또는 Developer Mode 확인 불가">
+    iPhone에서 **Settings** → **Privacy & Security** → **Developer Mode**를 열고 켭니다. iPhone을 재시작하고 재시작 후 Developer Mode를 확인한 다음, iPhone의 잠금을 해제하고 연결한 상태에서 **Check Again**을 선택하세요.
+  </Accordion>
+  <Accordion title="Xcode가 준비되지 않음 또는 전체 Xcode 필요">
+    Command Line Tools만으로는 충분하지 않습니다. 여기에는 Lusor가 필요로 하는 iOS SDK가 포함되지 않습니다. **Get Xcode**를 선택해 Mac App Store에서 Xcode를 엽니다. 설치하고 한 번 연 뒤 라이선스에 동의하고, **Try again**을 선택하세요.
+  </Accordion>
+  <Accordion title="새 Apple Development 인증서 생성">
+    Apple 계정에 이 Mac용 개발 인증서가 있지만, 개인 키가 이 Mac에 없습니다. 새 Mac이나 재설치하거나 정리한 Mac에서 발생합니다.
+
+    1. **Open Xcode**를 선택합니다.
+    2. Xcode에서 **Settings** → **Accounts**를 열고 Apple ID를 선택한 다음 **Manage Certificates**를 선택합니다.
+    3. **Apple Development** 인증서를 추가합니다. Xcode가 요청하면 **Revoke**를 수락합니다.
+    4. Lusor로 돌아와 **Try again**을 선택합니다.
+  </Accordion>
+  <Accordion title="프로비저닝 프로파일 새로 고침">
+    Xcode가 더 이상 존재하지 않는 프로비저닝 프로파일을 사용하고 있습니다. Xcode → **Settings** → **Accounts**를 열고 Apple ID와 팀을 선택한 다음 **Download Manual Profiles**를 선택하고, Lusor에서 **Try again**을 선택하세요.
+  </Accordion>
+  <Accordion title="Xcode에 Apple ID 추가 또는 Apple ID 서명 확인 필요">
+    Xcode에 드라이버 서명에 사용할 Apple ID가 없습니다. **Open Xcode**를 선택하고 **Settings** → **Accounts**로 이동해 Apple ID로 로그인한 다음 개발 팀을 확인합니다. 그런 다음 **Try again**을 선택하세요.
+
+    Lusor가 **Choose one Apple ID in Xcode**라고 표시하면 Xcode에 둘 이상의 개발 팀이 로그인되어 있습니다. Xcode에서 **Settings** → **Accounts**를 선택하고 Lusor가 사용할 Apple ID만 남긴 다음 **Try again**을 선택하세요. 대신 Lusor가 팀 목록과 함께 **Choose the Apple team for Lusor**를 표시하면 거기서 팀을 선택하세요.
+  </Accordion>
+  <Accordion title="빌드 또는 설치 실패">
+    Lusor가 드라이버 설치를 완료하지 못했습니다. iPhone의 잠금을 해제하고 연결한 상태로 유지한 다음 **Build and Install**을 다시 선택하세요. 반복되면 **Diagnose**를 열어 기술 세부 정보를 복사해 support@lusor.ai로 보내세요.
+  </Accordion>
+  <Accordion title="드라이버가 연결되지 않음">
+    드라이버가 실행되었지만 Lusor가 2분 이내에 정상 연결을 얻지 못했습니다. iPhone의 잠금을 해제하고 Mac과 같은 네트워크에 둔 다음 **Reconnect**를 선택하세요.
+  </Accordion>
+  <Accordion title="다른 사용자가 추가함 또는 다른 워크스페이스에 등록됨">
+    **Added by another user**는 워크스페이스의 다른 사람이 이 iPhone을 추가했다는 뜻입니다. 그 사람이 이 Mac에서 Lusor에 로그인하면 다시 연결됩니다.
+
+    **Enrolled to another workspace**는 iPhone이 현재 로그인한 워크스페이스가 아닌 다른 워크스페이스에 속해 있다는 뜻입니다. 아무것도 이동되지 않았습니다. iPhone의 워크스페이스로 전환하거나 **Move this iPhone to this workspace**로 이동하세요.
+  </Accordion>
+  <Accordion title="워크스페이스에 추가하지 못함">
+    iPhone이 Mac에서 설정되었지만 Lusor가 워크스페이스에 추가하지 못했습니다. **Try reconnecting**을 선택하세요. 되돌려진 것은 없으며 드라이버를 다시 설치할 필요가 없습니다.
+
+    iPhone에 **Not added · over your plan**이 표시되면 요금제에 남은 휴대폰 슬롯이 없는 것입니다. 요금제를 업그레이드하거나 다른 휴대폰을 제거한 다음 다시 시도하세요.
+  </Accordion>
+  <Accordion title="설정 다시 시작">
+    **Start setup over**는 iPhone을 Lusor에서 연결 해제하고 설정을 다시 실행합니다. iPhone은 Mac과 페어링된 상태로 유지되고 로그인도 유지됩니다. 설정을 다시 실행하는 데 몇 분 정도 걸립니다.
+
+    iPhone이 다른 Lusor 사용자나 계정으로 설정된 경우 Lusor는 아무것도 변경하지 않습니다. 먼저 해당 사용자로 로그인하거나, 대신 iPhone을 내 워크스페이스로 이동하세요. Mac에 둘 이상의 iPhone이 설정되어 있으면 이 버튼은 **Remove this iPhone**이라고 표시됩니다.
+  </Accordion>
+</AccordionGroup>
+
+## 다른 iPhone 추가
+
+1. Lusor 메뉴 막대 메뉴에서 **Find iPhones…**를 선택합니다.
+2. 새 iPhone을 연결하고 잠금을 해제합니다.
+3. 옆에 있는 **Set up**을 선택한 다음 [이 컴퓨터 신뢰](#이-컴퓨터-신뢰)부터 같은 단계를 따릅니다.
+
+## 알려진 제한
+
+- **무료 Apple ID 서명은 iOS 17~26에서 7일간 유효합니다.** Lusor는 만료 약 48시간 전에 알려줍니다. 만료되면 Lusor를 열어 다시 서명할 때까지 드라이버가 실행되지 않습니다. 유료 Apple Developer 계정을 사용하면 매주 갱신을 피할 수 있습니다. iOS 27은 Xcode 서명을 사용하지 않습니다.
+- **Mac은 계속 켜져 있어야 합니다.** Mac이 잠자기 상태이거나 오프라인이거나 Lusor가 닫혀 있으면 에이전트가 iPhone에 접근할 수 없습니다.
+- 자동화가 실행되려면 **iPhone의 잠금이 해제된 상태여야 합니다.**
+- **인터넷 및 위치 설정은 적용되지 않습니다.** iPhone은 자체 연결을 사용합니다. 해당 설정은 [Lusor Phones](/ko/help/lusor-phones)용입니다.
+- **Lusor Phone 분을 사용하지 않습니다.** 내 iPhone에서의 에이전트 시간은 AI 작업에 대한 크레딧을 사용하지만 Lusor Phone 분은 사용하지 않습니다.
+
+Lusor에서 iPhone을 제거하려면 [휴대폰 제거](/ko/help/lusor-phones#폰-제거)를 참고하세요.

@@ -4,15 +4,74 @@ local APPDIR = "@APPDIR@"
 if APPDIR == "@APPDIR@" then
   APPDIR = (os.getenv("HOME") or "") .. "/Applications"
 end
+local PREFIX = "@PREFIX@"
+if PREFIX == "@PREFIX@" then
+  PREFIX = (os.getenv("HOME") or "") .. "/.local"
+end
+local PLUGIN_BIN = "@PLUGIN_BIN@"
+if PLUGIN_BIN == "@PLUGIN_BIN@" then
+  PLUGIN_BIN = PREFIX .. "/bin/rexphone-plugin"
+end
+local REXPHONE_HOME = "@REXPHONE_HOME@"
+if REXPHONE_HOME == "@REXPHONE_HOME@" then
+  REXPHONE_HOME = os.getenv("REXPHONE_HOME") or ""
+  if REXPHONE_HOME == "" then
+    REXPHONE_HOME = (os.getenv("HOME") or "") .. "/.rexphone"
+  end
+end
 local APP = APPDIR .. "/RexPhone.app"
 local CLI = APP .. "/Contents/Resources/rexphone"
+local PREFIX_CLI = PREFIX .. "/bin/rexphone"
 
 local defaults = {
   key = false,
   split = "right",
   ratio = 0.35,
   reuse = false,
+  mode = "auto",
+  plugin = true,
+  plugin_bin = nil,
+  home = nil,
 }
+
+local plugin_registered = false
+
+local function is_callable(v)
+  if type(v) == "function" then
+    return true
+  end
+  if type(v) == "table" or type(v) == "userdata" then
+    if type(getmetatable) ~= "function" then
+      return true
+    end
+    local mt = getmetatable(v)
+    if type(mt) == "table" then
+      return type(mt.__call) == "function"
+    end
+    return mt ~= nil
+  end
+  return false
+end
+
+local function register_plugin(plugin_bin, plugin_home)
+  if plugin_registered or type(rex) ~= "table" or not is_callable(rex.plugin) then
+    return
+  end
+  local bin = plugin_bin or PLUGIN_BIN
+  if type(bin) == "string" and bin ~= "" and bin:sub(1, 1) == "/" then
+    plugin_registered = true
+    local cmd = { bin }
+    local home = plugin_home or REXPHONE_HOME
+    if type(home) == "string" and home ~= "" and home:sub(1, 1) == "/" then
+      table.insert(cmd, "--home")
+      table.insert(cmd, home)
+    end
+    rex.plugin{
+      name = "rexphone",
+      command = cmd,
+    }
+  end
+end
 
 local placement = {
   right = true,
@@ -32,23 +91,27 @@ local link_names = {
 }
 
 local function exec_cli(subargs, timeout)
-  local cmd = { CLI }
-  for _, a in ipairs(subargs) do
-    table.insert(cmd, a)
-  end
-  local res, err = rex.exec(cmd, { timeout = timeout or 15 })
-  if res == nil then
-    local fallback = { "rexphone" }
+  local candidates = { CLI, PREFIX_CLI, "rexphone" }
+  local res, err = nil, nil
+  for _, bin in ipairs(candidates) do
+    local cmd = { bin }
     for _, a in ipairs(subargs) do
-      table.insert(fallback, a)
+      table.insert(cmd, a)
     end
-    res, err = rex.exec(fallback, { timeout = timeout or 15 })
+    res, err = rex.exec(cmd, { timeout = timeout or 15 })
+    if res ~= nil then
+      return res, err
+    end
   end
   return res, err
 end
 
 local function open_via_cli(ctx, opts, args, as_tab)
   local cmd = { "open" }
+  local mode = args.mode or opts.mode
+  if type(mode) == "string" and mode ~= "" and mode ~= "auto" then
+    table.insert(cmd, "--mode=" .. mode)
+  end
   if args.url and args.url ~= "" then
     table.insert(cmd, "--url")
     table.insert(cmd, args.url)
@@ -126,6 +189,10 @@ function M.setup(opts)
   end
   if not placement[opts.split] then
     error("rexphone: split must be right, left, above, or below, not " .. tostring(opts.split), 0)
+  end
+
+  if opts.plugin ~= false then
+    register_plugin(opts.plugin_bin, opts.home)
   end
 
   rex.action{

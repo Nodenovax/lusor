@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Inspect the KakaoTalk device setup screen and Welcome to KakaoTalk login options without signing in",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "26.11.1"
+    }
+  ]
+}

@@ -86,6 +86,10 @@ class CrawlTaskInput:
             workspace-bound API key may omit it.
         expires_in (int | Unset): Shortens the viewer link's life, in seconds (it is capped at six
             hours). The run's own end always shortens it further.
+        callback_url (str | Unset): Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     """
 
     url: str
@@ -102,6 +106,7 @@ class CrawlTaskInput:
     device: str | Unset = UNSET
     workspace_id: UUID | Unset = UNSET
     expires_in: int | Unset = UNSET
+    callback_url: str | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         url = self.url
@@ -144,6 +149,8 @@ class CrawlTaskInput:
 
         expires_in = self.expires_in
 
+        callback_url = self.callback_url
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -177,6 +184,8 @@ class CrawlTaskInput:
             field_dict["workspaceId"] = workspace_id
         if expires_in is not UNSET:
             field_dict["expiresIn"] = expires_in
+        if callback_url is not UNSET:
+            field_dict["callbackUrl"] = callback_url
 
         return field_dict
 
@@ -233,6 +242,8 @@ class CrawlTaskInput:
 
         expires_in = d.pop("expiresIn", UNSET)
 
+        callback_url = d.pop("callbackUrl", UNSET)
+
         crawl_task_input = cls(
             url=url,
             limit=limit,
@@ -248,6 +259,7 @@ class CrawlTaskInput:
             device=device,
             workspace_id=workspace_id,
             expires_in=expires_in,
+            callback_url=callback_url,
         )
 
         return crawl_task_input

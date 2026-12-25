@@ -12,8 +12,47 @@ import { splitToolResultText, toolResultData } from "../../tool-event-result.js"
 import { typedTexts } from "@lusor/local/typed-provenance";
 import { DEVICE_SCRIPT_TOOLS, DEVICE_MUTATING_TOOLS } from "./prompt.js";
 import { capEventStringFields, eventItemsBudget } from "./events.js";
-import { firstToolResultText } from "./elements.js";
+import { allToolResultText, firstToolResultText } from "./elements.js";
 import type { MobileSession } from "./session.js";
+
+const CODEMODE_RESULT_MAX_BYTES = 12_000;
+const CODEMODE_RESULT_TRUNCATED = "…[truncated]";
+const CODEMODE_TEXT_ENCODER = new TextEncoder();
+const CODEMODE_TEXT_DECODER = new TextDecoder();
+
+function utf8ByteLength(text: string): number {
+  return CODEMODE_TEXT_ENCODER.encode(text).byteLength;
+}
+
+function sliceUtf8Prefix(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  const encoded = CODEMODE_TEXT_ENCODER.encode(text);
+  if (encoded.byteLength <= maxBytes) return text;
+  let end = maxBytes;
+  while (end > 0 && (encoded[end]! & 0xc0) === 0x80) end--;
+  return CODEMODE_TEXT_DECODER.decode(encoded.subarray(0, end));
+}
+
+export function boundCodemodeResult(text: string, maxBytes = CODEMODE_RESULT_MAX_BYTES): string {
+  if (utf8ByteLength(text) <= maxBytes) return text;
+  const markerBytes = utf8ByteLength(CODEMODE_RESULT_TRUNCATED);
+  if (maxBytes <= markerBytes) return sliceUtf8Prefix(CODEMODE_RESULT_TRUNCATED, maxBytes);
+  const errIdx = text.indexOf("Script error:");
+  if (errIdx >= 0) {
+    const errText = text.slice(errIdx);
+    const tailMax = Math.floor(maxBytes / 2);
+    const tail = utf8ByteLength(errText) > tailMax
+      ? `${sliceUtf8Prefix(errText, Math.max(0, tailMax - markerBytes))}${CODEMODE_RESULT_TRUNCATED}`
+      : errText;
+    const sep = `\n${CODEMODE_RESULT_TRUNCATED}\n`;
+    const headText = text.slice(0, errIdx);
+    const headBudget = Math.max(0, maxBytes - utf8ByteLength(tail) - utf8ByteLength(sep));
+    if (headBudget > 0 && utf8ByteLength(headText) > headBudget) {
+      return `${sliceUtf8Prefix(headText, headBudget)}${sep}${tail}`;
+    }
+  }
+  return `${sliceUtf8Prefix(text, Math.max(0, maxBytes - markerBytes))}${CODEMODE_RESULT_TRUNCATED}`;
+}
 
 export function registerToolEvents(mobile: MobileSession): void {
   const {
@@ -51,7 +90,9 @@ export function registerToolEvents(mobile: MobileSession): void {
     if (!DEVICE_SCRIPT_TOOLS.has(event.toolName)) {
       return {
         block: true,
-        reason: `'${event.toolName}' cannot be called from a script. Script tools: ${[...DEVICE_SCRIPT_TOOLS].join(", ")}.`,
+        reason:
+          `'${event.toolName}' cannot be called inside codemode; call '${event.toolName}' directly as a top-level tool outside codemode. ` +
+          `Inside codemode, use page.* or script tools: ${[...DEVICE_SCRIPT_TOOLS].join(", ")}.`,
       };
     }
     return undefined;
@@ -261,7 +302,13 @@ export function registerToolEvents(mobile: MobileSession): void {
 
     const clockLine = clockHeadedCalls.get(event.toolCallId);
     clockHeadedCalls.delete(event.toolCallId);
-    const split = splitToolResultText(firstToolResultText(event.result, clockLine));
+    const rawResultText = toolName === "codemode"
+      ? allToolResultText(event.result, clockLine)
+      : firstToolResultText(event.result, clockLine);
+    const split = splitToolResultText(rawResultText);
+    const resultText = toolName === "codemode"
+      ? boundCodemodeResult(egress.project(split.prose))
+      : split.prose;
     const resultData = toolName === "crawl" || toolName === "scrape"
       ? undefined
       : toolResultData((event.result as { details?: unknown } | null | undefined)?.details, split.json);
@@ -271,7 +318,7 @@ export function registerToolEvents(mobile: MobileSession): void {
       tool: toolName,
       ...eventParentTool(event.toolCallId, toolName, event.parentToolCallId),
       args: metadata?.args ?? null,
-      result: split.prose,
+      result: resultText,
       ...(resultData !== undefined ? { result_data: egress.project(resultData) } : {}),
       is_error: toolFailed(event.result, event.isError) || chainReportedFailure(event.result),
       iteration: metadata?.iteration ?? mobile.iterations,

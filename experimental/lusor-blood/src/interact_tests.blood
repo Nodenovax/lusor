@@ -1,0 +1,461 @@
+namespace lusor_blood
+
+@derive(Eq, Show)
+priv enum RecordedCall {
+    ReadScreen,
+    Tap { point: Point },
+    TypeText { text: str, clear: bool },
+    SetValue { frame: Frame, value: str },
+    Swipe { start: Point, end: Point, duration_ms: u32 },
+    Key { key_name: Option<str>, key_code: Option<u32> },
+    Back,
+    Home,
+    Recent,
+    OpenApp { app: str, activity: Option<str> },
+}
+
+priv struct FakeState {
+    platform: Platform,
+    screen: RawScreen,
+    calls: Vec<RecordedCall>,
+}
+
+priv fn fake_state_empty() -> FakeState {
+    FakeState {
+        platform: Platform.Android,
+        screen: RawScreen { elements: [] },
+        calls: [],
+    }
+}
+
+priv service FakeControl {
+    fn configure(platform: Platform, move screen: RawScreen)
+    fn calls() -> Vec<RecordedCall>
+    fn read_count() -> u64
+}
+
+priv layer FakeDevice: DeviceTransport, FakeControl {
+    let state: std.sync.Shared<std.sync.Mutex<FakeState>> =
+        std.sync.Shared.new_mutex<FakeState>(fake_state_empty())
+
+    fn platform() -> Platform {
+        state.with_mutex { mut s => s.platform }
+    }
+    fn read_screen() -> RawScreen fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.ReadScreen)
+            s.screen.clone()
+        }
+    }
+    fn tap(point: Point) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.Tap { point })
+        }
+    }
+    fn type_text(text: str, clear: bool) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.TypeText { text: text.clone(), clear })
+        }
+    }
+    fn set_value(frame: Frame, value: str) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.SetValue { frame, value: value.clone() })
+        }
+    }
+    fn swipe(start: Point, end: Point, duration_ms: u32) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.Swipe { start, end, duration_ms })
+        }
+    }
+    fn key(key_name: Option<str>, key_code: Option<u32>) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.Key { key_name: key_name.clone(), key_code })
+        }
+    }
+    fn back() fails { TransportError } {
+        state.with_mutex { mut s => s.calls.push(RecordedCall.Back) }
+    }
+    fn home() fails { TransportError } {
+        state.with_mutex { mut s => s.calls.push(RecordedCall.Home) }
+    }
+    fn recent() fails { TransportError } {
+        state.with_mutex { mut s => s.calls.push(RecordedCall.Recent) }
+    }
+    fn open_app(app: str, activity: Option<str>) fails { TransportError } {
+        state.with_mutex { mut s =>
+            s.calls.push(RecordedCall.OpenApp { app: app.clone(), activity: activity.clone() })
+        }
+    }
+    fn configure(platform: Platform, move screen: RawScreen) {
+        state.with_mutex { mut s =>
+            s.platform = platform
+            s.screen = move screen
+            s.calls.clear()
+        }
+    }
+    fn calls() -> Vec<RecordedCall> {
+        state.with_mutex { mut s => s.calls.clone() }
+    }
+    fn read_count() -> u64 {
+        state.with_mutex { mut s =>
+            let n: u64 = 0
+            for c in s.calls {
+                if c is RecordedCall.ReadScreen {
+                    n += 1
+                }
+            }
+            n
+        }
+    }
+}
+
+priv fn mk_el(text: str, desc: Option<str>, id: Option<str>, cls: str, frame: Frame) -> InteractElement {
+    let t: Option<str> = if text.is_empty() { .None } else { .Some(text.clone()) }
+    InteractElement {
+        ref_id: .None,
+        frame,
+        text: t,
+        desc: desc.clone(),
+        id: id.clone(),
+        class_name: cls.clone(),
+        value: .None,
+        range: .None,
+    }
+}
+
+priv fn mk_raw(move els: Vec<InteractElement>) -> RawScreen {
+    RawScreen {
+        size: .Some(ScreenSize { width: 1080, height: 2400 }),
+        app: .Some("com.example.app"),
+        elements: move els,
+        formatted: .None,
+    }
+}
+
+test "tier 1 refs resolve at box center with zero extra screen reads" {
+    let els: Vec<InteractElement> = []
+    els.push(mk_el("Wi-Fi", .None, .Some("com.android.settings:id/wifi"), "android.widget.TextView", Frame { x: 100, y: 200, width: 400, height: 100 }))
+    els.push(mk_el("Bluetooth", .Some("BT"), .Some("com.android.settings:id/bt"), "android.widget.TextView", Frame { x: 100, y: 320, width: 400, height: 100 }))
+
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, mk_raw(move els))
+        let engine = InteractEngine.new()
+        let snap = engine.state()?
+        assert snap.seq == 1
+        assert snap.elements[0].ref_id == .Some("e0")
+        assert snap.elements[1].ref_id == .Some("e1")
+        assert FakeControl.read_count() == 1
+
+        let resolved = engine.tap(Target.Ref { ref_id: "s1:e0", seq: .Some(1) })?
+        assert resolved.point == Point { x: 300, y: 250 }
+        assert resolved.semantic_label == .Some("Wi-Fi")
+        assert FakeControl.read_count() == 1
+        let calls = FakeControl.calls()
+        assert calls.len() == 2
+        assert calls[1] == RecordedCall.Tap { point: Point { x: 300, y: 250 } }
+    }
+}
+
+test "stale ref returns fresh screen and wait invalidates refs via Clock.Test" {
+    let els: Vec<InteractElement> = []
+    els.push(mk_el("Save", .None, .None, "android.widget.Button", Frame { x: 10, y: 20, width: 100, height: 40 }))
+
+    provide { FakeDevice, std.sys.Clock.Test } {
+        FakeControl.configure(Platform.Android, mk_raw(move els))
+        let engine = InteractEngine.new()
+        let s1 = engine.state()?
+        assert s1.seq == 1
+        let s2 = engine.state()?
+        assert s2.seq == 2
+
+        let got_stale = false
+        let fresh_seq: u64 = 0
+        try {
+            let _ = engine.tap(Target.Ref { ref_id: "e0", seq: .Some(1) })?
+        } catch {
+            InteractError.StaleRef { ref_id, expected_seq, current_seq, screen, .. } => {
+                got_stale = true
+                assert ref_id == "e0"
+                assert expected_seq == .Some(1)
+                assert current_seq == 3
+                assert screen.is_some()
+                fresh_seq = current_seq
+            }
+            _ => assert false,
+        }
+        assert got_stale
+        assert fresh_seq == 3
+
+        engine.wait(250)
+        assert std.sys.Clock.Test.reading() == 250_000_000
+
+        let stale_after_wait = false
+        try {
+            let _ = engine.tap(Target.Ref { ref_id: "e0", seq: .Some(3) })?
+        } catch {
+            InteractError.StaleRef { .. } => { stale_after_wait = true }
+            _ => assert false,
+        }
+        assert stale_after_wait
+    }
+}
+
+test "restored snapshot refs verify live continuity and stay separate from live declarative selectors" {
+    let live_els: Vec<InteractElement> = []
+    live_els.push(mk_el("Submit", .None, .Some("com.app:id/submit"), "android.widget.Button", Frame { x: 500, y: 900, width: 200, height: 100 }))
+
+    let restored_moved_els: Vec<InteractElement> = []
+    restored_moved_els.push(InteractElement {
+        ref_id: .Some("e0"),
+        frame: Frame { x: 10, y: 20, width: 100, height: 40 },
+        text: .Some("Submit"),
+        desc: .None,
+        id: .Some("com.app:id/submit"),
+        class_name: "android.widget.Button",
+    })
+    let restored_moved = SnapshotScreen {
+        seq: 7,
+        size: .Some(ScreenSize { width: 1080, height: 2400 }),
+        app: .Some("com.example.app"),
+        elements: move restored_moved_els,
+        formatted: .None,
+    }
+
+    let restored_matching_els: Vec<InteractElement> = []
+    restored_matching_els.push(InteractElement {
+        ref_id: .Some("e0"),
+        frame: Frame { x: 500, y: 900, width: 200, height: 100 },
+        text: .Some("Submit"),
+        desc: .None,
+        id: .Some("com.app:id/submit"),
+        class_name: "android.widget.Button",
+    })
+    let restored_matching = SnapshotScreen {
+        seq: 7,
+        size: .Some(ScreenSize { width: 1080, height: 2400 }),
+        app: .Some("com.example.app"),
+        elements: move restored_matching_els,
+        formatted: .None,
+    }
+
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, mk_raw(move live_els))
+        let engine = InteractEngine.new()
+        engine.restore_persisted(7, .Some(restored_moved.clone()))
+        let live_tap = engine.tap(Target.Selector { selector: Selector.text("Submit") })?
+        assert FakeControl.read_count() == 1
+        assert engine.seq == 8
+        assert live_tap.point == Point { x: 600, y: 950 }
+
+        let calls_before = FakeControl.calls().len()
+        let engine_moved = InteractEngine.new()
+        engine_moved.restore_persisted(7, .Some(restored_moved))
+        let got_stale_bounds = false
+        try {
+            let _ = engine_moved.tap(Target.Ref { ref_id: "e0", seq: .Some(7) })?
+        } catch {
+            InteractError.StaleRef { ref_id, current_seq, screen, .. } => {
+                got_stale_bounds = true
+                assert ref_id == "e0"
+                assert current_seq == 8
+                assert screen.is_some()
+            }
+            _ => assert false,
+        }
+        assert got_stale_bounds
+        let calls_after_moved = FakeControl.calls()
+        assert calls_after_moved.len() == calls_before + 1
+        assert calls_after_moved[calls_before] == RecordedCall.ReadScreen
+
+        let engine_match = InteractEngine.new()
+        engine_match.restore_persisted(7, .Some(restored_matching))
+        let ref_tap = engine_match.tap(Target.Ref { ref_id: "e0", seq: .Some(7) })?
+        assert ref_tap.point == Point { x: 600, y: 950 }
+        let calls_after_match = FakeControl.calls()
+        assert calls_after_match.len() == calls_after_moved.len() + 2
+        assert calls_after_match[calls_after_moved.len()] == RecordedCall.ReadScreen
+        assert calls_after_match[calls_after_moved.len() + 1] == RecordedCall.Tap { point: Point { x: 600, y: 950 } }
+    }
+}
+
+test "restored snapshot ref returns stale_ref on app change or label change with zero taps" {
+    let live_other_app = RawScreen {
+        size: .Some(ScreenSize { width: 1080, height: 2400 }),
+        app: .Some("com.other.app"),
+        elements: [mk_el("Save", .None, .Some("com.app:id/save"), "android.widget.Button", Frame { x: 10, y: 20, width: 100, height: 40 })],
+        formatted: .None,
+    }
+    let restored = SnapshotScreen {
+        seq: 3,
+        size: .Some(ScreenSize { width: 1080, height: 2400 }),
+        app: .Some("com.example.app"),
+        elements: [InteractElement {
+            ref_id: .Some("e0"),
+            frame: Frame { x: 10, y: 20, width: 100, height: 40 },
+            text: .Some("Save"),
+            desc: .None,
+            id: .Some("com.app:id/save"),
+            class_name: "android.widget.Button",
+        }],
+        formatted: .None,
+    }
+
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, move live_other_app)
+        let engine = InteractEngine.new()
+        engine.restore_persisted(3, .Some(restored.clone()))
+        let stale_app = false
+        try {
+            let _ = engine.tap(Target.Ref { ref_id: "e0", seq: .Some(3) })?
+        } catch {
+            InteractError.StaleRef { current_seq, screen, .. } => {
+                stale_app = true
+                assert current_seq == 4
+                assert screen.is_some()
+            }
+            _ => assert false,
+        }
+        assert stale_app
+        assert FakeControl.calls().len() == 1
+        assert FakeControl.calls()[0] == RecordedCall.ReadScreen
+
+        let live_other_label = RawScreen {
+            size: .Some(ScreenSize { width: 1080, height: 2400 }),
+            app: .Some("com.example.app"),
+            elements: [mk_el("Delete", .None, .Some("com.app:id/save"), "android.widget.Button", Frame { x: 10, y: 20, width: 100, height: 40 })],
+            formatted: .None,
+        }
+        FakeControl.configure(Platform.Android, move live_other_label)
+        let engine2 = InteractEngine.new()
+        engine2.restore_persisted(3, .Some(restored))
+        let stale_label = false
+        try {
+            let _ = engine2.fill(Target.Ref { ref_id: "e0", seq: .Some(3) }, "hello", true)?
+        } catch {
+            InteractError.StaleRef { current_seq, screen, .. } => {
+                stale_label = true
+                assert current_seq == 4
+                assert screen.is_some()
+            }
+            _ => assert false,
+        }
+        assert stale_label
+        assert FakeControl.calls().len() == 1
+        assert FakeControl.calls()[0] == RecordedCall.ReadScreen
+    }
+}
+
+test "type and fill reject NUL bytes before any tap clear or device call" {
+    let cli_fill_nul = false
+    try {
+        let _ = parse_direct_actions("[{\"type\":\"tap\",\"x\":10,\"y\":20},{\"type\":\"fill\",\"selector\":{\"text\":\"Search\"},\"text\":\"a\\u0000b\"}]")?
+    } catch {
+        CliError { code, .. } => { cli_fill_nul = code == "bad_request" }
+    }
+    assert cli_fill_nul
+
+    let cli_type_nul = false
+    try {
+        let _ = parse_direct_actions("{\"type\":\"type\",\"text\":\"hi\\u0000\",\"clear\":true}")?
+    } catch {
+        CliError { code, .. } => { cli_type_nul = code == "bad_request" }
+    }
+    assert cli_type_nul
+
+    let readme_fill = parse_direct_actions("[{\"type\":\"fill\",\"selector\":{\"text\":\"Search\"},\"text\":\"coffee\"}]")?
+    assert readme_fill.0.len() == 1
+    assert readme_fill.0[0] is DirectAction.Fill { .. }
+
+    let els: Vec<InteractElement> = []
+    els.push(mk_el("Search", .None, .None, "android.widget.EditText", Frame { x: 10, y: 20, width: 200, height: 60 }))
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, mk_raw(move els))
+        let engine = InteractEngine.new()
+        let nul_text = std.text.from_utf8([97u8, 0u8, 98u8])?
+
+        let fill_rejected = false
+        try {
+            let _ = engine.fill(Target.Selector { selector: Selector.text("Search") }, nul_text, true)?
+        } catch {
+            InteractError.InvalidTarget { .. } => { fill_rejected = true }
+            _ => assert false,
+        }
+        assert fill_rejected
+        assert FakeControl.calls().is_empty()
+
+        let type_rejected = false
+        try {
+            engine.type_text(nul_text, true)?
+        } catch {
+            InteractError.InvalidTarget { .. } => { type_rejected = true }
+            _ => assert false,
+        }
+        assert type_rejected
+        assert FakeControl.calls().is_empty()
+    }
+}
+
+test "declarative selectors honor 0-based index ambiguity desc and res" {
+    let els: Vec<InteractElement> = []
+    els.push(mk_el("Item", .None, .Some("com.app:id/row_item"), "android.widget.TextView", Frame { x: 0, y: 100, width: 400, height: 80 }))
+    els.push(mk_el("Item", .None, .Some("com.app:id/row_item"), "android.widget.TextView", Frame { x: 0, y: 200, width: 400, height: 80 }))
+    els.push(mk_el("", .Some("Search Icon"), .Some("com.app:id/search_btn"), "android.widget.ImageButton", Frame { x: 900, y: 40, width: 100, height: 100 }))
+
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, mk_raw(move els))
+        let engine = InteractEngine.new()
+
+        let ambiguous = false
+        try {
+            let _ = engine.resolve_target(Target.Selector { selector: Selector.text("Item") })?
+        } catch {
+            InteractError.AmbiguousMatch { count, .. } => {
+                ambiguous = true
+                assert count == 2
+            }
+            _ => assert false,
+        }
+        assert ambiguous
+
+        let zero = engine.resolve_target(Target.Selector { selector: Selector.text("Item").with_index(0) })?
+        assert zero.point == Point { x: 200, y: 140 }
+
+        let one = engine.resolve_target(Target.Selector { selector: Selector.text("Item").with_index(1) })?
+        assert one.point == Point { x: 200, y: 240 }
+
+        let by_desc = engine.resolve_target(Target.Selector { selector: Selector.desc("Search Icon") })?
+        assert by_desc.point == Point { x: 950, y: 90 }
+
+        let by_res = engine.resolve_target(Target.Selector { selector: Selector.res("search_btn") })?
+        assert by_res.point == Point { x: 950, y: 90 }
+    }
+}
+
+test "ios picker wheel dispatches set_value while android taps and types" {
+    let ios_els: Vec<InteractElement> = []
+    ios_els.push(mk_el("Hour", .Some("Hour"), .None, "XCUIElementTypePickerWheel", Frame { x: 20, y: 300, width: 120, height: 180 }))
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Ios, mk_raw(move ios_els))
+        let engine = InteractEngine.new()
+        let _ = engine.state()?
+        let disp = engine.fill(Target.Ref { ref_id: "e0", seq: .Some(1) }, "9", true)?
+        assert disp is FillDispatch.SetValue { .. }
+        let calls = FakeControl.calls()
+        assert calls.len() == 2
+        assert calls[1] == RecordedCall.SetValue { frame: Frame { x: 20, y: 300, width: 120, height: 180 }, value: "9" }
+    }
+
+    let and_els: Vec<InteractElement> = []
+    and_els.push(mk_el("Hour", .None, .None, "PickerWheel", Frame { x: 20, y: 300, width: 120, height: 180 }))
+    provide { FakeDevice } {
+        FakeControl.configure(Platform.Android, mk_raw(move and_els))
+        let engine = InteractEngine.new()
+        let _ = engine.state()?
+        let disp = engine.fill(Target.Ref { ref_id: "e0", seq: .Some(1) }, "9", true)?
+        assert disp is FillDispatch.TapAndType { .. }
+        let calls = FakeControl.calls()
+        assert calls.len() == 3
+        assert calls[1] == RecordedCall.Tap { point: Point { x: 80, y: 390 } }
+        assert calls[2] == RecordedCall.TypeText { text: "9", clear: true }
+    }
+}

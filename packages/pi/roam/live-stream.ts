@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import http from "node:http";
@@ -7,10 +8,17 @@ import https from "node:https";
 import net from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { mergePathStrings, stripCloudCredentialsFromEnv } from "./config.ts";
-import { isRecord } from "./format.ts";
+import { mergePathStrings, stripCloudCredentialsFromEnv, validateCloudBaseUrl } from "./config.ts";
+import { isRecord, sanitizeSecret } from "./format.ts";
 import { buildLocalExecEnv } from "./local.ts";
-import { MAX_LIVE_FRAME_BYTES } from "./live-tracker.ts";
+import {
+  extractLiveViewToken,
+  MAX_LIVE_FRAME_BYTES,
+  sameCloudDisplayGeometry,
+  type CloudDisplayGeometry,
+  type CloudDisplayRotation,
+} from "./live-tracker.ts";
+import { formatCloudControlError, type CloudWatchStreamTicket } from "./lusor-client.ts";
 
 export { MAX_LIVE_FRAME_BYTES };
 export const DEFAULT_FRAME_INTERVAL_MS = 120;
@@ -32,9 +40,23 @@ const H264_HEADER_BYTES = 12;
 const MAX_CONSECUTIVE_MISSES = 5;
 const MAX_IMAGE_DIM = 16_384;
 const DEFAULT_WDA_URL = "http://127.0.0.1:8100";
+const DEFAULT_CLOUD_API_URL = "https://api.lusor.ai";
+const CLOUD_LIVE_VIEW_RETRY_ATTEMPTS = 5;
+const CLOUD_LIVE_VIEW_RETRY_BASE_MS = 350;
+const CLOUD_REQUEST_TIMEOUT_MS = 10_000;
+const CLOUD_FALLBACK_DELAY_MS = 1_800;
+const CLOUD_FALLBACK_POLL_MS = 2_500;
+const CLOUD_FALLBACK_MAX_ATTEMPTS = 24;
+const CLOUD_FALLBACK_MAX_DURATION_MS = 60_000;
+const CLOUD_FALLBACK_LIVENESS_INTERVAL_MS = 10_000;
 
 const CONFIG_FLAG = 1n << 63n;
 const KEY_FRAME_FLAG = 1n << 62n;
+const CONTROL_FLAG = 1n << 61n;
+const AUDIO_FLAG = 1n << 60n;
+const UTF8_DECODER = new TextDecoder("utf-8");
+const DATA_IMAGE_RE = /^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=\s]+)$/i;
+const RAW_BASE64_IMAGE_RE = /^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/=\s]{8,}$/;
 const ACCESS_UNIT_DELIMITER = Buffer.from([0, 0, 0, 1, 0x09, 0xf0]);
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const DECODER_ARGS = [
@@ -169,6 +191,84 @@ export interface LocalStreamOptions {
 export interface LocalStreamHandle {
   readonly done: Promise<void>;
   stop(): Promise<void>;
+}
+
+export interface DecodedScreenshot {
+  readonly mime: LiveImageMime;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes: Uint8Array;
+}
+
+export type CloudRelayPacket =
+  | { readonly kind: "control"; readonly payload: Uint8Array; readonly text: string }
+  | { readonly kind: "audio"; readonly payload: Uint8Array }
+  | { readonly kind: "config"; readonly payload: Uint8Array }
+  | { readonly kind: "video"; readonly keyframe: boolean; readonly hasConfig: boolean; readonly payload: Uint8Array };
+
+export interface CloudCapturedFrame extends CapturedFrame {
+  readonly deviceId: string;
+  readonly geometry?: CloudDisplayGeometry | null;
+}
+
+export { sameCloudDisplayGeometry, type CloudDisplayGeometry, type CloudDisplayRotation };
+
+export interface CloudStreamMeta {
+  readonly sessionId: string;
+  readonly deviceId: string;
+  readonly workspaceId: string;
+}
+
+export interface CloudWatchStreamMeta {
+  readonly deviceId: string;
+  readonly workspaceId: string;
+  readonly watchOnly: true;
+}
+
+export interface CloudStreamOptions {
+  readonly liveViewUrl: string;
+  readonly apiUrl?: string;
+  readonly expectedDeviceId?: string | null;
+  readonly isTaskActive?: () => boolean;
+  readonly signal: AbortSignal;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly homeDir?: string;
+  readonly minIntervalMs?: number;
+  readonly maxBytes?: number;
+  readonly requestTimeoutMs?: number;
+  readonly fetchFn?: typeof fetch;
+  readonly webSocketCtor?: typeof WebSocket;
+  readonly validateWsUrl?: (raw: unknown, apiBaseUrl: string) => string | null;
+  readonly spawnFn?: typeof spawn;
+  readonly fetchFallbackScreenshot?: (signal: AbortSignal, deviceId: string) => Promise<Uint8Array | null>;
+  readonly fallbackDelayMs?: number;
+  readonly fallbackPollMs?: number;
+  readonly fallbackMaxAttempts?: number;
+  readonly fallbackMaxDurationMs?: number;
+  readonly fallbackLivenessIntervalMs?: number;
+  readonly onFrame: (frame: CloudCapturedFrame) => void;
+  readonly onStatus?: (status: LiveStreamStatus, error: string | null) => void;
+  readonly onMeta?: (meta: CloudStreamMeta) => void;
+  readonly onGeometry?: (geometry: CloudDisplayGeometry | null) => void;
+}
+
+export interface CloudWatchStreamOptions {
+  readonly deviceId: string;
+  readonly apiUrl?: string;
+  readonly mintTicket: (viewerId: string, signal: AbortSignal) => Promise<CloudWatchStreamTicket>;
+  readonly signal: AbortSignal;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly homeDir?: string;
+  readonly minIntervalMs?: number;
+  readonly maxBytes?: number;
+  readonly requestTimeoutMs?: number;
+  readonly webSocketCtor?: typeof WebSocket;
+  readonly validateWsUrl?: (raw: unknown, apiBaseUrl: string) => string | null;
+  readonly spawnFn?: typeof spawn;
+  readonly onMeta?: (meta: CloudWatchStreamMeta) => void;
+  readonly onGeometry?: (geometry: CloudDisplayGeometry | null) => void;
+  readonly onFrame: (frame: CloudCapturedFrame) => void;
+  readonly onStatus?: (status: LiveStreamStatus, error: string | null) => void;
 }
 
 function envPort(env: Readonly<Record<string, string | undefined>>, name: string, fallback: number): number {
@@ -624,6 +724,104 @@ export function mapClickToDeviceCoords(args: {
   return mapNormalizedPointToDevice(nx, ny, { width: args.deviceWidth, height: args.deviceHeight }, frameSize);
 }
 
+function parseCloudDisplayRotation(value: unknown): CloudDisplayRotation | null {
+  if (value === undefined || value === null) return 0;
+  if (value === 0 || value === 1 || value === 2 || value === 3) return value;
+  return null;
+}
+
+export function parseCloudDisplayGeometry(parsed: unknown): CloudDisplayGeometry | null {
+  if (!isRecord(parsed)) return null;
+  const action =
+    typeof parsed.action === "string" ? parsed.action : typeof parsed.type === "string" ? parsed.type : "";
+  if (action !== "live_start" && action !== "video_format") return null;
+  const displayWidth = parsed.display_width;
+  const displayHeight = parsed.display_height;
+  if (
+    typeof displayWidth !== "number" ||
+    !Number.isFinite(displayWidth) ||
+    displayWidth <= 0 ||
+    typeof displayHeight !== "number" ||
+    !Number.isFinite(displayHeight) ||
+    displayHeight <= 0
+  ) {
+    return null;
+  }
+  const rotation = parseCloudDisplayRotation(parsed.rotation);
+  if (rotation === null) return null;
+  return { displayWidth, displayHeight, rotation };
+}
+
+function cloudFrameInDisplaySpace(
+  frame: Size2D,
+  displayWidth: number,
+  displayHeight: number,
+  turns: CloudDisplayRotation,
+): boolean {
+  if (turns % 2 === 0) return true;
+  if (frame.width === frame.height || displayWidth === displayHeight) return true;
+  return (frame.width > frame.height) === (displayWidth > displayHeight);
+}
+
+function rotateCloudQuarterTurns(
+  u: number,
+  v: number,
+  turns: CloudDisplayRotation,
+): { readonly u: number; readonly v: number } {
+  switch (turns) {
+    case 0:
+      return { u, v };
+    case 1:
+      return { u: 1 - v, v: u };
+    case 2:
+      return { u: 1 - u, v: 1 - v };
+    case 3:
+      return { u: v, v: 1 - u };
+    default: {
+      const _exhaustive: never = turns;
+      return _exhaustive;
+    }
+  }
+}
+
+export function mapCloudTapPoint(
+  normX: number,
+  normY: number,
+  frameSize: Size2D | null | undefined,
+  geometry: CloudDisplayGeometry | null | undefined,
+): Point2D | null {
+  if (!Number.isFinite(normX) || !Number.isFinite(normY) || normX < 0 || normX > 1 || normY < 0 || normY > 1) {
+    return null;
+  }
+  if (!geometry) return null;
+  if (
+    !Number.isFinite(geometry.displayWidth) ||
+    geometry.displayWidth <= 0 ||
+    !Number.isFinite(geometry.displayHeight) ||
+    geometry.displayHeight <= 0
+  ) {
+    return null;
+  }
+  const turns = parseCloudDisplayRotation(geometry.rotation);
+  if (turns === null) return null;
+  if (
+    !frameSize ||
+    !Number.isFinite(frameSize.width) ||
+    frameSize.width <= 0 ||
+    !Number.isFinite(frameSize.height) ||
+    frameSize.height <= 0
+  ) {
+    return null;
+  }
+  const point = cloudFrameInDisplaySpace(frameSize, geometry.displayWidth, geometry.displayHeight, turns)
+    ? { u: normX, v: normY }
+    : rotateCloudQuarterTurns(normX, normY, turns);
+  return {
+    x: Math.round(point.u * geometry.displayWidth) + 0,
+    y: Math.round(point.v * geometry.displayHeight) + 0,
+  };
+}
+
 export function createPngFrameScanner(
   onPng: (png: Uint8Array) => void,
   onError: () => void,
@@ -718,8 +916,247 @@ export function createH264PacketParser(
   };
 }
 
+function isIpLiteralHostname(hostname: string): boolean {
+  if (hostname.includes(":") || hostname.startsWith("[") || hostname.endsWith("]")) return true;
+  if (/^\d+(?:\.\d+)*$/.test(hostname)) return true;
+  if (/^0x[0-9a-f]+$/i.test(hostname)) return true;
+  return false;
+}
+
+function isValidDnsHostname(hostname: string): boolean {
+  if (
+    hostname.length === 0 ||
+    hostname.startsWith(".") ||
+    hostname.endsWith(".") ||
+    hostname.includes("..") ||
+    isIpLiteralHostname(hostname)
+  ) {
+    return false;
+  }
+  const labels = hostname.split(".");
+  return labels.length >= 2 && labels.every((label) => label.length > 0);
+}
+
+function isFirstPartyLusorHost(hostname: string): boolean {
+  return hostname === "lusor.ai" || hostname.endsWith(".lusor.ai");
+}
+
+export function validateCloudStreamWsUrl(
+  raw: unknown,
+  apiBaseUrl: string = DEFAULT_CLOUD_API_URL,
+): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > 2048) return null;
+  if (/[\x00-\x1f\x7f\s]/.test(trimmed)) return null;
+  let parsed: URL;
+  let apiParsed: URL;
+  try {
+    parsed = new URL(trimmed);
+    apiParsed = new URL(apiBaseUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "wss:") return null;
+  if (apiParsed.protocol !== "https:") return null;
+  if (parsed.username !== "" || parsed.password !== "") return null;
+  if (parsed.search !== "" || trimmed.includes("?") || parsed.hash !== "" || trimmed.includes("#")) return null;
+
+  const wsHost = parsed.hostname.toLowerCase();
+  const apiHost = apiParsed.hostname.toLowerCase();
+  if (!isValidDnsHostname(apiHost) || !isValidDnsHostname(wsHost)) return null;
+  const hostAllowed = isFirstPartyLusorHost(apiHost) ? isFirstPartyLusorHost(wsHost) : wsHost === apiHost;
+  if (!hostAllowed) return null;
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+
+export function hasAnnexBStartCode(payload: Uint8Array): boolean {
+  if (payload.byteLength >= 5 && payload[0] === 0 && payload[1] === 0 && payload[2] === 0 && payload[3] === 1) {
+    return true;
+  }
+  return payload.byteLength >= 4 && payload[0] === 0 && payload[1] === 0 && payload[2] === 1;
+}
+
+export function hasAnnexBParameterSet(payload: Uint8Array): boolean {
+  let i = 0;
+  while (i + 3 < payload.byteLength) {
+    if (
+      i + 4 < payload.byteLength &&
+      payload[i] === 0 &&
+      payload[i + 1] === 0 &&
+      payload[i + 2] === 0 &&
+      payload[i + 3] === 1
+    ) {
+      const nalType = payload[i + 4]! & 0x1f;
+      if (nalType === 7 || nalType === 8) return true;
+      i += 4;
+      continue;
+    }
+    if (payload[i] === 0 && payload[i + 1] === 0 && payload[i + 2] === 1) {
+      const nalType = payload[i + 3]! & 0x1f;
+      if (nalType === 7 || nalType === 8) return true;
+      i += 3;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
+}
+
+export function parseCloudRelayPackets(bytes: Uint8Array): readonly CloudRelayPacket[] | null {
+  if (bytes.byteLength < H264_HEADER_BYTES) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out: CloudRelayPacket[] = [];
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    if (offset + H264_HEADER_BYTES > bytes.byteLength) return null;
+    const flags = view.getBigUint64(offset, false);
+    const length = view.getUint32(offset + 8, false);
+    if (length > MAX_H264_PACKET_BYTES) return null;
+    const payloadStart = offset + H264_HEADER_BYTES;
+    const payloadEnd = payloadStart + length;
+    if (payloadEnd > bytes.byteLength) return null;
+    const payload = bytes.subarray(payloadStart, payloadEnd);
+    const isControl = (flags & CONTROL_FLAG) !== 0n;
+    const isAudio = !isControl && (flags & AUDIO_FLAG) !== 0n;
+    const isConfig = !isControl && !isAudio && (flags & CONFIG_FLAG) !== 0n;
+    const isKeyframe = !isControl && !isAudio && (flags & KEY_FRAME_FLAG) !== 0n;
+    if (isControl) {
+      out.push({ kind: "control", payload, text: UTF8_DECODER.decode(payload) });
+    } else if (isAudio) {
+      out.push({ kind: "audio", payload });
+    } else if (isConfig && !isKeyframe) {
+      out.push({ kind: "config", payload });
+    } else {
+      out.push({ kind: "video", keyframe: isKeyframe, hasConfig: isConfig, payload });
+    }
+    offset = payloadEnd;
+  }
+  return out;
+}
+
+export interface CloudRelayH264Feeder {
+  (bytes: Uint8Array): void;
+  reset(): void;
+}
+
+export function createCloudRelayH264Feeder(callbacks: {
+  readonly onPayload: (payload: Buffer, isPicture: boolean) => void;
+  readonly onControl?: (action: string, message: Record<string, unknown>) => void;
+  readonly onMalformed?: () => void;
+}): CloudRelayH264Feeder {
+  let config: Buffer | null = null;
+  let started = false;
+
+  const feed = (bytes: Uint8Array): void => {
+    const packets = parseCloudRelayPackets(bytes);
+    if (packets === null) {
+      callbacks.onMalformed?.();
+      return;
+    }
+    for (const packet of packets) {
+      switch (packet.kind) {
+        case "control": {
+          if (packet.text.length === 0) break;
+          try {
+            const parsed: unknown = JSON.parse(packet.text);
+            if (isRecord(parsed)) {
+              const action =
+                typeof parsed.action === "string"
+                  ? parsed.action
+                  : typeof parsed.type === "string"
+                    ? parsed.type
+                    : "";
+              if (action === "video_stopped" || action === "live_locked") {
+                started = false;
+              }
+              if (action.length > 0) {
+                callbacks.onControl?.(action, parsed);
+              }
+            }
+          } catch {}
+          break;
+        }
+        case "audio":
+          break;
+        case "config": {
+          if (packet.payload.byteLength === 0) break;
+          if (!hasAnnexBStartCode(packet.payload)) {
+            callbacks.onMalformed?.();
+            return;
+          }
+          config = Buffer.from(packet.payload);
+          if (started) callbacks.onPayload(config, false);
+          break;
+        }
+        case "video": {
+          if (packet.payload.byteLength === 0) break;
+          if (!hasAnnexBStartCode(packet.payload)) {
+            callbacks.onMalformed?.();
+            return;
+          }
+          const inlineParamSets = packet.hasConfig || hasAnnexBParameterSet(packet.payload);
+          if (!started) {
+            if (!packet.keyframe) break;
+            if (!config && !inlineParamSets) break;
+            started = true;
+            if (config && !inlineParamSets) {
+              callbacks.onPayload(config, false);
+            }
+          }
+          callbacks.onPayload(Buffer.concat([Buffer.from(packet.payload), ACCESS_UNIT_DELIMITER]), true);
+          break;
+        }
+        default: {
+          const _exhaustive: never = packet;
+          void _exhaustive;
+        }
+      }
+    }
+  };
+
+  return Object.assign(feed, {
+    reset() {
+      started = false;
+    },
+  });
+}
+
+export function decodeInlineScreenshot(
+  raw: string | Uint8Array,
+  maxBytes: number = MAX_LIVE_FRAME_BYTES,
+): DecodedScreenshot | null {
+  const cap = Math.min(MAX_LIVE_FRAME_BYTES, Math.max(1, maxBytes));
+  if (raw instanceof Uint8Array) {
+    const dims = parseImageDimensions(raw, cap);
+    if (!dims) return null;
+    const copy = new Uint8Array(raw.byteLength);
+    copy.set(raw);
+    return { mime: dims.mime, width: dims.width, height: dims.height, bytes: copy };
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  let base64: string | null = null;
+  const dataMatch = DATA_IMAGE_RE.exec(trimmed);
+  if (dataMatch) {
+    base64 = dataMatch[2]!.replace(/\s+/g, "");
+  } else if (RAW_BASE64_IMAGE_RE.test(trimmed)) {
+    base64 = trimmed.replace(/\s+/g, "");
+  }
+  if (!base64 || base64.length === 0) return null;
+  const estimatedBytes = Math.floor((base64.length * 3) / 4);
+  if (estimatedBytes > cap + 4) return null;
+  const decoded = Buffer.from(base64, "base64");
+  const bytes = new Uint8Array(decoded.buffer, decoded.byteOffset, decoded.byteLength);
+  const dims = parseImageDimensions(bytes, cap);
+  if (!dims) return null;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return { mime: dims.mime, width: dims.width, height: dims.height, bytes: copy };
+}
+
 export interface FrameThrottler {
-  push(bytes: Uint8Array): CapturedFrame | null;
+  push(bytes: Uint8Array, options?: { readonly force?: boolean }): CapturedFrame | null;
   readonly seq: number;
 }
 
@@ -740,9 +1177,9 @@ export function createFrameThrottler(options: {
     get seq() {
       return seq;
     },
-    push(rawBytes) {
+    push(rawBytes, pushOptions) {
       const timestamp = now();
-      if (timestamp - lastEmittedAt < minIntervalMs) return null;
+      if (!pushOptions?.force && timestamp - lastEmittedAt < minIntervalMs) return null;
       const dims = parseImageDimensions(rawBytes, maxBytes);
       if (!dims) return null;
       lastEmittedAt = timestamp;
@@ -1509,4 +1946,1177 @@ export async function sendLocalKey(
       throw new Error(`WebDriverAgent key action failed with HTTP ${response.status}.`);
     }
   }
+}
+
+function parseJsonSafe(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function isCloudLiveViewEnded(status: number, body: unknown): boolean {
+  if (status === 401 || status === 403 || status === 404 || status === 410) return true;
+  if (isRecord(body) && typeof body.error === "string") {
+    return (
+      body.error === "live_view_ended" ||
+      body.error === "invalid_token" ||
+      body.error === "session_ended" ||
+      body.error === "unauthorized" ||
+      body.error === "forbidden"
+    );
+  }
+  return false;
+}
+
+function retryDelayFromHeaders(headers: Headers, fallbackMs: number): number {
+  const raw = headers.get("retry-after");
+  if (!raw) return fallbackMs;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1_000, 2_000);
+  }
+  return fallbackMs;
+}
+
+type CloudDecoderFailureReason = "spawn_error" | "exit" | "stdin_error" | "invalid_png";
+
+interface CloudH264Decoder {
+  write(payload: Buffer, isPicture: boolean): void;
+  setGeometry(nextGeometry: CloudDisplayGeometry | null): void;
+  clearGeometry(): void;
+  isStalled(now: number): boolean;
+  close(): void;
+}
+
+function createCloudH264Decoder(options: {
+  readonly ffmpegPath: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly spawnFn: typeof spawn;
+  readonly maxBytes: number;
+  readonly onFrame: (png: Uint8Array, geometry: CloudDisplayGeometry | null, force: boolean) => boolean;
+  readonly onFailure: (reason: CloudDecoderFailureReason) => void;
+  readonly onRestart?: () => void;
+}): CloudH264Decoder {
+  let closed = false;
+  let generation = 0;
+  let child: ChildProcess | null = null;
+  let geometry: CloudDisplayGeometry | null = null;
+  let hadPictureInput = false;
+  let readyForGeometry = false;
+  let forceNextFrameEmit = false;
+  let unanswered = 0;
+  let unansweredSince = 0;
+
+  const spawnCurrent = (): void => {
+    if (closed) return;
+    const gen = ++generation;
+    const prev = child;
+    child = null;
+    if (prev !== null) {
+      killDecoder(prev);
+    }
+    hadPictureInput = false;
+    readyForGeometry = false;
+    unanswered = 0;
+    unansweredSince = 0;
+
+    let nextChild: ChildProcess;
+    try {
+      nextChild = options.spawnFn(options.ffmpegPath, [...DECODER_ARGS], {
+        stdio: ["pipe", "pipe", "ignore"],
+        env: options.env,
+      });
+    } catch {
+      options.onFailure("spawn_error");
+      return;
+    }
+    child = nextChild;
+
+    nextChild.on("error", () => {
+      if (closed || gen !== generation) return;
+      options.onFailure("spawn_error");
+    });
+    nextChild.on("exit", () => {
+      if (closed || gen !== generation) return;
+      options.onFailure("exit");
+    });
+    nextChild.stdin?.on("error", () => {
+      if (closed || gen !== generation) return;
+      options.onFailure("stdin_error");
+    });
+    nextChild.stdout?.on(
+      "data",
+      createPngFrameScanner(
+        (png) => {
+          if (closed || gen !== generation) return;
+          unanswered = 0;
+          const frameGeometry = geometry !== null && readyForGeometry ? geometry : null;
+          const emitted = options.onFrame(png, frameGeometry, frameGeometry !== null && forceNextFrameEmit);
+          if (emitted && frameGeometry !== null) {
+            forceNextFrameEmit = false;
+          }
+        },
+        () => {
+          if (closed || gen !== generation) return;
+          options.onFailure("invalid_png");
+        },
+        options.maxBytes,
+      ),
+    );
+  };
+
+  spawnCurrent();
+
+  return {
+    write(payload, isPicture) {
+      if (closed || child === null || !child.stdin || child.stdin.destroyed) return;
+      const gen = generation;
+      if (isPicture) {
+        hadPictureInput = true;
+        readyForGeometry = geometry !== null;
+        if (unanswered++ === 0) unansweredSince = Date.now();
+      }
+      try {
+        child.stdin.write(payload);
+      } catch {
+        if (!closed && gen === generation) {
+          options.onFailure("stdin_error");
+        }
+      }
+    },
+    setGeometry(nextGeometry) {
+      if (closed) return;
+      const changed = !sameCloudDisplayGeometry(geometry, nextGeometry);
+      geometry = nextGeometry;
+      if (!changed) return;
+      // INVARIANT: Restart ffmpeg on format/rotation changes after pictures have been fed so queued pre-rotation output can never be stamped with new geometry.
+      if (hadPictureInput) {
+        options.onRestart?.();
+        spawnCurrent();
+      } else {
+        readyForGeometry = false;
+      }
+      forceNextFrameEmit = nextGeometry !== null;
+    },
+    clearGeometry() {
+      if (closed) return;
+      geometry = null;
+      readyForGeometry = false;
+      forceNextFrameEmit = false;
+      if (hadPictureInput) {
+        options.onRestart?.();
+        spawnCurrent();
+      }
+    },
+    isStalled(now) {
+      return !closed && unanswered >= 2 && now - unansweredSince > DECODER_STALL_MS;
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      generation += 1;
+      const prev = child;
+      child = null;
+      if (prev !== null) {
+        killDecoder(prev);
+      }
+    },
+  };
+}
+
+export function startCloudFrameStream(options: CloudStreamOptions): LocalStreamHandle {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const maxBytes = Math.min(MAX_LIVE_FRAME_BYTES, Math.max(1024, options.maxBytes ?? MAX_LIVE_FRAME_BYTES));
+  const minIntervalMs = options.minIntervalMs ?? DEFAULT_FRAME_INTERVAL_MS;
+  const requestTimeoutMs = Math.max(10, options.requestTimeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS);
+  const fetchFn = options.fetchFn ?? fetch;
+  const WebSocketCtor = options.webSocketCtor ?? WebSocket;
+  const validateWsUrl = options.validateWsUrl ?? validateCloudStreamWsUrl;
+  const spawnFn = options.spawnFn ?? spawn;
+  const fallbackDelayMs = Math.max(0, options.fallbackDelayMs ?? CLOUD_FALLBACK_DELAY_MS);
+  const fallbackPollMs = Math.max(10, options.fallbackPollMs ?? CLOUD_FALLBACK_POLL_MS);
+  const fallbackMaxAttempts = Math.max(1, Math.floor(options.fallbackMaxAttempts ?? CLOUD_FALLBACK_MAX_ATTEMPTS));
+  const fallbackMaxDurationMs = Math.max(10, options.fallbackMaxDurationMs ?? CLOUD_FALLBACK_MAX_DURATION_MS);
+  const fallbackLivenessIntervalMs = Math.max(
+    10,
+    options.fallbackLivenessIntervalMs ?? CLOUD_FALLBACK_LIVENESS_INTERVAL_MS,
+  );
+  const expectedDeviceId =
+    typeof options.expectedDeviceId === "string" && options.expectedDeviceId.trim().length > 0
+      ? options.expectedDeviceId.trim()
+      : null;
+  const isTaskActive = options.isTaskActive;
+  const env = buildAndroidExecEnv(options.env ?? process.env, options.homeDir ?? homedir());
+
+  const onParentAbort = () => controller.abort();
+
+  let hasEmitted = false;
+  let confirmedDeviceId: string | null = null;
+  let lastLiveViewConfirmedAt = 0;
+  let pendingFrameGeometry: CloudDisplayGeometry | null = null;
+  const throttler = createFrameThrottler({
+    minIntervalMs,
+    maxBytes,
+    onFrame: (frame) => {
+      if (signal.aborted || confirmedDeviceId === null) return;
+      if (!hasEmitted) {
+        hasEmitted = true;
+        options.onStatus?.("streaming", null);
+      }
+      options.onFrame({ ...frame, deviceId: confirmedDeviceId, geometry: pendingFrameGeometry });
+    },
+  });
+
+  const emitRaw = (
+    raw: Uint8Array,
+    deviceId: string,
+    geometry: CloudDisplayGeometry | null = null,
+    force = false,
+  ): boolean => {
+    if (signal.aborted || deviceId.trim().length === 0) return false;
+    confirmedDeviceId = deviceId;
+    pendingFrameGeometry = geometry;
+    try {
+      return throttler.push(raw, force ? { force: true } : undefined) !== null;
+    } finally {
+      pendingFrameGeometry = null;
+    }
+  };
+
+  const taskStillActive = (): boolean => !signal.aborted && (isTaskActive === undefined || isTaskActive());
+
+  const run = async (): Promise<void> => {
+    if (options.signal.aborted) {
+      controller.abort();
+      return;
+    }
+    options.signal.addEventListener("abort", onParentAbort, { once: true });
+    try {
+      if (signal.aborted) return;
+      const token = extractLiveViewToken(options.liveViewUrl);
+      if (!token) {
+        options.onStatus?.("error", "Invalid Lusor Cloud Live View link.");
+        return;
+      }
+
+      let apiBaseUrl: string;
+      try {
+        apiBaseUrl = validateCloudBaseUrl(options.apiUrl !== undefined ? options.apiUrl : DEFAULT_CLOUD_API_URL);
+      } catch {
+        options.onStatus?.("error", "Invalid Lusor Cloud API URL.");
+        return;
+      }
+
+      let activeTicket: string | undefined;
+      const redact = (text: string): string => {
+        let clean = sanitizeSecret(text, token);
+        if (activeTicket) clean = sanitizeSecret(clean, activeTicket);
+        clean = clean.replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]");
+        clean = clean.replace(/lus_[A-Za-z0-9_-]+/g, "[REDACTED]");
+        return clean;
+      };
+
+    const checkLiveViewStillActive = async (
+      deviceId: string,
+      timeoutMs: number = requestTimeoutMs,
+    ): Promise<"active" | "ended" | "error"> => {
+      if (signal.aborted || timeoutMs <= 0) return "ended";
+      const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.min(requestTimeoutMs, timeoutMs))]);
+      try {
+        const response = await fetchFn(`${apiBaseUrl}/v1/live-view`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            accept: "application/json",
+          },
+          redirect: "manual",
+          signal: reqSignal,
+        });
+        if (
+          response.redirected ||
+          response.type === "opaqueredirect" ||
+          (response.status >= 300 && response.status < 400)
+        ) {
+          await response.body?.cancel().catch(() => {});
+          return "ended";
+        }
+        const raw = await response.text();
+        const body = parseJsonSafe(raw);
+        if (isCloudLiveViewEnded(response.status, body)) {
+          return "ended";
+        }
+        if (!response.ok) {
+          return "error";
+        }
+        const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+        const confirmed = typeof data?.deviceId === "string" ? data.deviceId.trim() : "";
+        if (!confirmed || confirmed !== deviceId) {
+          return "ended";
+        }
+        return "active";
+      } catch {
+        return signal.aborted || reqSignal.aborted ? "ended" : "error";
+      }
+    };
+
+    const runFallbackPoll = async (args: {
+      readonly waitFirst: boolean;
+      readonly recheckLiveViewFirst: boolean;
+      readonly deviceId: string;
+      readonly initialAttempts?: number;
+      readonly deadlineAt?: number | null;
+    }): Promise<void> => {
+      const { waitFirst, deviceId } = args;
+      if (!options.fetchFallbackScreenshot || signal.aborted || deviceId.trim().length === 0) return;
+      if (!taskStillActive()) {
+        options.onStatus?.("idle", null);
+        return;
+      }
+      confirmedDeviceId = deviceId;
+      const fallbackStartedAt = Date.now();
+      const fallbackDeadlineAt = args.deadlineAt ?? fallbackStartedAt + fallbackMaxDurationMs;
+      let needsLiveViewCheck = args.recheckLiveViewFirst;
+      if (waitFirst) {
+        const remainingBeforeWait = Math.max(0, fallbackDeadlineAt - Date.now());
+        if (remainingBeforeWait <= 0) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        await sleep(Math.min(fallbackPollMs, remainingBeforeWait), signal);
+      }
+      let attempts = Math.max(0, Math.floor(args.initialAttempts ?? 0));
+      let misses = 0;
+      while (!signal.aborted) {
+        if (!taskStillActive()) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        const remainingBeforeCheck = fallbackDeadlineAt - Date.now();
+        if (attempts >= fallbackMaxAttempts || remainingBeforeCheck <= 0) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        if (needsLiveViewCheck || Date.now() - lastLiveViewConfirmedAt >= fallbackLivenessIntervalMs) {
+          const liveness = await checkLiveViewStillActive(deviceId, remainingBeforeCheck);
+          if (signal.aborted) return;
+          if (liveness !== "active") {
+            options.onStatus?.("idle", null);
+            return;
+          }
+          lastLiveViewConfirmedAt = Date.now();
+          needsLiveViewCheck = false;
+          if (!taskStillActive()) {
+            options.onStatus?.("idle", null);
+            return;
+          }
+        }
+        const shotBudgetMs = fallbackDeadlineAt - Date.now();
+        if (shotBudgetMs <= 0) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        const startedAt = Date.now();
+        attempts += 1;
+        const shotSignal = AbortSignal.any([signal, AbortSignal.timeout(shotBudgetMs)]);
+        let captured: Uint8Array | null = null;
+        try {
+          captured = await options.fetchFallbackScreenshot(shotSignal, deviceId);
+        } catch {
+          captured = null;
+        }
+        if (signal.aborted) return;
+        if (!taskStillActive()) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        if (captured && parseImageDimensions(captured, maxBytes)) {
+          misses = 0;
+          emitRaw(captured, deviceId);
+        } else {
+          misses += 1;
+        }
+        if (misses >= MAX_CONSECUTIVE_MISSES) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        const remainingAfterShot = Math.max(0, fallbackDeadlineAt - Date.now());
+        if (attempts >= fallbackMaxAttempts || remainingAfterShot <= 0) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        const elapsed = Date.now() - startedAt;
+        await sleep(Math.min(Math.max(0, fallbackPollMs - elapsed), remainingAfterShot), signal);
+      }
+    };
+
+    options.onStatus?.("connecting", null);
+
+    try {
+      let meta: CloudStreamMeta | null = null;
+      for (let attempt = 1; attempt <= CLOUD_LIVE_VIEW_RETRY_ATTEMPTS; attempt++) {
+        if (signal.aborted) return;
+        if (!taskStillActive()) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]);
+        let response: Response;
+        let rawBodyText: string;
+        try {
+          response = await fetchFn(`${apiBaseUrl}/v1/live-view`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              accept: "application/json",
+            },
+            redirect: "manual",
+            signal: reqSignal,
+          });
+          if (
+            response.redirected ||
+            response.type === "opaqueredirect" ||
+            (response.status >= 300 && response.status < 400)
+          ) {
+            await response.body?.cancel().catch(() => {});
+            options.onStatus?.("error", "Refused redirect while opening Lusor Cloud Live View.");
+            return;
+          }
+          rawBodyText = await response.text();
+        } catch (error) {
+          if (signal.aborted) return;
+          if (attempt < CLOUD_LIVE_VIEW_RETRY_ATTEMPTS) {
+            await sleep(CLOUD_LIVE_VIEW_RETRY_BASE_MS * attempt, signal);
+            continue;
+          }
+          const detail = error instanceof Error ? error.message : String(error);
+          options.onStatus?.("error", redact(`Could not open Lusor Cloud Live View: ${detail}`));
+          return;
+        }
+        const body = parseJsonSafe(rawBodyText);
+        if (response.status === 503 && attempt < CLOUD_LIVE_VIEW_RETRY_ATTEMPTS) {
+          const waitMs = retryDelayFromHeaders(response.headers, CLOUD_LIVE_VIEW_RETRY_BASE_MS * attempt);
+          await sleep(waitMs, signal);
+          continue;
+        }
+        if (isCloudLiveViewEnded(response.status, body)) {
+          options.onStatus?.("idle", null);
+          return;
+        }
+        if (!response.ok) {
+          options.onStatus?.("error", `Lusor Cloud Live View failed with HTTP ${response.status}.`);
+          return;
+        }
+        const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+        const sessionId = typeof data?.sessionId === "string" ? data.sessionId.trim() : "";
+        const deviceId = typeof data?.deviceId === "string" ? data.deviceId.trim() : "";
+        const workspaceId = typeof data?.workspaceId === "string" ? data.workspaceId.trim() : "";
+        if (!sessionId || !deviceId || !workspaceId) {
+          options.onStatus?.("error", "Lusor Cloud Live View returned an incomplete session payload.");
+          return;
+        }
+        meta = { sessionId, deviceId, workspaceId };
+        lastLiveViewConfirmedAt = Date.now();
+        break;
+      }
+
+      if (!meta || signal.aborted) return;
+      options.onMeta?.(meta);
+      if (expectedDeviceId !== null && meta.deviceId !== expectedDeviceId) {
+        options.onStatus?.("idle", null);
+        return;
+      }
+      confirmedDeviceId = meta.deviceId;
+
+      const ffmpegPath = options.spawnFn
+        ? (resolveExecutableOnPath("ffmpeg", env.PATH) ?? "ffmpeg")
+        : resolveExecutableOnPath("ffmpeg", env.PATH);
+      if (!ffmpegPath) {
+        if (options.fetchFallbackScreenshot) {
+          await runFallbackPoll({ waitFirst: false, recheckLiveViewFirst: false, deviceId: meta.deviceId });
+          return;
+        }
+        options.onStatus?.("error", "ffmpeg is required for live Cloud video streaming.");
+        return;
+      }
+
+      const ticketUrl = `${apiBaseUrl}/v1/workspaces/${encodeURIComponent(meta.workspaceId)}/devices/${encodeURIComponent(meta.deviceId)}/stream/ticket?workspaceId=${encodeURIComponent(meta.workspaceId)}`;
+      const ticketSignal = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]);
+      let ticketResponse: Response;
+      let ticketRawText: string;
+      try {
+        ticketResponse = await fetchFn(ticketUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+            accept: "application/json",
+          },
+          body: JSON.stringify({ viewer_id: `pi-roam-${randomUUID()}` }),
+          redirect: "manual",
+          signal: ticketSignal,
+        });
+        if (
+          ticketResponse.redirected ||
+          ticketResponse.type === "opaqueredirect" ||
+          (ticketResponse.status >= 300 && ticketResponse.status < 400)
+        ) {
+          await ticketResponse.body?.cancel().catch(() => {});
+          options.onStatus?.("error", "Refused redirect while starting Lusor Cloud video stream.");
+          return;
+        }
+        ticketRawText = await ticketResponse.text();
+      } catch (error) {
+        if (signal.aborted) return;
+        if (options.fetchFallbackScreenshot) {
+          await runFallbackPoll({ waitFirst: false, recheckLiveViewFirst: false, deviceId: meta.deviceId });
+          return;
+        }
+        const detail = error instanceof Error ? error.message : String(error);
+        options.onStatus?.("error", redact(`Could not start Lusor Cloud video stream: ${detail}`));
+        return;
+      }
+      const ticketBody = parseJsonSafe(ticketRawText);
+      if (isCloudLiveViewEnded(ticketResponse.status, ticketBody)) {
+        options.onStatus?.("idle", null);
+        return;
+      }
+      if (!ticketResponse.ok) {
+        if (options.fetchFallbackScreenshot) {
+          await runFallbackPoll({ waitFirst: false, recheckLiveViewFirst: false, deviceId: meta.deviceId });
+          return;
+        }
+        options.onStatus?.("error", `Lusor Cloud stream ticket failed with HTTP ${ticketResponse.status}.`);
+        return;
+      }
+      const ticketData = isRecord(ticketBody) && isRecord(ticketBody.data) ? ticketBody.data : null;
+      const ticket = typeof ticketData?.ticket === "string" ? ticketData.ticket.trim() : "";
+      activeTicket = ticket || undefined;
+      const safeWsBase = validateWsUrl(ticketData?.wsUrl, apiBaseUrl);
+      if (!ticket || !safeWsBase) {
+        if (options.fetchFallbackScreenshot) {
+          await runFallbackPoll({ waitFirst: false, recheckLiveViewFirst: false, deviceId: meta.deviceId });
+          return;
+        }
+        options.onStatus?.("error", "Lusor Cloud stream ticket returned an invalid stream URL.");
+        return;
+      }
+
+      const wsEndpoint = `${safeWsBase}/v1/workspaces/${encodeURIComponent(meta.workspaceId)}/devices/${encodeURIComponent(meta.deviceId)}/stream`;
+      const streamDeviceId = meta.deviceId;
+      let receivedVideoFrame = false;
+      let fallbackTriggered = false;
+      let sharedFallbackDeadlineAt: number | null = null;
+      let shouldFallbackAfterClose = false;
+
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) {
+          resolve();
+          return;
+        }
+        const childEnv = stripCloudCredentialsFromEnv(env);
+        let settled = false;
+        let ws: WebSocket | null = null;
+        let warmupTimer: ReturnType<typeof setTimeout> | null = null;
+        let warmupAbort: AbortController | null = null;
+        let decoder!: CloudH264Decoder;
+
+        const finish = (fallback: boolean) => {
+          if (settled) return;
+          settled = true;
+          if (fallback) shouldFallbackAfterClose = true;
+          signal.removeEventListener("abort", onAbort);
+          if (warmupTimer !== null) {
+            clearTimeout(warmupTimer);
+            warmupTimer = null;
+          }
+          if (warmupAbort !== null) {
+            warmupAbort.abort();
+            warmupAbort = null;
+          }
+          clearInterval(watchTimer);
+          if (ws !== null) {
+            try {
+              ws.close();
+            } catch {}
+            ws = null;
+          }
+          decoder?.close();
+          resolve();
+        };
+
+        const onAbort = () => finish(false);
+        signal.addEventListener("abort", onAbort, { once: true });
+
+        if (options.fetchFallbackScreenshot) {
+          warmupTimer = setTimeout(() => {
+            warmupTimer = null;
+            if (settled || signal.aborted || receivedVideoFrame || !options.fetchFallbackScreenshot || !taskStillActive()) {
+              return;
+            }
+            if (fallbackMaxAttempts < 1 || fallbackMaxDurationMs <= 0) return;
+            fallbackTriggered = true;
+            sharedFallbackDeadlineAt = Date.now() + fallbackMaxDurationMs;
+            warmupAbort = new AbortController();
+            const warmupSignal = AbortSignal.any([
+              signal,
+              warmupAbort.signal,
+              AbortSignal.timeout(Math.min(requestTimeoutMs, fallbackMaxDurationMs)),
+            ]);
+            void options
+              .fetchFallbackScreenshot(warmupSignal, streamDeviceId)
+              .then((shot) => {
+                if (settled || signal.aborted || receivedVideoFrame || !shot || !taskStillActive()) return;
+                if (parseImageDimensions(shot, maxBytes)) {
+                  emitRaw(shot, streamDeviceId, null);
+                }
+              })
+              .catch(() => {});
+          }, fallbackDelayMs);
+        }
+
+        const watchTimer = setInterval(() => {
+          if (signal.aborted) {
+            finish(false);
+            return;
+          }
+          if (decoder.isStalled(Date.now())) {
+            finish(true);
+          }
+        }, 500);
+
+        const applyControlGeometry = (message: Record<string, unknown>) => {
+          const msgDeviceId = typeof message.device_id === "string" ? message.device_id.trim() : "";
+          if (msgDeviceId.length > 0 && msgDeviceId !== streamDeviceId) {
+            finish(true);
+            return;
+          }
+          const nextGeometry = parseCloudDisplayGeometry(message);
+          decoder.setGeometry(nextGeometry);
+          options.onGeometry?.(nextGeometry);
+        };
+
+        const clearControlGeometry = () => {
+          decoder.clearGeometry();
+          options.onGeometry?.(null);
+        };
+
+        const feeder = createCloudRelayH264Feeder({
+          onPayload: (payload, isPicture) => {
+            if (settled || signal.aborted) return;
+            decoder.write(payload, isPicture);
+          },
+          onControl: (action, message) => {
+            if (action === "live_start" || action === "video_format") {
+              applyControlGeometry(message);
+              return;
+            }
+            if (action === "video_stopped" || (action === "live_locked" && message.reason !== "secret_hidden")) {
+              clearControlGeometry();
+              return;
+            }
+            if (action === "live_unavailable") {
+              finish(true);
+            }
+          },
+        });
+
+        decoder = createCloudH264Decoder({
+          ffmpegPath,
+          env: childEnv,
+          spawnFn,
+          maxBytes,
+          onFrame: (png, frameGeometry, force) => {
+            if (settled || signal.aborted) return false;
+            receivedVideoFrame = true;
+            if (warmupTimer !== null) {
+              clearTimeout(warmupTimer);
+              warmupTimer = null;
+            }
+            if (warmupAbort !== null) {
+              warmupAbort.abort();
+              warmupAbort = null;
+            }
+            return emitRaw(png, streamDeviceId, frameGeometry, force);
+          },
+          onFailure: () => finish(true),
+          onRestart: () => feeder.reset(),
+        });
+        if (settled) return;
+
+        try {
+          ws = new WebSocketCtor(wsEndpoint);
+        } catch {
+          finish(true);
+          return;
+        }
+        ws.binaryType = "arraybuffer";
+
+        ws.addEventListener("open", () => {
+          if (settled || signal.aborted || ws === null) return;
+          try {
+            ws.send(JSON.stringify({ type: "auth", ticket }));
+          } catch {
+            finish(true);
+          }
+        });
+
+        ws.addEventListener("message", (event) => {
+          if (settled || signal.aborted) return;
+          const payload = event.data;
+          if (typeof payload === "string") {
+            const parsed = parseJsonSafe(payload);
+            if (isRecord(parsed)) {
+              const action =
+                typeof parsed.action === "string"
+                  ? parsed.action
+                  : typeof parsed.type === "string"
+                    ? parsed.type
+                    : "";
+              if (action === "live_start" || action === "video_format") {
+                applyControlGeometry(parsed);
+                return;
+              }
+              if (action === "video_stopped" || (action === "live_locked" && parsed.reason !== "secret_hidden")) {
+                clearControlGeometry();
+                return;
+              }
+              if (
+                action === "live_unavailable" ||
+                action === "auth_error" ||
+                action === "error" ||
+                action === "stream_error"
+              ) {
+                finish(true);
+              }
+            }
+            return;
+          }
+          if (payload instanceof ArrayBuffer) {
+            feeder(new Uint8Array(payload));
+            return;
+          }
+          if (ArrayBuffer.isView(payload)) {
+            feeder(new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength));
+            return;
+          }
+          if (typeof Blob !== "undefined" && payload instanceof Blob) {
+            void payload
+              .arrayBuffer()
+              .then((buf) => {
+                if (settled || signal.aborted) return;
+                feeder(new Uint8Array(buf));
+              })
+              .catch(() => {});
+          }
+        });
+
+        ws.addEventListener("error", () => finish(true));
+        ws.addEventListener("close", () => finish(true));
+      });
+
+      if (!signal.aborted) {
+        options.onGeometry?.(null);
+      }
+
+      if (!signal.aborted && shouldFallbackAfterClose && options.fetchFallbackScreenshot) {
+        await runFallbackPoll({
+          waitFirst: fallbackTriggered || receivedVideoFrame,
+          recheckLiveViewFirst: true,
+          deviceId: streamDeviceId,
+          initialAttempts: fallbackTriggered ? 1 : 0,
+          deadlineAt: sharedFallbackDeadlineAt,
+        });
+      } else if (!signal.aborted) {
+        options.onStatus?.("idle", null);
+      }
+      } catch (error) {
+        if (!signal.aborted) {
+          const detail = error instanceof Error ? error.message : String(error);
+          options.onStatus?.("error", redact(detail || "Lusor Cloud Live View stopped unexpectedly."));
+        }
+      }
+    } finally {
+      options.signal.removeEventListener("abort", onParentAbort);
+    }
+  };
+
+  const done = run();
+
+  return {
+    done,
+    async stop() {
+      controller.abort();
+      await done.catch(() => {});
+    },
+  };
+}
+
+function formatCloudWatchWsError(action: string, parsed: Record<string, unknown>): string {
+  if (action === "live_unavailable") {
+    const reason = typeof parsed.reason === "string" ? parsed.reason.trim().toLowerCase() : "";
+    if (reason === "device_offline" || reason === "offline") {
+      return "This Cloud phone is offline. Reconnect or resume it in Lusor Dashboard.";
+    }
+    if (reason === "device_paused" || reason === "paused") {
+      return "This Cloud phone is paused. Resume it in Lusor Dashboard before opening live view.";
+    }
+    return "Live video is currently unavailable for this Cloud phone. Click Refresh screen to capture a frame.";
+  }
+  if (action === "auth_error") {
+    return "Cloud live video authentication failed.";
+  }
+  const code = typeof parsed.error === "string" ? parsed.error.trim().toLowerCase() : "";
+  if (code === "device_resetting") {
+    return "This Cloud phone is being wiped. Wait for the reset to finish.";
+  }
+  if (code === "live_view_refused") {
+    return "Live video is currently unavailable for this Cloud phone.";
+  }
+  return "Cloud live video stream stopped due to a server error.";
+}
+
+function formatCloudWatchCloseError(code: number, reason: string, receivedVideoFrame: boolean): string | null {
+  if (code === 4401) {
+    if (reason === "ticket_unsupported_version") {
+      return "Watch-only live video is not supported by this server yet. Click Refresh screen instead.";
+    }
+    if (reason === "device_resetting") {
+      return "This Cloud phone is being wiped. Wait for the reset to finish.";
+    }
+    return "Cloud live video authentication failed.";
+  }
+  if (code === 1000 && receivedVideoFrame) {
+    return null;
+  }
+  if (!receivedVideoFrame) {
+    return "Cloud live video stream closed before sending video. Click Refresh screen to capture a frame.";
+  }
+  return "Cloud live video stream disconnected.";
+}
+
+export function startCloudWatchFrameStream(options: CloudWatchStreamOptions): LocalStreamHandle {
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const maxBytes = Math.min(MAX_LIVE_FRAME_BYTES, Math.max(1024, options.maxBytes ?? MAX_LIVE_FRAME_BYTES));
+  const minIntervalMs = options.minIntervalMs ?? DEFAULT_FRAME_INTERVAL_MS;
+  const requestTimeoutMs = Math.max(10, options.requestTimeoutMs ?? CLOUD_REQUEST_TIMEOUT_MS);
+  const WebSocketCtor = options.webSocketCtor ?? WebSocket;
+  const validateWsUrl = options.validateWsUrl ?? validateCloudStreamWsUrl;
+  const spawnFn = options.spawnFn ?? spawn;
+  const env = buildAndroidExecEnv(options.env ?? process.env, options.homeDir ?? homedir());
+
+  const onParentAbort = () => controller.abort();
+
+  let hasEmitted = false;
+  const deviceId = options.deviceId.trim();
+  let pendingFrameGeometry: CloudDisplayGeometry | null = null;
+  const throttler = createFrameThrottler({
+    minIntervalMs,
+    maxBytes,
+    onFrame: (frame) => {
+      if (signal.aborted || deviceId.length === 0) return;
+      if (!hasEmitted) {
+        hasEmitted = true;
+        options.onStatus?.("streaming", null);
+      }
+      options.onFrame({ ...frame, deviceId, geometry: pendingFrameGeometry });
+    },
+  });
+
+  const emitRaw = (raw: Uint8Array, geometry: CloudDisplayGeometry | null, force = false): boolean => {
+    if (signal.aborted || deviceId.length === 0) return false;
+    pendingFrameGeometry = geometry;
+    try {
+      return throttler.push(raw, force ? { force: true } : undefined) !== null;
+    } finally {
+      pendingFrameGeometry = null;
+    }
+  };
+
+  const run = async (): Promise<void> => {
+    if (options.signal.aborted) {
+      controller.abort();
+      return;
+    }
+    options.signal.addEventListener("abort", onParentAbort, { once: true });
+    try {
+      if (signal.aborted) return;
+      if (deviceId.length === 0) {
+        options.onStatus?.("error", "Invalid Lusor Cloud phone identifier.");
+        return;
+      }
+
+      let apiBaseUrl: string;
+      try {
+        apiBaseUrl = validateCloudBaseUrl(options.apiUrl !== undefined ? options.apiUrl : DEFAULT_CLOUD_API_URL);
+      } catch {
+        options.onStatus?.("error", "Invalid Lusor Cloud API URL.");
+        return;
+      }
+
+      const ffmpegPath = options.spawnFn
+        ? (resolveExecutableOnPath("ffmpeg", env.PATH) ?? "ffmpeg")
+        : resolveExecutableOnPath("ffmpeg", env.PATH);
+      if (!ffmpegPath) {
+        options.onStatus?.(
+          "error",
+          "ffmpeg is required for live Cloud video streaming. Install ffmpeg or click Refresh screen.",
+        );
+        return;
+      }
+
+      let activeTicket: string | undefined;
+      const redact = (text: string): string => {
+        let clean = text;
+        if (activeTicket) clean = sanitizeSecret(clean, activeTicket);
+        clean = clean.replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]");
+        clean = clean.replace(/lus_[A-Za-z0-9_-]+/g, "[REDACTED]");
+        return clean;
+      };
+
+      options.onStatus?.("connecting", null);
+
+      try {
+        const viewerId = `pi-roam-${randomUUID()}`;
+        const ticketSignal = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]);
+        let minted: CloudWatchStreamTicket;
+        try {
+          minted = await options.mintTicket(viewerId, ticketSignal);
+        } catch (error) {
+          if (signal.aborted) return;
+          options.onStatus?.("error", formatCloudControlError(error, [activeTicket]));
+          return;
+        }
+        if (signal.aborted) return;
+
+        const ticket = typeof minted.ticket === "string" ? minted.ticket.trim() : "";
+        activeTicket = ticket || undefined;
+        const workspaceId = typeof minted.workspaceId === "string" ? minted.workspaceId.trim() : "";
+        const safeWsBase = validateWsUrl(minted.wsUrl, apiBaseUrl);
+        if (!ticket || !workspaceId || minted.watchOnly !== true || !safeWsBase) {
+          options.onStatus?.("error", "Lusor Cloud stream ticket returned an invalid stream URL or payload.");
+          return;
+        }
+
+        options.onMeta?.({ deviceId, workspaceId, watchOnly: true });
+
+        // INVARIANT: Never pass the HMAC stream ticket in the WebSocket URL query string; send it only in the auth frame.
+        const wsEndpoint = `${safeWsBase}/v1/workspaces/${encodeURIComponent(workspaceId)}/devices/${encodeURIComponent(deviceId)}/stream`;
+        let receivedVideoFrame = false;
+        let terminalError: string | null = null;
+
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            resolve();
+            return;
+          }
+          const childEnv = stripCloudCredentialsFromEnv(env);
+          let settled = false;
+          let ws: WebSocket | null = null;
+          let decoder!: CloudH264Decoder;
+
+          const finish = (errorMessage: string | null) => {
+            if (settled) return;
+            settled = true;
+            terminalError = errorMessage;
+            signal.removeEventListener("abort", onAbort);
+            clearInterval(watchTimer);
+            if (ws !== null) {
+              try {
+                ws.close();
+              } catch {}
+              ws = null;
+            }
+            decoder?.close();
+            resolve();
+          };
+
+          const onAbort = () => finish(null);
+          signal.addEventListener("abort", onAbort, { once: true });
+
+          const watchTimer = setInterval(() => {
+            if (signal.aborted) {
+              finish(null);
+              return;
+            }
+            if (decoder.isStalled(Date.now())) {
+              finish("Cloud video decoder stalled. Click Refresh screen or reselect the phone.");
+            }
+          }, 500);
+
+          const handleControlMessage = (action: string, message: Record<string, unknown>) => {
+            if (action === "live_start" || action === "video_format") {
+              const msgDeviceId = typeof message.device_id === "string" ? message.device_id.trim() : "";
+              if (msgDeviceId.length > 0 && msgDeviceId !== deviceId) {
+                finish("Cloud live video stream returned a mismatched device.");
+                return;
+              }
+              const nextGeometry = parseCloudDisplayGeometry(message);
+              decoder.setGeometry(nextGeometry);
+              options.onGeometry?.(nextGeometry);
+              return;
+            }
+            if (action === "video_stopped" || (action === "live_locked" && message.reason !== "secret_hidden")) {
+              decoder.clearGeometry();
+              options.onGeometry?.(null);
+              return;
+            }
+            if (
+              action === "live_unavailable" ||
+              action === "auth_error" ||
+              action === "error" ||
+              action === "stream_error"
+            ) {
+              finish(formatCloudWatchWsError(action, message));
+            }
+          };
+
+          const feeder = createCloudRelayH264Feeder({
+            onPayload: (payload, isPicture) => {
+              if (settled || signal.aborted) return;
+              decoder.write(payload, isPicture);
+            },
+            onControl: handleControlMessage,
+            onMalformed: () => finish("Cloud live video stream received malformed packet data."),
+          });
+
+          decoder = createCloudH264Decoder({
+            ffmpegPath,
+            env: childEnv,
+            spawnFn,
+            maxBytes,
+            onFrame: (png, frameGeometry, force) => {
+              if (settled || signal.aborted) return false;
+              receivedVideoFrame = true;
+              return emitRaw(png, frameGeometry, force);
+            },
+            onFailure: (reason) => {
+              switch (reason) {
+                case "spawn_error":
+                  finish("Cloud video decoder failed to start.");
+                  return;
+                case "exit":
+                  finish(
+                    receivedVideoFrame
+                      ? "Cloud video decoder stopped."
+                      : "Cloud video decoder exited before decoding video.",
+                  );
+                  return;
+                case "stdin_error":
+                  finish("Cloud video decoder pipe closed.");
+                  return;
+                case "invalid_png":
+                  finish("Cloud video decoder produced invalid PNG output.");
+                  return;
+                default: {
+                  const _exhaustive: never = reason;
+                  void _exhaustive;
+                }
+              }
+            },
+            onRestart: () => feeder.reset(),
+          });
+          if (settled) return;
+
+          try {
+            ws = new WebSocketCtor(wsEndpoint);
+          } catch {
+            finish("Could not open Lusor Cloud live video WebSocket.");
+            return;
+          }
+          ws.binaryType = "arraybuffer";
+
+          ws.addEventListener("open", () => {
+            if (settled || signal.aborted || ws === null) return;
+            try {
+              ws.send(JSON.stringify({ type: "auth", ticket }));
+            } catch {
+              finish("Could not authenticate Lusor Cloud live video stream.");
+            }
+          });
+
+          ws.addEventListener("message", (event) => {
+            if (settled || signal.aborted) return;
+            const payload = event.data;
+            if (typeof payload === "string") {
+              const parsed = parseJsonSafe(payload);
+              if (isRecord(parsed)) {
+                const action =
+                  typeof parsed.action === "string"
+                    ? parsed.action
+                    : typeof parsed.type === "string"
+                      ? parsed.type
+                      : "";
+                if (action.length > 0) {
+                  handleControlMessage(action, parsed);
+                }
+              }
+              return;
+            }
+            if (payload instanceof ArrayBuffer) {
+              feeder(new Uint8Array(payload));
+              return;
+            }
+            if (ArrayBuffer.isView(payload)) {
+              feeder(new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength));
+              return;
+            }
+            if (typeof Blob !== "undefined" && payload instanceof Blob) {
+              void payload
+                .arrayBuffer()
+                .then((buf) => {
+                  if (settled || signal.aborted) return;
+                  feeder(new Uint8Array(buf));
+                })
+                .catch(() => {});
+            }
+          });
+
+          ws.addEventListener("error", () => {
+            finish(
+              receivedVideoFrame
+                ? "Cloud live video connection was interrupted."
+                : "Could not connect to Lusor Cloud live video stream.",
+            );
+          });
+          ws.addEventListener("close", (event) => {
+            const closeCode = isRecord(event) && typeof event.code === "number" ? event.code : 0;
+            const closeReason = isRecord(event) && typeof event.reason === "string" ? event.reason.trim() : "";
+            finish(formatCloudWatchCloseError(closeCode, closeReason, receivedVideoFrame));
+          });
+        });
+
+        if (!signal.aborted) {
+          options.onGeometry?.(null);
+          // INVARIANT: Idle watch-only streams never fall back to automatic metered screenshot polling.
+          if (terminalError !== null) {
+            options.onStatus?.("error", redact(terminalError));
+          } else {
+            options.onStatus?.("idle", null);
+          }
+        }
+      } catch (error) {
+        if (!signal.aborted) {
+          options.onGeometry?.(null);
+          options.onStatus?.("error", formatCloudControlError(error, [activeTicket]));
+        }
+      }
+    } finally {
+      options.signal.removeEventListener("abort", onParentAbort);
+    }
+  };
+
+  const done = run();
+
+  return {
+    done,
+    async stop() {
+      controller.abort();
+      await done.catch(() => {});
+    },
+  };
 }

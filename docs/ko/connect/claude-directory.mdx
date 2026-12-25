@@ -1,0 +1,115 @@
+---
+title: "Claude (Lusor Directory)"
+description: "Claude와 Claude Code를 https://mcp.lusor.ai/claude에 연결해 로그인한 Lusor 계정의 클라우드 테스트 휴대폰에서 본인 모바일 앱을 단계별로 검사하고 테스트합니다."
+---
+
+`https://mcp.lusor.ai/claude`의 Lusor는 모바일 앱 QA를 위해 Claude를 로그인한 Lusor 계정의 클라우드 테스트 휴대폰에 연결합니다. 실제 기기에서 화면 흐름이 어떻게 보이는지 확인하고, 화면과 UI 요소를 검사하며, 본인 모바일 앱에서 단계별 QA 동작을 실행할 수 있습니다.
+
+[Lusor 계정](https://app.lusor.ai)으로 로그인해 OAuth 2.1로 연결하거나, 워크스페이스 API 키(`Authorization: Bearer lusor_...`)로 인증합니다. Claude가 검사하고 제어할 클라우드 테스트 휴대폰을 준비하려면 워크스페이스에 클라우드 [Lusor Phone](/ko/help/lusor-phones)을 추가하세요.
+
+커스텀 커넥터는 웹, Claude Desktop, Claude 모바일 앱에서 Claude Free, Pro, Max, Team, Enterprise 요금제 모두에서 작동합니다.
+
+## 계정 범위 및 안전성
+
+- **로그인한 계정의 클라우드 테스트 휴대폰만 접근.** Claude는 사용자가 로그인한 Lusor 계정(또는 API 키에 연결된 워크스페이스)의 클라우드 테스트 휴대폰에만 접근합니다.
+- **명시적인 휴대폰 지정.** 먼저 `lusor_list_phones`를 호출해 온라인 및 유휴 상태인 클라우드 테스트 휴대폰과 각 `phone_id`를 확인하세요. 모든 동작과 기기별 조회(`lusor_get_phone`, `lusor_screenshot`, `lusor_screen_state`, `lusor_phone_action`)는 명시적인 `phone_id`가 필수이며, `lusor_check_connection`과 `lusor_map`은 특정 클라우드 테스트 휴대폰이나 플랫폼을 지정할 때 선택적 `phone_id`를 받습니다.
+- **명시적인 도구 주석.** 모든 도구는 MCP의 `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint` 주석을 선언하므로, Claude가 읽기 전용 검사 호출과 클라우드 테스트 휴대폰에서 실행되는 쓰기 및 파괴적 QA 동작을 구분할 수 있습니다.
+- **서버 측 화면 읽기 안내.** `lusor_screen_state`가 화면을 읽을 때(네이티브 접근성 트리가 완전히 제공되지 않는 화면 포함) Lusor 서버에서 실행되는 Lusor, Inc.의 호스팅 AI 비전 파서(Lusor, Inc.'s hosted AI vision parser)가 스크린샷과 UI 화면을 요소 ref, 텍스트, 레이블, ID가 포함된 구조화된 화면 상태로 변환합니다.
+- **모바일 앱으로 범위 제한.** `lusor_map`은 `app://` 모바일 앱 경로 및 화면 주소(예: `app://settings/general/about`)만 허용합니다.
+
+## Pro, Max, Free 요금제
+
+<Steps>
+  <Step title="커넥터 추가">
+    Claude에서 **Customize -> Connectors**를 열고 **+ Add**를 선택한 다음 **Add custom connector**를 선택합니다.
+  </Step>
+  <Step title="서버 URL 입력">
+    커넥터 이름을 `Lusor`로 지정하고 다음을 입력합니다:
+
+    ```
+    https://mcp.lusor.ai/claude
+    ```
+
+    **Continue**를 선택하고 감지된 로그인 설정을 그대로 둔 다음 **Add**를 선택합니다.
+  </Step>
+  <Step title="계정 연결">
+    **Connect**를 선택하고 Lusor에 로그인한 뒤 Claude가 사용할 클라우드 테스트 휴대폰이 있는 워크스페이스를 선택하고 액세스를 허용합니다.
+  </Step>
+  <Step title="사용해 보기">
+    새 채팅에서 *"내 Lusor 계정의 클라우드 테스트 휴대폰 목록을 보여 주고 온라인 테스트 휴대폰의 스크린샷을 찍어 줘"*로 클라우드 테스트 휴대폰을 확인해 보세요.
+  </Step>
+</Steps>
+
+## Team 및 Enterprise 요금제
+
+Owner(또는 커넥터 관리 권한이 있는 Enterprise 역할)가 조직을 위해 Lusor를 한 번 추가합니다. 그런 다음 각 멤버가 자신의 Lusor 계정을 연결합니다.
+
+<Steps>
+  <Step title="Owner: Lusor 추가">
+    **Organization settings -> Connectors**를 열고 **Add**를 선택한 다음 **Custom -> Web**을 선택합니다. 이름을 `Lusor`로 지정하고 `https://mcp.lusor.ai/claude`를 입력한 뒤 **Continue**와 **Add**를 선택합니다.
+  </Step>
+  <Step title="멤버: 연결">
+    각 멤버는 **Customize -> Connectors**를 열고 `Lusor`를 찾아 **Connect**를 선택한 뒤 Lusor에 로그인합니다.
+  </Step>
+</Steps>
+
+## Claude Code
+
+터미널에서 원격 MCP 서버를 등록합니다:
+
+```bash
+claude mcp add --transport http lusor https://mcp.lusor.ai/claude
+```
+
+Claude Code에서 MCP 커넥터 목록을 열고 `lusor`를 선택한 뒤 **Authenticate**를 선택해 OAuth 2.1로 로그인합니다. Claude Code가 해당 URL을 원격 HTTP MCP 서버로 처리하도록 `--transport http`가 필요합니다.
+
+OAuth 로그인 대신 워크스페이스 API 키를 사용하려면 authorization 헤더를 전달합니다:
+
+```bash
+claude mcp add --transport http lusor https://mcp.lusor.ai/claude \
+  --header "Authorization: Bearer $LUSOR_API_KEY"
+```
+
+## Claude에서 워크스페이스 API 키 사용
+
+Claude에서 OAuth 로그인 없이 연결하려면 커넥터를 추가할 때 **Authentication**을 **No sign in**으로 설정합니다. **Request headers**에서 [Lusor](https://app.lusor.ai)의 워크스페이스 **API keys** 페이지에 있는 `Bearer lusor_...` 값을 `Authorization`에 추가합니다. 해당 커넥터를 사용하는 모든 사람이 그 키의 워크스페이스를 공유합니다.
+
+## 도구
+
+`https://mcp.lusor.ai/claude` 엔드포인트는 두 가지 범주에 걸쳐 7개의 클라우드 모바일 앱 QA 도구를 제공합니다: 읽기 전용 검사 도구 6개와 쓰기/동작 도구 1개입니다. 모든 도구는 `openWorldHint: true`를 설정합니다.
+
+### 읽기 전용 검사 도구 (6개)
+
+이 6개 도구는 기기 상태를 변경하지 않고 로그인한 Lusor 계정의 클라우드 테스트 휴대폰을 검사하거나 알려진 모바일 앱 화면을 나열합니다. 여섯 개 모두 `readOnlyHint: true`와 `destructiveHint: false`를 선언합니다.
+
+| 도구 | 멱등성 | `phone_id` | 용도 |
+| --- | --- | --- | --- |
+| `lusor_list_phones` | `idempotentHint: true` | 사용 안 함 | 로그인한 Lusor 계정의 클라우드 테스트 휴대폰 목록, 온라인/사용 중/유휴 상태, 일시 중지 상태, `phone_id`를 조회합니다. |
+| `lusor_get_phone` | `idempotentHint: true` | 필수 | `phone_id`로 특정 클라우드 테스트 휴대폰의 세부 정보, 요금제, OS 및 앱 버전, 일시 중지 상태, 제어 경로를 조회합니다. |
+| `lusor_check_connection` | `idempotentHint: true` | 선택 | 스크린샷을 찍거나 작업을 시작하지 않고 워크스페이스의 클라우드 테스트 휴대폰 또는 특정 `phone_id`의 연결 상태를 읽기 전용으로 진단합니다. |
+| `lusor_screenshot` | `idempotentHint: false` | 필수 | `phone_id`로 클라우드 테스트 휴대폰의 최신 스크린샷 이미지를 가져와 레이아웃과 시각적 상태를 확인합니다. |
+| `lusor_screen_state` | `idempotentHint: false` | 필수 | `phone_id`로 클라우드 테스트 휴대폰의 현재 화면을 ref(`e0`, `e1`, ...), 텍스트, 레이블, ID가 포함된 구조화된 UI 요소 목록(`detail: "compact"` 또는 `"full"`)으로 읽습니다. Lusor 서버에서 실행되는 Lusor, Inc.의 호스팅 AI 비전 파서(Lusor, Inc.'s hosted AI vision parser)를 사용해 스크린샷과 UI 화면을 구조화된 화면 상태로 읽습니다. |
+| `lusor_map` | `idempotentHint: false` | 선택 | 휴대폰에서 앱을 열거나 조작하지 않고 색인된 맵에서 클라우드 테스트 휴대폰용 모바일 앱의 알려진 `app://` 경로와 화면 주소를 나열합니다. |
+
+### 쓰기 및 동작 도구 (1개)
+
+이 도구는 로그인한 Lusor 계정의 지정된 클라우드 테스트 휴대폰에서 단일 원자적 QA 동작을 실행합니다. `readOnlyHint: false`, `idempotentHint: false`, `destructiveHint: true`를 선언합니다.
+
+| 도구 | 주석 | `phone_id` | 용도 |
+| --- | --- | --- | --- |
+| `lusor_phone_action` | `readOnlyHint: false`, `idempotentHint: false`, `destructiveHint: true` | 필수 | `phone_id`로 지정된 클라우드 테스트 휴대폰에서 정확한 원자적 단계 하나를 실행합니다: `tap`(`text`, `desc` 또는 `res`와 선택적 0 기반 `index`, 또는 `x` 및 `y` 좌표), `fill`, `swipe`, `type`, `key`, `back`, `home`, `launch_app`(선택적 `return_screen` 포함). 실제 테스트 휴대폰에서 탭하거나 입력하면 앱 상태가 변경되거나 되돌릴 수 없는 앱 내 작업이 실행될 수 있으므로 파괴적(`destructiveHint: true`)으로 표시되며, 동작은 자동으로 재시도되지 않습니다. |
+
+## 예시 프롬프트
+
+- **클라우드 테스트 휴대폰 검사:** "내 Lusor 계정의 클라우드 테스트 휴대폰 목록을 조회하고 온라인 Android 테스트 휴대폰의 연결 상태를 확인한 뒤 `lusor_screenshot`으로 스크린샷을 찍어 줘."
+- **모바일 앱 흐름을 단계별로 검증:** "온라인 클라우드 테스트 휴대폰에서 `lusor_phone_action`으로 `com.example.myapp`을 실행하고 `lusor_screen_state`로 온보딩 화면 요소를 읽은 다음 Get Started를 탭하고 `lusor_screenshot`으로 다음 화면을 확인해 줘."
+- **입력 폼과 상태 확인:** "`lusor_screen_state`로 현재 화면을 읽고 `lusor_phone_action`으로 Email 필드에 `qa@example.com`을 입력한 뒤 Continue를 탭해 유효성 검사 메시지가 표시되는지 확인해 줘."
+- **테스트 전 알려진 앱 경로 확인:** "`lusor_map`으로 내 클라우드 테스트 휴대폰 플랫폼의 알려진 `app://settings` 경로를 나열한 다음 `lusor_phone_action`으로 Settings를 열고 `lusor_screen_state`로 About 화면을 검사해 줘."
+
+## 크레딧 및 한도
+
+클라우드 테스트 휴대폰에서 `lusor_screenshot`, `lusor_screen_state`, `lusor_phone_action`을 실행하면 클라우드 휴대폰 분(minute)이 차감됩니다. 성공한 `lusor_map` 호출은 Lusor 워크스페이스 크레딧을 소모합니다.
+
+차단된 요청과 잘못된 입력은 0 크레딧이 청구됩니다. 응답을 기다리는 중 요청이 시간 초과되면 휴대폰이 이미 단계를 완료하고 사용량이 차감되었을 수 있으므로, 시간 초과된 호출을 자동으로 재시도하지 말고 먼저 `lusor_screenshot` 또는 `lusor_screen_state`로 휴대폰 화면을 확인하세요.
+
+[app.lusor.ai/settings/plans](https://app.lusor.ai/settings/plans)에서 워크스페이스 요금제와 크레딧을 관리하거나 [lusor.ai/pricing](https://lusor.ai/pricing)에서 요금제 세부 정보를 확인하세요. 법적 약관은 [Privacy Policy](https://lusor.ai/privacy)와 [Terms of Service](https://lusor.ai/terms)를 참조하세요.

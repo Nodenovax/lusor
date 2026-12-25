@@ -10,7 +10,7 @@ T = TypeVar("T", bound="PaygDeviceCreateRequestGps")
 
 @_attrs_define
 class PaygDeviceCreateRequestGps:
-    """Optional US GPS coordinates. Defaults to New York when omitted.
+    """Optional US GPS coordinates (supported when `country` is `us`; omit for non-US regions to use regional defaults).
 
     Attributes:
         latitude (float):

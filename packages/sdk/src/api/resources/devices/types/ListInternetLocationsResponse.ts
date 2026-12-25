@@ -8,5 +8,6 @@ export namespace ListInternetLocationsResponse {
     export interface Data {
         persistent: string[];
         rotating: string[];
+        cloudAndroidRegions?: string[] | undefined;
     }
 }

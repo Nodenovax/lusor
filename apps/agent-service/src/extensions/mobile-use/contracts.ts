@@ -1,5 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { Model, Usage } from "@earendil-works/pi-ai/compat";
+import type { Api, AssistantMessage, Context, Model, ModelsSimpleStreamOptions, Usage } from "@earendil-works/pi-ai";
 import type { RequestAudit, TokenRate } from "../../model-provider.js";
 import type { CatalogInstallProvider } from "../../catalog-install.js";
 import type { DefaultPhone } from "../../workspace-tools.js";
@@ -175,6 +175,15 @@ export interface MobileUseConfig {
   fresh_launch: boolean;
 }
 
+export interface SendCheckModel {
+  model: Model<Api>;
+  completeSimple(
+    model: Model<Api>,
+    context: Context,
+    options?: ModelsSimpleStreamOptions,
+  ): Promise<AssistantMessage>;
+}
+
 export interface MobileUseExtensionOptions {
   catalogInstaller?: CatalogInstallProvider;
   stopSignal?: AbortSignal;
@@ -187,4 +196,5 @@ export interface MobileUseExtensionOptions {
   requestAudit?: RequestAudit;
   startupUsage?: ReadonlyArray<{ usage: Usage; model?: Model<string> }>;
   sessionStartedAt?: number;
+  sendCheckModel?: SendCheckModel;
 }

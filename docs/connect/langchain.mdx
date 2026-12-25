@@ -5,7 +5,7 @@ description: "Load Lusor's MCP tools into a LangChain or LangGraph agent in Type
 
 LangChain's `MCPAdapter` turns Lusor's remote MCP server (`https://mcp.lusor.ai/mcp`) into LangChain tools ready for `createAgent` / `create_agent` and custom LangGraph graphs.
 
-Server-side LangChain deployments authenticate with a workspace API key kept in `LUSOR_API_KEY` on your server (giving all 26 MCP tools). On a local workstation in Python, FastMCP also supports interactive browser OAuth (`auth="oauth"`, giving the 19 sign-in tools).
+Server-side LangChain deployments authenticate with a workspace API key kept in `LUSOR_API_KEY` on your server (giving all 27 MCP tools). On a local workstation in Python, FastMCP also supports interactive browser OAuth (`auth="oauth"`, giving the 20 sign-in tools).
 
 ## Prerequisites
 
@@ -121,7 +121,7 @@ On a local computer, pass `auth="oauth"` to `Client("https://mcp.lusor.ai/mcp", 
 
 ## Expected result
 
-`listTools()` / `list_tools()` reports `26` tools with an API key (or `19` with Python OAuth), and invoking `lusor_list_phones` prints the phones in your Lusor workspace with their ids and online status without opening an app or charging credits. When `LANGCHAIN_MODEL` is configured, the agent can call only `lusor_list_phones` and returns the same phone summary. Pass additional tools from `tools` only when you intentionally allow the model to open apps or run paid tasks.
+`listTools()` / `list_tools()` reports `27` tools with an API key (or `20` with Python OAuth), and invoking `lusor_list_phones` prints the phones in your Lusor workspace with their ids and online status without opening an app or charging credits. When `LANGCHAIN_MODEL` is configured, the agent can call only `lusor_list_phones` and returns the same phone summary. Pass additional tools from `tools` only when you intentionally allow the model to open apps or run paid tasks.
 
 ## Calling the Lusor API directly
 

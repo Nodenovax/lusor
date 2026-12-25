@@ -28,7 +28,10 @@ export class BillingClient {
     /**
      * The account's Lusor plan and the credits it has left. Plan and credits
      * belong to the account, so every workspace in it reads the same values.
-     * Credits are never reported below 0.
+     * Credits are never reported below 0. When `creditsRemaining` is 0, the
+     * response may also include read-only `githubStarBonus` and
+     * `socialCreditPack` metadata for a verified workspace with eligible
+     * unclaimed social onboarding rewards.
      *
      * @param {BillingClient.RequestOptions} requestOptions - Request-specific configuration.
      *

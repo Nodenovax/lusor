@@ -13,7 +13,13 @@ import {
   validateAction,
   validateTarget,
 } from "./device.mjs";
-import { PHONES_URL, formatLusorError, runCloudTurn } from "./lusor.mjs";
+import {
+  PHONES_URL,
+  PRODUCTION_API,
+  formatLusorError,
+  resolveCredentialBundle,
+  runCloudTurn,
+} from "./lusor.mjs";
 import { discoverAll, formatPhoneLabel, matchPhone, normalizeWdaUrl, probeWda } from "./phones.mjs";
 import { FrameProducer } from "./stream.mjs";
 
@@ -158,12 +164,48 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+export function parseCredentialsStdin(raw) {
+  if (typeof raw !== "string") {
+    throw new Error("invalid credentials JSON on stdin");
+  }
+  if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+    throw new Error("credentials JSON on stdin exceeds size limit");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { apiKey: null, apiUrl: PRODUCTION_API };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    throw new Error("invalid credentials JSON on stdin");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("credentials JSON on stdin must be an object");
+  }
+  const checkField = (val, name) => {
+    if (val === undefined || val === null) return null;
+    if (typeof val !== "string" || /[\r\n\0]/.test(val)) {
+      throw new Error(`invalid ${name} in credentials stdin`);
+    }
+    return val;
+  };
+  const apiKey = checkField(parsed.apiKey, "apiKey");
+  const apiUrl = checkField(parsed.apiUrl, "apiUrl");
+  return resolveCredentialBundle({
+    apiKey,
+    ...(apiUrl !== null ? { apiUrl } : {}),
+  });
+}
+
 export async function createBridgeServer({
   target,
   port = 0,
   token = randomBytes(32).toString("hex"),
   autoStart = true,
   maxControlBacklog = MAX_WS_CONTROL_BACKLOG,
+  credentials = null,
 }) {
   if (!validateTarget(target)) {
     throw new Error("invalid phone target");
@@ -275,7 +317,12 @@ export async function createBridgeServer({
 
   async function executeCloudTurn(directActions) {
     try {
-      const reply = await runCloudTurn({ deviceId: target.id, taskId: cloudTaskId, actions: directActions });
+      const reply = await runCloudTurn({
+        deviceId: target.id,
+        taskId: cloudTaskId,
+        actions: directActions,
+        ...(credentials ? { apiKey: credentials.apiKey, apiUrl: credentials.apiUrl } : {}),
+      });
       if (reply.taskId) cloudTaskId = reply.taskId;
       if (reply.liveViewUrl) liveViewUrl = reply.liveViewUrl;
       if (reply.screen) screenDims = reply.screen;
@@ -529,7 +576,7 @@ export async function createBridgeServer({
   };
 }
 
-export async function resolveCliTarget(args) {
+export async function resolveCliTarget(args, { credentials = null, adbPath } = {}) {
   let deviceSelector = "";
   let wdaUrl = "";
   let port = 0;
@@ -543,6 +590,7 @@ export async function resolveCliTarget(args) {
     else if (a === "--port" && args[i + 1]) port = Number(args[++i]);
     else if (a.startsWith("--port=")) port = Number(a.slice(7));
     else if (a === "--local-only") localOnly = true;
+    else if (a === "--credentials-stdin") continue;
   }
 
   if (wdaUrl) {
@@ -561,7 +609,11 @@ export async function resolveCliTarget(args) {
     return { target: probed, port };
   }
 
-  const found = await discoverAll({ includeCloud: !localOnly });
+  const found = await discoverAll({
+    includeCloud: !localOnly,
+    adbPath,
+    ...(credentials ? { apiKey: credentials.apiKey, apiUrl: credentials.apiUrl } : {}),
+  });
   const candidates = localOnly ? found.phones.filter((p) => p.route !== "cloud") : found.phones;
   const target = matchPhone(candidates, deviceSelector);
   if (!target) {
@@ -579,9 +631,17 @@ export async function resolveCliTarget(args) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
-    const { target, port } = await resolveCliTarget(process.argv.slice(2));
+    const cliArgs = process.argv.slice(2);
+    let credentialBundle = null;
+    if (cliArgs.includes("--credentials-stdin")) {
+      delete process.env.LUSOR_API_KEY;
+      delete process.env.LUSOR_API_URL;
+      delete process.env.REXPHONE_ENV_FILE;
+      credentialBundle = parseCredentialsStdin(readFileSync(0, "utf8"));
+    }
+    const { target, port } = await resolveCliTarget(cliArgs, { credentials: credentialBundle });
     const token = process.env.REXPHONE_BRIDGE_TOKEN || randomBytes(32).toString("hex");
-    const bridge = await createBridgeServer({ target, port, token });
+    const bridge = await createBridgeServer({ target, port, token, credentials: credentialBundle });
     const title = `${target.name} (${formatPhoneLabel(target)})`;
     process.stdout.write(`${JSON.stringify({
       ok: true,

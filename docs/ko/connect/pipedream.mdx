@@ -1,0 +1,172 @@
+---
+title: "Pipedream"
+description: "Pipedream Workflows는 2026년 12월 4일에 오프라인되었고 2026년 12월 17일에 지원 중단되었습니다. Lusor @lusor/sdk 및 REST 단계를 n8n, Make, Activepieces 또는 직접 @lusor/sdk로 옮기기 위한 마이그레이션 참고 자료입니다."
+---
+
+<Warning>
+Pipedream Workflows는 **2026년 12월 4일**에 오프라인되었고 **2026년 12월 17일**에 공식적으로 지원 중단되었으며, Workflows 데이터는 **2027년 4월 30일**에 삭제될 예정입니다. Pipedream Connect는 Pipedream Workflows를 그대로 대체하는 대체품이 아닙니다. Pipedream Workflows에서 새로운 Lusor 자동화를 구축하지 말고, 아래의 활성 워크플로 플랫폼이나 직접 `@lusor/sdk` 코드를 사용하세요.
+</Warning>
+
+이 페이지는 **2027년 4월 30일** 이전에 Lusor를 호출하던 기존 Pipedream Workflows를 옮기는 팀을 위한 마이그레이션 참고 자료입니다.
+
+## Lusor 자동화를 위한 활성 대안
+
+활성 워크플로 실행기를 선택하거나 `@lusor/sdk`를 직접 호출하세요:
+
+- **[n8n](/ko/connect/n8n):** 내장 HTTP Request로 시작/대기/폴링 루프를 실행하거나, 내장 MCP Client 노드를 `https://mcp.lusor.ai/mcp`에 연결하거나, 셀프 호스팅 n8n에 `n8n-nodes-lusor` 커뮤니티 노드를 설치하세요.
+- **[Make](/ko/connect/make):** Make의 내장 **MCP Client**를 `https://mcp.lusor.ai/mcp`에 연결하거나, **HTTP > Make a request**, **Tools > Sleep**, 중복 제거된 `GET` 상태 조회로 `/v1` 라우트를 호출하세요.
+- **[Activepieces](/ko/connect/activepieces):** Activepieces Cloud 또는 셀프 호스팅 배포에서 내장 **HTTP**, **Delay**, TypeScript **Code**, **MCP Client** 피스를 사용하세요.
+- **[`@lusor/sdk`](/ko/sdks/typescript):** 동일한 TypeScript 또는 Node.js `@lusor/sdk` 코드를 호스팅 워크플로 래퍼 없이 자체 서비스, cron 작업 또는 워커에서 직접 실행하세요.
+
+## 기존 Lusor 워크플로를 Pipedream에서 마이그레이션하기
+
+팀에서 이전에 Pipedream Workflows 내에서 Lusor를 실행했다면 **2027년 4월 30일** 이전에 단계 로직을 내보내고 자격 증명과 폴링 루프를 위의 활성 플랫폼 중 하나로 옮기세요.
+
+### 1. Pipedream Environment Variables에서 `LUSOR_API_KEY` 옮기기
+
+1. [Lusor app](https://app.lusor.ai)의 **Settings** > **API Keys**에서 `lusor_...` 워크스페이스 키를 유지하세요(또는 마이그레이션 중에 회전하세요). [Authentication](/ko/authentication)을 참고하세요.
+2. 키를 소스에 하드코딩하지 말고 새 실행기의 시크릿 저장소(n8n Credentials, Make HTTP API key keychain, Activepieces Connections 또는 런타임 환경 변수)에 저장하세요.
+3. 여러 대의 휴대폰이 있는 워크스페이스의 경우 `GET /v1/devices`(또는 `lusor.devices.list()`)에서 휴대폰 ID를 읽고 모든 작업 요청에 `device`를 명시적으로 전달하세요.
+
+### 2. Node.js `@lusor/sdk` 단계를 독립 실행형 Node.js 또는 Bun 스크립트로 포팅하기
+
+이전에 Pipedream `defineComponent` 단계 내에서 `@lusor/sdk`를 가져오던 코드는 `defineComponent` 래퍼를 제거하면 독립 실행형 Node.js 또는 Bun 스크립트로 바로 포팅됩니다. Activepieces TypeScript **Code** 단계의 경우, 매핑된 키 입력과 반환 결과를 사용하는 내보낸 `code(inputs)` 진입점에 대해 [Activepieces 가이드](/ko/connect/activepieces)를 참고하세요.
+
+#### 읽기 전용 연결 확인 (`lusor.devices.list`)
+
+앱 작업을 실행하기 전에 Lusor 크레딧 비용 없이 마이그레이션된 키와 휴대폰 ID를 확인하세요:
+
+```typescript
+import { Lusor } from "@lusor/sdk";
+
+const lusor = new Lusor({ apiKey: process.env.LUSOR_API_KEY });
+const devices = await lusor.devices.list();
+console.log(devices.map((d) => ({ id: d.id, name: d.name, platform: d.platform, status: d.status })));
+```
+
+#### 화면 스크레이핑 또는 에이전트 작업 실행
+
+아래 예시 경로 `app://settings/general/about`는 영어 iPhone에서 Settings를 엽니다. 리터럴 `app://` 경로는 해당 휴대폰의 플랫폼과 언어에서 보이는 화면 제목과 일치하므로, Android 또는 다른 언어에서는 보이는 경로로 대체하세요(예: Android Settings에 "About phone"이 표시되는 경우 `app://settings/about-phone`).
+
+```typescript
+import { Lusor } from "@lusor/sdk";
+
+const lusor = new Lusor({ apiKey: process.env.LUSOR_API_KEY });
+const doc = await lusor.scrape("app://settings/general/about", {
+  formats: ["markdown"],
+});
+console.log({
+  status: doc.status,
+  markdown: doc.markdown,
+  metadata: doc.metadata,
+});
+```
+
+지출 한도가 있는 자율 에이전트 작업을 실행하려면 `lusor.agent({ prompt, maxCredits })`를 호출하세요(또는 `maxCredits`와 함께 `POST https://api.lusor.ai/v1/agent`).
+
+### 3. `$.flow.delay` 및 `pd.flow.delay` 폴링 루프 교체
+
+`POST`를 호출하고 `$.flow.delay`(Node.js) 또는 `pd.flow.delay`(Python)로 일시 중지한 뒤 이후 단계에서 `GET`을 읽던 기존 Pipedream 워크플로는 n8n, Make 또는 Activepieces의 Wait/Sleep/Delay 단계로 바로 매핑됩니다:
+
+- **한 번만 시작(`POST`):** `POST`를 재시도 또는 폴링 루프 밖에 두어 중복 휴대폰 작업이 시작되지 않도록 하세요. `X-Api-Key`가 다른 출처로 리디렉션을 따라가지 않도록 항상 `redirect: "manual"`(Node.js) 또는 `allow_redirects=False`(Python)를 유지하세요.
+- **`$.flow.delay` 교체:** `POST` 시작과 `GET` 상태 조회 사이에 n8n의 **Wait**, Make의 **Tools > Sleep**, 또는 Activepieces의 **Delay > Delay For**를 사용하세요.
+- **레거시 `$.send.http()` 교체:** 내보낸 워크플로가 `$.send.http()`를 사용했다면 `@lusor/sdk`, 표준 `fetch`, Python `requests`/`httpx`, 또는 대상 플랫폼의 동기 HTTP 단계로 교체하여 HTTP `202` 작업 `id`를 받으세요.
+- **작업 ID로 `GET` 폴링:** 아래의 일치하는 상태 라우트를 확인하여 `status`가 `processing`(크롤의 경우 `scraping`)을 벗어날 때까지 확인하세요. `/v1/scrape/{id}`, `/v1/search/{id}`, `/v1/agent/{id}`에서 HTTP `503` `result_unavailable`은 다시 `POST`하지 말고 종료성 읽기 오류로 처리하세요.
+
+독립 실행형 Node.js 또는 Bun REST 예시(Activepieces TypeScript **Code** 단계의 경우, 매핑된 키 입력과 반환 결과를 사용하는 내보낸 `code(inputs)` 진입점에 대해 [Activepieces 가이드](/ko/connect/activepieces)를 참고하세요):
+
+```typescript
+const startRes = await fetch("https://api.lusor.ai/v1/scrape", {
+  method: "POST",
+  headers: {
+    "X-Api-Key": process.env.LUSOR_API_KEY ?? "",
+    "Content-Type": "application/json",
+  },
+  redirect: "manual",
+  body: JSON.stringify({
+    // English-language iPhone Settings path; substitute visible path on Android or other languages
+    url: "app://settings/general/about",
+    formats: ["markdown"],
+  }),
+});
+if (!startRes.ok) {
+  throw new Error(`Lusor start failed: HTTP ${startRes.status}`);
+}
+const { id } = (await startRes.json()) as { id: string };
+
+// After a wait step in your target runner, poll GET by task id without re-POSTing:
+const pollRes = await fetch(`https://api.lusor.ai/v1/scrape/${encodeURIComponent(id)}`, {
+  method: "GET",
+  headers: { "X-Api-Key": process.env.LUSOR_API_KEY ?? "" },
+  redirect: "manual",
+});
+if (pollRes.status === 503) {
+  console.log({ id, status: "result_unavailable" });
+} else {
+  console.log(await pollRes.json());
+}
+```
+
+각 엔드포인트에 일치하는 상태 라우트를 사용하세요:
+
+| 시작 요청 | 일치하는 상태 라우트 | 실행 중 상태 | 완료 출력 필드 |
+| --- | --- | --- | --- |
+| `POST /v1/scrape` | `GET /v1/scrape/{id}` | `processing` | `markdown`, `json`, `screenshot`, `screenshots`, `metadata` |
+| `POST /v1/search` (활성화된 워크스페이스) | `GET /v1/search/{id}` | `processing` | `videos`, `recordingUrl`, `warning`, `metadata` |
+| `POST /v1/agent` | `GET /v1/agent/{id}` | `processing` (`awaiting_human`에서 일시 중지될 수 있음) | `data`, `recordingUrl`, `creditsUsed`, `metadata` |
+| `POST /v1/crawl` | `GET /v1/crawl/{id}` | `scraping` | `data`, `completed`, `total`, `creditsUsed` |
+| `POST /v1/interact` | `GET /v1/interact/{id}` | `processing` (`awaiting_human`에서 일시 중지될 수 있음) | `output`, `data` (`formats` 포함), `recordingUrl`, `error` |
+
+`POST /v1/interact`의 `direct` 작업은 0 기반 주소 지정만 사용하세요: 스냅샷 참조(`{"type": "tap", "ref": "e0", "seq": 1}`), 0 기반 선택자(`{"type": "tap", "text": "Search", "index": 0}`), 또는 `{ x, y }` 좌표. 레거시 1 기반의 단독 `index` 타깃팅은 지원되지 않습니다.
+
+### 4. Python 단계 포팅
+
+`os.environ["LUSOR_API_KEY"]`와 함께 `requests`를 사용하던 Python 단계는 독립 실행형 Python 워커 또는 프레임워크 도구로 바로 포팅됩니다:
+
+```python
+import os
+import requests
+
+
+def map_settings():
+    headers = {
+        "X-Api-Key": os.environ["LUSOR_API_KEY"],
+        "Content-Type": "application/json",
+    }
+    res = requests.post(
+        "https://api.lusor.ai/v1/map",
+        headers=headers,
+        json={"url": "app://settings"},
+        allow_redirects=False,
+        timeout=30,
+    )
+    res.raise_for_status()
+    return res.json()
+```
+
+## 일반적인 마이그레이션 문제
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 기존 Pipedream 워크플로가 더 이상 실행되지 않음 | Pipedream Workflows가 2026년 12월 4일에 오프라인되었고 2026년 12월 17일에 지원 중단됨 | 2027년 4월 30일 이전에 단계를 내보내고 [n8n](/ko/connect/n8n), [Make](/ko/connect/make), [Activepieces](/ko/connect/activepieces) 또는 독립 실행형 [`@lusor/sdk`](/ko/sdks/typescript)로 옮기세요. Pipedream Connect가 Workflows를 대체할 것이라고 기대하지 마세요. |
+| 이동 후 `401 unauthenticated` 또는 `invalid_api_key` | 대상 실행기의 시크릿 저장소에 `LUSOR_API_KEY`가 다시 생성되지 않음 | 활성 `lusor_...` 키를 새 실행기의 자격 증명 저장소에 저장하고 `X-Api-Key` 헤더 위치를 확인하세요. |
+| `400 device_required` 또는 `unknown_device` | 워크스페이스에 여러 휴대폰이 있는데 `device`가 없음 | `GET /v1/devices` 또는 `lusor.devices.list()`로 휴대폰 ID를 읽고 `device`를 포함하세요. |
+| `409 device_paused` | 대상 휴대폰이 일시 중지되어 작업을 대기열에 넣지 않음 | Lusor 앱에서 또는 `{"paused": false}`와 함께 `PATCH /v1/devices/{deviceId}`로 휴대폰을 재개하세요. |
+| `/v1/search`에서 `400 unsupported_format` | 이 워크스페이스에서 호스팅 비디오 검색이 활성화되지 않음 | 호스팅 비디오 검색이 활성화되어 있는지 확인하고 `app`을 `tiktok`, `instagram` 또는 `youtube`로 설정하여 `"format": "video"`를 보내세요. |
+
+## 다음 단계
+
+<CardGroup cols={2}>
+  <Card title="n8n" icon="diagram-project" href="/ko/connect/n8n">
+    HTTP Request 폴링, MCP Client 또는 n8n-nodes-lusor를 통해 n8n에서 Lusor를 실행하세요.
+  </Card>
+  <Card title="Make" icon="gears" href="/ko/connect/make">
+    MCP Client 또는 HTTP > Make a request와 Tools > Sleep을 통해 Make에서 Lusor를 실행하세요.
+  </Card>
+  <Card title="Activepieces" icon="puzzle-piece" href="/ko/connect/activepieces">
+    HTTP, Delay, Code, MCP Client를 사용하여 Activepieces Cloud 또는 셀프 호스팅 플로우에서 Lusor를 실행하세요.
+  </Card>
+  <Card title="TypeScript SDK" icon="code" href="/ko/sdks/typescript">
+    Node.js, Bun 또는 TypeScript에서 @lusor/sdk를 직접 호출하세요.
+  </Card>
+</CardGroup>

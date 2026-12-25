@@ -321,6 +321,7 @@ type TargetFields<E extends InteractElement> = {
 
 export interface InteractTapInput<E extends InteractElement = InteractElement> extends InteractActionOptions, TargetFields<E> {
   count?: number;
+  irreversible?: boolean;
 }
 
 export interface InteractLongTapInput<E extends InteractElement = InteractElement> extends InteractActionOptions, TargetFields<E> {
@@ -364,6 +365,7 @@ export interface InteractScrollInput extends InteractActionOptions {
 export interface InteractPressInput<E extends InteractElement = InteractElement> extends InteractActionOptions, TargetFields<E> {
   key?: PressKey;
   keyCode?: number;
+  irreversible?: boolean;
 }
 
 export interface InteractOpenInput extends InteractActionOptions {
@@ -543,6 +545,13 @@ function hasSliderRange(el: Pick<InteractElement, "range">): boolean {
 
 function isSliderElement(el: Pick<InteractElement, "cls" | "range">, kind?: string): boolean {
   return kind === "slider" || SLIDER_CLASS.test(el.cls) || hasSliderRange(el);
+}
+
+const PICKER_WHEEL_CLASS = /^(?:XCUIElementType)?PickerWheel$/;
+
+/** An iPhone picker wheel: it takes no keyboard focus, so a fill sets its row through the runner instead of typing. */
+export function isPickerWheel(el: Pick<InteractElement, "cls"> | null | undefined): boolean {
+  return !!el && PICKER_WHEEL_CLASS.test(el.cls);
 }
 
 function resolveElementKind(
@@ -1562,6 +1571,7 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
       y: point.y,
       ...(input.count !== undefined && input.count > 1 ? { count: input.count } : {}),
       ...(input.stealth !== undefined ? { stealth: input.stealth } : {}),
+      ...(input.irreversible === true ? { irreversible: true } : {}),
     };
     const refGuard = refGuardFor(extracted.target, resolved);
     return this.executeAction("tap", "tap", params, input, sig, {
@@ -1615,8 +1625,19 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
     const target = extracted.kind === "target" ? extracted.target : null;
     const focused = target
       ? await this.focusTarget("fill", target, input, sig)
-      : { ok: true as const, point: undefined, element: undefined, ref: undefined, semanticLabel: undefined, located: undefined };
+      : { ok: true as const, point: undefined, element: undefined, ref: undefined, semanticLabel: undefined, located: undefined, wheel: undefined };
     if (!focused.ok) return focused.result;
+
+    if (focused.wheel) {
+      return this.executeAction("fill", "set_value", { ...focused.point, value: input.text }, input, sig, {
+        point: focused.point,
+        element: focused.element,
+        ref: focused.ref,
+        ...(focused.refGuard ? { refGuard: focused.refGuard } : {}),
+        semanticLabel: focused.semanticLabel,
+        located: focused.located,
+      });
+    }
 
     const clear = input.clear ?? Boolean(target);
     const params: Record<string, unknown> = {
@@ -1693,6 +1714,7 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
     const { key, keyCode: code } = input;
     let wireVerb: string;
     let wireParams: Record<string, unknown>;
+    const irreversible = input.irreversible === true ? { irreversible: true } : {};
     if (code !== undefined && key === undefined) {
       if (!Number.isInteger(code) || code < 0) {
         return { ok: false, verb: "press", error: "press keyCode must be a non-negative integer" };
@@ -1704,7 +1726,7 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
         return { ok: false, verb: "press", unsupported: true, error: `press: keyCode ${code} is not available on this phone` };
       }
       wireVerb = "key";
-      wireParams = { keyCode: code };
+      wireParams = { keyCode: code, ...irreversible };
     } else if (key !== undefined && code === undefined) {
       if (!PRESS_KEYS.includes(key)) {
         return { ok: false, verb: "press", error: `press key must be one of ${PRESS_KEYS.join(", ")}` };
@@ -1714,15 +1736,15 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
       }
       if (this.platform === "android") {
         wireVerb = "key";
-        wireParams = { keyCode: INTERACT_PRESS_KEY_CODES[key] };
+        wireParams = { keyCode: INTERACT_PRESS_KEY_CODES[key], ...irreversible };
       } else if (key === "Enter" || key === "Search") {
         wireVerb = "type";
-        wireParams = { text: "\n", clear: false };
+        wireParams = { text: "\n", clear: false, ...irreversible };
       } else {
         const hidKey = INTERACT_IOS_HID_KEYS[key];
         if (hidKey && (await this.transport.iosHidKeys?.(sig))) {
           wireVerb = "key";
-          wireParams = { key: hidKey };
+          wireParams = { key: hidKey, ...irreversible };
         } else {
           return { ok: false, verb: "press", unsupported: true, error: `unsupported_platform: the ${key} key is not available on iPhone; only Enter and Search work there` };
         }
@@ -2191,7 +2213,17 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
     input: InteractActionOptions & { purpose?: string },
     signal: AbortSignal | undefined,
   ): Promise<
-    | { ok: true; point: InteractPoint; element?: E; ref?: string; semanticLabel?: string; located?: InteractLocateRecord }
+    | {
+        ok: true;
+        point: InteractPoint;
+        element?: E;
+        ref?: string;
+        semanticLabel?: string;
+        located?: InteractLocateRecord;
+        /** The target is a picker wheel a fill sets: nothing was tapped, and `refGuard` is still to be checked. */
+        wheel?: true;
+        refGuard?: RefDispatchGuard;
+      }
     | { ok: false; result: InteractActionResult<E> }
   > {
     const resolved = await this.locate(target, { raw: input.raw === true, purpose: input.purpose ?? verb, verb, signal });
@@ -2205,6 +2237,19 @@ export class InteractEngine<E extends InteractElement = InteractElement> {
       ...(input.stealth !== undefined ? { stealth: input.stealth } : {}),
     };
     const refGuard = refGuardFor(target, resolved);
+    // A tap on a wheel moves it to the row under the finger, so a fill must not tap one.
+    if (verb === "fill" && this.platform === "ios" && isPickerWheel(resolved.element)) {
+      return {
+        ok: true,
+        point,
+        element: resolved.element,
+        ref: resolved.ref,
+        semanticLabel: resolved.semanticLabel,
+        located: resolved.located,
+        wheel: true,
+        ...(refGuard ? { refGuard } : {}),
+      };
+    }
     const focused = await this.executeAction(verb, "tap", focusParams, { ...input, capture: false, checkInterruptions: false }, signal, {
       point,
       element: resolved.element,

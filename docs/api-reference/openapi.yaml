@@ -76,6 +76,12 @@ tags:
     description: |
       Read many pages of an app in one call: start at an address, open the
       rows that lead to other pages, and return each page.
+  - name: Data
+    description: |
+      Synchronous hosted lookups across public app store, local maps, video,
+      social, and ecommerce sources. Each call answers without holding a
+      phone and returns `appUrl` and `webUrl` fields for follow-up phone
+      actions.
   - name: Agents
     description: Persistent agents, the phone each one uses, and their turns (runs).
   - name: Secrets
@@ -135,6 +141,11 @@ tags:
     description: |
       The workspace's own OpenAI or Anthropic API key, used by its runs
       instead of Lusor's (paid plans).
+  - name: Webhooks
+    description: |
+      Signed outbound webhook subscriptions for completed and failed runs,
+      signing secret rotation with a 24-hour dual-signature overlap window,
+      and synthetic test delivery.
   - name: Health
     description: Service health check.
 paths:
@@ -5863,6 +5874,1122 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/data/app-store/search:
+    post:
+      operationId: dataAppStoreSearch
+      summary: Search Apple App Store apps
+      description: |
+        Searches public Apple App Store software listings by keyword and
+        country. Synchronous (no phone held). Costs 1 credit per answered
+        call. Definitive refusals and upstream failures (`400`, `401`, `402`,
+        `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a
+        dropped connection, settlement outcome is unknown because the debit
+        may have committed; retry with the same `Idempotency-Key` to replay
+        any committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAppStoreSearchInput"
+      responses:
+        "200":
+          description: Matching Apple App Store apps
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAppStoreSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/app-store/app:
+    post:
+      operationId: dataAppStoreApp
+      summary: Get Apple App Store app details
+      description: |
+        Fetches full metadata for one Apple App Store app by numeric `appId`
+        or `bundleId`. Synchronous (no phone held). Costs 1 credit per
+        answered call. Definitive refusals and upstream failures (`400`,
+        `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On `500
+        db_error` or a dropped connection, settlement outcome is unknown
+        because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAppStoreAppInput"
+      responses:
+        "200":
+          description: Apple App Store app detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAppStoreAppResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/app-store/charts:
+    post:
+      operationId: dataAppStoreCharts
+      summary: Get Apple App Store top charts
+      description: |
+        Fetches Apple App Store top-free or top-paid app chart rankings for a
+        country. Synchronous (no phone held). Costs 1 credit per answered
+        call. Definitive refusals and upstream failures (`400`, `401`, `402`,
+        `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a
+        dropped connection, settlement outcome is unknown because the debit
+        may have committed; retry with the same `Idempotency-Key` to replay
+        any committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAppStoreChartsInput"
+      responses:
+        "200":
+          description: Apple App Store chart rankings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAppStoreChartsResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/app-store/reviews:
+    post:
+      operationId: dataAppStoreReviews
+      summary: Get Apple App Store user reviews
+      description: |
+        Fetches public customer reviews for one Apple App Store app by `appId`
+        or `bundleId`, with optional sort, page, and star rating filters.
+        Synchronous (no phone held). Costs 1 credit per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAppStoreReviewsInput"
+      responses:
+        "200":
+          description: Apple App Store customer reviews
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAppStoreReviewsResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/play-store/search:
+    post:
+      operationId: dataPlayStoreSearch
+      summary: Search Google Play Store apps
+      description: |
+        Searches public Google Play Store app listings by keyword, country,
+        and language. Synchronous (no phone held). Costs 1 credit per answered
+        call. Definitive refusals and upstream failures (`400`, `401`, `402`,
+        `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a
+        dropped connection, settlement outcome is unknown because the debit
+        may have committed; retry with the same `Idempotency-Key` to replay
+        any committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataPlayStoreSearchInput"
+      responses:
+        "200":
+          description: Matching Google Play Store apps
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPlayStoreSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/play-store/app:
+    post:
+      operationId: dataPlayStoreApp
+      summary: Get Google Play Store app details
+      description: |
+        Fetches full public metadata for one Google Play Store app by Android
+        `packageId`. Synchronous (no phone held). Costs 1 credit per answered
+        call. Definitive refusals and upstream failures (`400`, `401`, `402`,
+        `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a
+        dropped connection, settlement outcome is unknown because the debit
+        may have committed; retry with the same `Idempotency-Key` to replay
+        any committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataPlayStoreAppInput"
+      responses:
+        "200":
+          description: Google Play Store app detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPlayStoreAppResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/play-store/reviews:
+    post:
+      operationId: dataPlayStoreReviews
+      summary: Get Google Play Store user reviews
+      description: |
+        Fetches public user reviews for one Google Play Store app by
+        `packageId`, with sort, rating filter, and pagination cursor support.
+        Synchronous (no phone held). Costs 1 credit per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataPlayStoreReviewsInput"
+      responses:
+        "200":
+          description: Google Play Store user reviews
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPlayStoreReviewsResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/google-maps/search:
+    post:
+      operationId: dataGoogleMapsSearch
+      summary: Search Google Maps places
+      description: |
+        Searches public Google Maps local business and place listings by query
+        and optional location or coordinates. Synchronous (no phone held).
+        Costs 1 credit per answered call. Definitive refusals and upstream
+        failures (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0
+        credits. On `500 db_error` or a dropped connection, settlement outcome
+        is unknown because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataGoogleMapsSearchInput"
+      responses:
+        "200":
+          description: Matching Google Maps places
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataGoogleMapsSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/google-shopping/search:
+    post:
+      operationId: dataGoogleShoppingSearch
+      summary: Search Google Shopping products
+      description: |
+        Searches public Google Shopping product listings (title, price,
+        merchant, rating, review count, and links) through a stealth mobile
+        browser session (Cloud iPhone Safari by default with automatic Cloud
+        Android overflow, or set `platform` to `ios` or `android`). Synchronous
+        (no phone held). Costs 5 credits per answered call. Definitive refusals
+        and upstream failures (`400`, `401`, `402`, `403`, `404`, `429`, `503`)
+        charge 0 credits. On `500 db_error` or a dropped connection, settlement
+        outcome is unknown because the debit may have committed; retry with the
+        same `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataGoogleShoppingSearchInput"
+      responses:
+        "200":
+          description: Matching Google Shopping products
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataGoogleShoppingSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/youtube/search:
+    post:
+      operationId: dataYoutubeSearch
+      summary: Search YouTube videos
+      description: |
+        Searches public YouTube videos by keyword, country, and language.
+        Synchronous (no phone held). Costs 1 credit per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataYoutubeSearchInput"
+      responses:
+        "200":
+          description: Matching YouTube videos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataYoutubeSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/youtube/video:
+    post:
+      operationId: dataYoutubeVideo
+      summary: Get YouTube video metadata
+      description: |
+        Fetches public metadata and available caption languages for one
+        YouTube video by video ID or URL. Synchronous (no phone held). Costs 1
+        credit per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, settlement outcome is unknown
+        because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataYoutubeVideoInput"
+      responses:
+        "200":
+          description: YouTube video metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataYoutubeVideoResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/youtube/channel:
+    post:
+      operationId: dataYoutubeChannel
+      summary: Get YouTube channel profile
+      description: |
+        Fetches public profile metadata for a YouTube channel by `@handle`,
+        channel ID, or channel URL. Synchronous (no phone held). Costs 1
+        credit per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, settlement outcome is unknown
+        because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataYoutubeChannelInput"
+      responses:
+        "200":
+          description: YouTube channel profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataYoutubeChannelResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/youtube/comments:
+    post:
+      operationId: dataYoutubeComments
+      summary: Get YouTube video comments
+      description: |
+        Fetches public top-level comments for one YouTube video by video ID or
+        URL, with sort and cursor pagination. Synchronous (no phone held).
+        Costs 1 credit per answered call. Definitive refusals and upstream
+        failures (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0
+        credits. On `500 db_error` or a dropped connection, settlement outcome
+        is unknown because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataYoutubeCommentsInput"
+      responses:
+        "200":
+          description: YouTube video comments
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataYoutubeCommentsResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/youtube/transcript:
+    post:
+      operationId: dataYoutubeTranscript
+      summary: Get YouTube video transcript
+      description: |
+        Fetches timestamped caption segments and joined transcript text for a
+        YouTube video by video ID or URL. Synchronous (no phone held). Costs 2
+        credits per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, settlement outcome is unknown
+        because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataYoutubeTranscriptInput"
+      responses:
+        "200":
+          description: YouTube video transcript
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataYoutubeTranscriptResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/tiktok/profile:
+    post:
+      operationId: dataTiktokProfile
+      summary: Get public TikTok profile
+      description: |
+        Fetches public profile metadata and follower stats for a TikTok
+        account by handle or profile URL. Synchronous (no phone held). Costs 1
+        credit per answered call. Definitive refusals and upstream failures
+        (`400`, `401`, `402`, `403`, `404`, `429`, `503`) charge 0 credits. On
+        `500 db_error` or a dropped connection, settlement outcome is unknown
+        because the debit may have committed; retry with the same
+        `Idempotency-Key` to replay any committed response without
+        double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataTiktokProfileInput"
+      responses:
+        "200":
+          description: Public TikTok profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataTiktokProfileResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/tiktok/video:
+    post:
+      operationId: dataTiktokVideo
+      summary: Get public TikTok video details
+      description: |
+        Fetches public metadata, author details, and engagement counts for a
+        TikTok video by video URL or numeric `videoId`. Synchronous (no phone
+        held). Costs 1 credit per answered call. Definitive refusals and
+        upstream failures (`400`, `401`, `402`, `403`, `404`, `429`, `503`)
+        charge 0 credits. On `500 db_error` or a dropped connection,
+        settlement outcome is unknown because the debit may have committed;
+        retry with the same `Idempotency-Key` to replay any committed response
+        without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataTiktokVideoInput"
+      responses:
+        "200":
+          description: Public TikTok video metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataTiktokVideoResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/tiktok/search:
+    post:
+      operationId: dataTiktokSearch
+      summary: Search public TikTok videos
+      description: |
+        Searches public TikTok videos by keyword or hashtag through a stealth
+        mobile browser session (Cloud iPhone Safari by default with automatic
+        Cloud Android overflow, or set `platform` to `ios` or `android`),
+        returning captions, duration, hashtags, music metadata, creator profile
+        fields, engagement stats, cover image, and playback URLs when available.
+        Synchronous (no phone held). Costs 5 credits per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any committed
+        response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataTiktokSearchInput"
+      responses:
+        "200":
+          description: Matching public TikTok videos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataTiktokSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/x/profile:
+    post:
+      operationId: dataXProfile
+      summary: Get public X profile and recent posts
+      description: |
+        Fetches a public X (formerly Twitter) profile (bio, follower and
+        following counts, verification status, join date, avatar, and recent
+        posts) through a stealth mobile browser session (Cloud iPhone Safari by
+        default with automatic Cloud Android overflow, or set `platform` to
+        `ios` or `android`). Synchronous (no phone held). Costs 5 credits per
+        answered call. Definitive refusals and upstream failures (`400`, `401`,
+        `402`, `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error`
+        or a dropped connection, settlement outcome is unknown because the debit
+        may have committed; retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataXProfileInput"
+      responses:
+        "200":
+          description: Public X profile and recent posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataXProfileResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/instagram/profile:
+    post:
+      operationId: dataInstagramProfile
+      summary: Get public Instagram profile and recent grid posts
+      description: |
+        Fetches a public Instagram profile (bio, follower and following counts,
+        post count, verification status, avatar, and recent grid posts) through
+        a stealth mobile browser session (Cloud iPhone Safari by default with
+        automatic Cloud Android overflow, or set `platform` to `ios` or
+        `android`). Synchronous (no phone held). Costs 5 credits per answered
+        call. Definitive refusals and upstream failures (`400`, `401`, `402`,
+        `403`, `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a
+        dropped connection, settlement outcome is unknown because the debit may
+        have committed; retry with the same `Idempotency-Key` to replay any
+        committed response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataInstagramProfileInput"
+      responses:
+        "200":
+          description: Public Instagram profile and recent posts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataInstagramProfileResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/amazon/product:
+    post:
+      operationId: dataAmazonProduct
+      summary: Get public Amazon product details
+      description: |
+        Fetches public Amazon product details (title, price, rating,
+        availability, features, breadcrumbs) by ASIN or product URL.
+        Synchronous (no phone held). Costs 2 credits per answered call.
+        Definitive refusals, upstream failures, and soft blocks (`503
+        tier2_required`) (`400`, `401`, `402`, `403`, `404`, `429`, `503`)
+        charge 0 credits. On `500 db_error` or a dropped connection,
+        settlement outcome is unknown because the debit may have committed;
+        retry with the same `Idempotency-Key` to replay any committed response
+        without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAmazonProductInput"
+      responses:
+        "200":
+          description: Public Amazon product details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAmazonProductResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/amazon/search:
+    post:
+      operationId: dataAmazonSearch
+      summary: Search public Amazon products
+      description: |
+        Searches public Amazon product listings by keyword, country, and page.
+        Synchronous (no phone held). Costs 2 credits per answered call.
+        Definitive refusals, upstream failures, and soft blocks (`503
+        tier2_required`) (`400`, `401`, `402`, `403`, `404`, `429`, `503`)
+        charge 0 credits. On `500 db_error` or a dropped connection,
+        settlement outcome is unknown because the debit may have committed;
+        retry with the same `Idempotency-Key` to replay any committed response
+        without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAmazonSearchInput"
+      responses:
+        "200":
+          description: Matching public Amazon products
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAmazonSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/amazon/stealth-product:
+    post:
+      operationId: dataAmazonStealthProduct
+      summary: Get Amazon product details via stealth browser
+      description: |
+        Fetches public Amazon product details (title, price, rating,
+        availability, features, breadcrumbs) by ASIN or product URL through a
+        stealth mobile browser session (Cloud iPhone Safari by default with
+        automatic Cloud Android overflow, or set `platform` to `ios` or
+        `android`). Use when `POST /v1/data/amazon/product` returns `503
+        tier2_required` or when mobile browser rendering is required.
+        Synchronous (no phone held). Costs 5 credits per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any committed
+        response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAmazonStealthProductInput"
+      responses:
+        "200":
+          description: Public Amazon product details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAmazonProductResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
+  /v1/data/amazon/stealth-search:
+    post:
+      operationId: dataAmazonStealthSearch
+      summary: Search Amazon products via stealth browser
+      description: |
+        Searches public Amazon product listings by keyword, country, and page
+        through a stealth mobile browser session (Cloud iPhone Safari by default
+        with automatic Cloud Android overflow, or set `platform` to `ios` or
+        `android`). Use when `POST /v1/data/amazon/search` returns `503
+        tier2_required` or when mobile browser rendering is required.
+        Synchronous (no phone held). Costs 5 credits per answered call.
+        Definitive refusals and upstream failures (`400`, `401`, `402`, `403`,
+        `404`, `429`, `503`) charge 0 credits. On `500 db_error` or a dropped
+        connection, settlement outcome is unknown because the debit may have
+        committed; retry with the same `Idempotency-Key` to replay any committed
+        response without double-charging.
+      tags:
+        - Data
+      parameters:
+        - $ref: "#/components/parameters/DataReadIdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAmazonStealthSearchInput"
+      responses:
+        "200":
+          description: Matching public Amazon products
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAmazonSearchResponse"
+        "400":
+          $ref: "#/components/responses/DataReadBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/DataReadCreditsExhausted"
+        "403":
+          $ref: "#/components/responses/TenantPaused"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/DataReadIdempotencyConflict"
+        "422":
+          $ref: "#/components/responses/DataReadIdempotencyReused"
+        "429":
+          $ref: "#/components/responses/DataReadRateLimited"
+        "503":
+          $ref: "#/components/responses/DataReadUnavailable"
   /v1/workspaces/{workspaceId}:
     get:
       operationId: getWorkspace
@@ -5932,7 +7059,10 @@ paths:
       description: |
         The account's Lusor plan and the credits it has left. Plan and credits
         belong to the account, so every workspace in it reads the same values.
-        Credits are never reported below 0.
+        Credits are never reported below 0. When `creditsRemaining` is 0, the
+        response may also include read-only `githubStarBonus` and
+        `socialCreditPack` metadata for a verified workspace with eligible
+        unclaimed social onboarding rewards.
       tags:
         - Billing
       responses:
@@ -5960,6 +7090,111 @@ paths:
                         type: integer
                         minimum: 0
                         description: Credits left to spend.
+                      githubStarBonus:
+                        type: object
+                        description: |
+                          Present only when `creditsRemaining` is 0 and the
+                          verified workspace has an open, unclaimed GitHub star
+                          bonus. Omitted when credits remain, when the bonus is
+                          ineligible or already claimed, or when workspace
+                          eligibility cannot be confirmed.
+                        properties:
+                          workspaceId:
+                            type: string
+                            format: uuid
+                            description: Verified workspace UUID eligible for the bonus.
+                          manualCredits:
+                            type: integer
+                            minimum: 1
+                            description: Credits available to claim now in the dashboard.
+                          totalCredits:
+                            type: integer
+                            minimum: 1
+                            description: Total credits available after phone verification.
+                        required:
+                          - workspaceId
+                          - manualCredits
+                          - totalCredits
+                      socialCreditPack:
+                        type: object
+                        description: |
+                          Present only when `creditsRemaining` is 0 and the
+                          verified workspace has at least one eligible social
+                          onboarding task with remaining credits. Omitted when
+                          credits remain, when no eligible social tasks remain,
+                          or when workspace eligibility cannot be confirmed.
+                        properties:
+                          workspaceId:
+                            type: string
+                            format: uuid
+                            description: Verified workspace UUID eligible for the social credit pack.
+                          availableCount:
+                            type: integer
+                            minimum: 1
+                            description: Number of eligible social tasks with remaining credits.
+                          honorCreditsAvailable:
+                            type: integer
+                            minimum: 0
+                            description: Credits available to claim now without phone verification.
+                          totalCreditsAvailable:
+                            type: integer
+                            minimum: 1
+                            description: Total remaining credits across all available social tasks after phone verification.
+                          tasks:
+                            type: array
+                            description: Available social onboarding tasks in display order.
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: string
+                                  enum:
+                                    - github_star
+                                    - linkedin_follow
+                                    - linkedin_like
+                                    - x_follow
+                                    - youtube_subscribe
+                                  description: Social onboarding task identifier.
+                                label:
+                                  type: string
+                                  description: Human-readable task label.
+                                url:
+                                  type: string
+                                  format: uri
+                                  description: Target URL for the social task.
+                                honorCredits:
+                                  type: integer
+                                  minimum: 0
+                                  description: Credits granted on instant honor claim.
+                                verifiedCredits:
+                                  type: integer
+                                  minimum: 1
+                                  description: Total credits granted when verified on a phone.
+                                remainingCredits:
+                                  type: integer
+                                  minimum: 1
+                                  description: Credits still available to earn for this task.
+                                canHonorClaim:
+                                  type: boolean
+                                  description: Whether the task is open for instant honor claim.
+                                canVerifyOnPhone:
+                                  type: boolean
+                                  description: Whether the task can be verified on a phone for full or top-up credits.
+                              required:
+                                - id
+                                - label
+                                - url
+                                - honorCredits
+                                - verifiedCredits
+                                - remainingCredits
+                                - canHonorClaim
+                                - canVerifyOnPhone
+                        required:
+                          - workspaceId
+                          - availableCount
+                          - honorCreditsAvailable
+                          - totalCreditsAvailable
+                          - tasks
                     required:
                       - plan
                       - creditsRemaining
@@ -7618,6 +8853,267 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /v1/webhooks:
+    post:
+      operationId: createWebhook
+      summary: Create a run webhook subscription
+      description: |
+        Creates a workspace-scoped webhook subscription for completed and failed
+        runs (`run.completed`, `run.failed`). Returns the generated
+        `signingSecret` once. Each workspace may have at most 10 active
+        subscriptions.
+
+        `url` must use `https://`, be at most 2,048 characters, carry no
+        credentials or whitespace, and target a public host. Lusor stores and
+        returns the normalized URL verbatim and rejects duplicate normalized
+        URLs within the same workspace with HTTP 409 (`webhook_url_exists`).
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookCreateInput"
+      responses:
+        "201":
+          description: Webhook subscription created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookCreatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "`webhook_limit_reached` (at most 10 active webhook subscriptions per workspace) or `webhook_url_exists` (a subscription with this normalized URL already exists in this workspace)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: "`account_deleted`: the account has been deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "`db_error` or `secret_store_unconfigured`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: "`secret_store_unavailable`: retry shortly."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      operationId: listWebhooks
+      summary: List workspace run webhook subscriptions
+      description: |
+        Lists the workspace's webhook subscriptions, newest first, preserving
+        each subscription's exact normalized `url`. Signing secrets are never
+        returned after creation or rotation.
+      tags:
+        - Webhooks
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+      responses:
+        "200":
+          description: Workspace webhook subscriptions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookListResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/webhooks/signing-secret/rotate:
+    post:
+      operationId: rotateWorkspaceWebhookSigningSecret
+      summary: Initialize or rotate the workspace callbackUrl signing secret
+      description: |
+        Generates a new workspace-scoped signing secret (`whsec_...`) used to
+        sign per-run `callbackUrl` deliveries. Returns the new secret once.
+        When a secret already existed, it remains valid in `lusor-signature`
+        for a 24-hour overlap window (`previousSecretExpiresAt`).
+      tags:
+        - Webhooks
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+      responses:
+        "200":
+          description: Workspace signing secret rotated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceWebhookSigningSecretRotatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: "`account_deleted`: the account has been deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "`db_error` or `secret_store_unconfigured`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: "`secret_store_unavailable`: retry shortly."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/webhooks/{id}:
+    delete:
+      operationId: deleteWebhook
+      summary: Delete a run webhook subscription
+      description: |
+        Deletes the workspace-scoped webhook subscription and removes its
+        signing secret.
+      tags:
+        - Webhooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The webhook subscription id.
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+      responses:
+        "204":
+          description: Webhook subscription deleted
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      summary: Rotate a webhook subscription signing secret
+      description: |
+        Generates a new `whsec_...` signing secret for the subscription and
+        returns it once. The previous secret remains active for 24 hours so
+        receivers can verify both signatures during rollout.
+      tags:
+        - Webhooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The webhook subscription id.
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+      responses:
+        "200":
+          description: Subscription signing secret rotated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookSecretRotatedResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: "`account_deleted`: the account has been deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "`db_error` or `secret_store_unconfigured`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: "`secret_store_unavailable`: retry shortly."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/webhooks/{id}/test:
+    post:
+      operationId: testWebhook
+      summary: Send a synthetic signed test webhook
+      description: |
+        Sends one signed `webhook.test` payload in the exact run webhook
+        envelope shape to the subscription URL. Rate-limited to 5 requests per
+        minute, spends 0 credits, runs no phone, and does not change the
+        subscription's failure counters.
+      tags:
+        - Webhooks
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: The webhook subscription id.
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+      responses:
+        "200":
+          description: Synthetic test delivery outcome
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookTestResponse"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: "`account_deleted`: the account has been deleted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "`secret_store_unavailable`: retry shortly."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     ApiKey:
@@ -7801,6 +9297,46 @@ components:
         * A key that is not 1 to 255 visible ASCII characters returns `400
           invalid_idempotency_key`. Without the header, or with an empty
           one, nothing is deduplicated and every answered call is charged.
+
+        Keys are scoped to the workspace and the operation. If the key
+        cannot be recorded nothing runs and the response is `503
+        idempotency_unavailable`.
+    DataReadIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: "^[\\x21-\\x7E]+$"
+      description: |
+        Makes a retry of this data read safe from a second charge. Send a
+        fresh key (for example a UUID) per call and the same key when you
+        retry it.
+
+        * The first answered request with a key is charged and its result is
+          kept for 24 hours.
+        * A repeat with the same key and the same request returns that result
+          unchanged, without reading or charging again, with the header
+          `Idempotent-Replayed: true`.
+        * Definitive refusals and upstream failures (`400`, `401`, `402
+          credits_exhausted`, `403`, `404 not_found`, `429 rate_limited`,
+          `503 parse_error`, `503 tier2_required`, or `503
+          upstream_unavailable`) charge 0 credits and do not consume the key.
+        * Ambiguous settlement failures (`500 db_error` or a dropped
+          connection) leave the settlement outcome unknown because the debit
+          may have committed. Retry with the same `Idempotency-Key` to replay
+          any committed response without double-charging.
+        * A repeat while the first is still running returns `409
+          idempotency_key_in_use`; if the first never finished, `409
+          idempotency_outcome_unknown` (use a new key only after confirming
+          you want a fresh billable lookup).
+        * The same key with a different request returns `422
+          idempotency_key_reused`.
+        * A key that is not 1 to 255 visible ASCII characters returns `400
+          invalid_idempotency_key`. Without the header, nothing is
+          deduplicated and every answered call is charged.
 
         Keys are scoped to the workspace and the operation. If the key
         cannot be recorded nothing runs and the response is `503
@@ -9042,6 +10578,15 @@ components:
             `interact` turns.
         read:
           $ref: "#/components/schemas/ReadMode"
+        callbackUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     ReadMode:
       type: string
       enum:
@@ -9305,6 +10850,15 @@ components:
             hours). The run's own end always shortens it further, so this
             only ever makes a link expire sooner. A viewer link is a
             credential: hand out the shortest one that does the job.
+        callbackUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     ScrapeFormat:
       oneOf:
         - type: string
@@ -10636,6 +12190,15 @@ components:
           description: |
             Shortens the viewer link's life, in seconds (it is capped at six
             hours). The run's own end always shortens it further.
+        callbackUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            Optional HTTPS URL to receive a signed POST webhook when this run
+            completes or fails. Must use `https://`, contain no credentials or
+            whitespace, and target a public host. Signed with the workspace's
+            run webhook signing secret (`lusor-signature` header).
     CrawlScrapeOptions:
       type: object
       description: What each page returns.
@@ -10830,6 +12393,1987 @@ components:
           items:
             type: string
           description: Always empty. Firecrawl's field; an app has no robots.txt.
+    DataReadSource:
+      type: string
+      enum:
+        - apple_app_store
+        - google_play
+        - google_maps
+        - google_shopping
+        - youtube
+        - tiktok
+        - x
+        - instagram
+        - amazon
+    DataReadTier:
+      type: string
+      enum:
+        - tier1_http
+        - tier2_stealth_cdp
+    DataReadPlatformPreference:
+      type: string
+      enum:
+        - auto
+        - ios
+        - android
+      default: auto
+      description: Preferred mobile browser platform for Tier 2 stealth reads. `auto` routes to an idle Cloud iPhone Safari session and overflows to Cloud Android when busy.
+    DataReadBrowserPlatform:
+      type: string
+      enum:
+        - ios
+        - android
+      description: Mobile browser platform that served a Tier 2 stealth read.
+    DataAppStoreSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Search keywords for the Apple App Store.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Maximum number of matching apps to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AppStoreAppSummary:
+      type: object
+      required:
+        - appId
+        - trackId
+        - bundleId
+        - name
+        - developer
+        - developerId
+        - category
+        - rating
+        - ratingCount
+        - price
+        - formattedPrice
+        - currency
+        - version
+        - iconUrl
+        - releaseDate
+        - currentVersionReleaseDate
+        - contentRating
+        - appUrl
+        - webUrl
+      properties:
+        appId: { type: string }
+        trackId: { type: integer }
+        bundleId: { type: string }
+        name: { type: string }
+        developer: { type: string }
+        developerId: { type: [integer, "null"] }
+        category: { type: [string, "null"] }
+        rating: { type: [number, "null"] }
+        ratingCount: { type: [integer, "null"] }
+        price: { type: number }
+        formattedPrice: { type: string }
+        currency: { type: [string, "null"] }
+        version: { type: [string, "null"] }
+        iconUrl: { type: [string, "null"] }
+        releaseDate: { type: [string, "null"] }
+        currentVersionReleaseDate: { type: [string, "null"] }
+        contentRating: { type: [string, "null"] }
+        appUrl: { type: string }
+        webUrl: { type: string }
+    AppStoreSearchData:
+      type: object
+      required: [query, country, count, apps]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        count: { type: integer }
+        apps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppStoreAppSummary"
+    DataAppStoreSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AppStoreSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAppStoreAppInput:
+      type: object
+      description: Provide either `appId` or `bundleId`.
+      anyOf:
+        - required: [appId]
+        - required: [bundleId]
+      properties:
+        appId:
+          type: string
+          pattern: "^\\d{5,20}$"
+          description: Numeric Apple App Store track ID (for example `"324684580"`).
+        bundleId:
+          type: string
+          description: Apple bundle identifier (for example `"com.spotify.client"`).
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AppStoreAppDetail:
+      type: object
+      required:
+        - appId
+        - trackId
+        - bundleId
+        - name
+        - developer
+        - developerId
+        - category
+        - rating
+        - ratingCount
+        - price
+        - formattedPrice
+        - currency
+        - version
+        - iconUrl
+        - releaseDate
+        - currentVersionReleaseDate
+        - contentRating
+        - appUrl
+        - webUrl
+        - description
+        - releaseNotes
+        - genres
+        - screenshots
+        - fileSizeBytes
+        - minimumOsVersion
+        - sellerUrl
+        - languages
+      properties:
+        appId: { type: string }
+        trackId: { type: integer }
+        bundleId: { type: string }
+        name: { type: string }
+        developer: { type: string }
+        developerId: { type: [integer, "null"] }
+        category: { type: [string, "null"] }
+        rating: { type: [number, "null"] }
+        ratingCount: { type: [integer, "null"] }
+        price: { type: number }
+        formattedPrice: { type: string }
+        currency: { type: [string, "null"] }
+        version: { type: [string, "null"] }
+        iconUrl: { type: [string, "null"] }
+        releaseDate: { type: [string, "null"] }
+        currentVersionReleaseDate: { type: [string, "null"] }
+        contentRating: { type: [string, "null"] }
+        appUrl: { type: string }
+        webUrl: { type: string }
+        description: { type: [string, "null"] }
+        releaseNotes: { type: [string, "null"] }
+        genres:
+          type: array
+          items: { type: string }
+        screenshots:
+          type: array
+          items: { type: string }
+        fileSizeBytes: { type: [integer, "null"] }
+        minimumOsVersion: { type: [string, "null"] }
+        sellerUrl: { type: [string, "null"] }
+        languages:
+          type: array
+          items: { type: string }
+    DataAppStoreAppResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AppStoreAppDetail"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAppStoreChartsInput:
+      type: object
+      properties:
+        chart:
+          type: string
+          enum: [top-free, top-paid]
+          default: top-free
+          description: App Store chart list to read.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+          description: Maximum number of chart entries to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AppStoreChartEntry:
+      type: object
+      required: [rank, appId, name, developer, iconUrl, genres, releaseDate, webUrl]
+      properties:
+        rank: { type: integer }
+        appId: { type: string }
+        name: { type: string }
+        developer: { type: string }
+        iconUrl: { type: [string, "null"] }
+        genres:
+          type: array
+          items: { type: string }
+        releaseDate: { type: [string, "null"] }
+        webUrl: { type: string }
+    AppStoreChartsData:
+      type: object
+      required: [country, chart, updatedAt, count, apps]
+      properties:
+        country: { type: string }
+        chart:
+          type: string
+          enum: [top-free, top-paid]
+        updatedAt: { type: [string, "null"] }
+        count: { type: integer }
+        apps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppStoreChartEntry"
+    DataAppStoreChartsResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AppStoreChartsData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAppStoreReviewsInput:
+      type: object
+      description: Provide either `appId` or `bundleId`.
+      anyOf:
+        - required: [appId]
+        - required: [bundleId]
+      properties:
+        appId:
+          type: string
+          pattern: "^\\d{5,20}$"
+          description: Numeric Apple App Store track ID.
+        bundleId:
+          type: string
+          description: Apple bundle identifier.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        sort:
+          type: string
+          enum: [mostRecent, mostHelpful]
+          default: mostRecent
+          description: Review sort order.
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 1
+          description: 1-based review feed page.
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Optional star rating filter (1 to 5).
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 25
+          description: Maximum number of reviews to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AppStoreReview:
+      type: object
+      required: [id, author, rating, title, body, version, voteSum, voteCount, updatedAt]
+      properties:
+        id: { type: string }
+        author: { type: string }
+        rating: { type: integer }
+        title: { type: string }
+        body: { type: string }
+        version: { type: [string, "null"] }
+        voteSum: { type: [integer, "null"] }
+        voteCount: { type: [integer, "null"] }
+        updatedAt: { type: [string, "null"] }
+    AppStoreReviewsData:
+      type: object
+      required: [appId, country, sort, page, count, reviews]
+      properties:
+        appId: { type: string }
+        country: { type: string }
+        sort:
+          type: string
+          enum: [mostRecent, mostHelpful]
+        page: { type: integer }
+        count: { type: integer }
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/AppStoreReview"
+    DataAppStoreReviewsResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AppStoreReviewsData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataPlayStoreSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Search keywords for Google Play Store.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code (for example `"en"` or `"en-us"`).
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Maximum number of matching apps to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    GooglePlayAppSummary:
+      type: object
+      required:
+        - packageId
+        - name
+        - developer
+        - category
+        - rating
+        - price
+        - formattedPrice
+        - currency
+        - free
+        - iconUrl
+        - summary
+        - appUrl
+        - webUrl
+      properties:
+        packageId: { type: string }
+        name: { type: string }
+        developer: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        rating: { type: [number, "null"] }
+        price: { type: number }
+        formattedPrice: { type: string }
+        currency: { type: [string, "null"] }
+        free: { type: boolean }
+        iconUrl: { type: [string, "null"] }
+        summary: { type: [string, "null"] }
+        appUrl: { type: string }
+        webUrl: { type: string }
+    GooglePlaySearchData:
+      type: object
+      required: [query, country, lang, count, apps]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        lang: { type: string }
+        count: { type: integer }
+        apps:
+          type: array
+          items:
+            $ref: "#/components/schemas/GooglePlayAppSummary"
+    DataPlayStoreSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/GooglePlaySearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataPlayStoreAppInput:
+      type: object
+      required: [packageId]
+      properties:
+        packageId:
+          type: string
+          description: Android package identifier (for example `"com.spotify.music"`).
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    GooglePlayAppDetail:
+      type: object
+      required:
+        - packageId
+        - name
+        - developer
+        - category
+        - rating
+        - price
+        - formattedPrice
+        - currency
+        - free
+        - iconUrl
+        - summary
+        - appUrl
+        - webUrl
+        - developerId
+        - developerEmail
+        - developerWebsite
+        - ratingText
+        - ratingsCount
+        - reviewsCount
+        - installs
+        - minInstalls
+        - containsAds
+        - offersIap
+        - iapRange
+        - contentRating
+        - headerImageUrl
+        - screenshots
+        - description
+        - recentChanges
+        - version
+        - updatedAt
+        - releasedAt
+      properties:
+        packageId: { type: string }
+        name: { type: string }
+        developer: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        rating: { type: [number, "null"] }
+        price: { type: number }
+        formattedPrice: { type: string }
+        currency: { type: [string, "null"] }
+        free: { type: boolean }
+        iconUrl: { type: [string, "null"] }
+        summary: { type: [string, "null"] }
+        appUrl: { type: string }
+        webUrl: { type: string }
+        developerId: { type: [string, "null"] }
+        developerEmail: { type: [string, "null"] }
+        developerWebsite: { type: [string, "null"] }
+        ratingText: { type: [string, "null"] }
+        ratingsCount: { type: [integer, "null"] }
+        reviewsCount: { type: [integer, "null"] }
+        installs: { type: [string, "null"] }
+        minInstalls: { type: [integer, "null"] }
+        containsAds: { type: boolean }
+        offersIap: { type: boolean }
+        iapRange: { type: [string, "null"] }
+        contentRating: { type: [string, "null"] }
+        headerImageUrl: { type: [string, "null"] }
+        screenshots:
+          type: array
+          items: { type: string }
+        description: { type: [string, "null"] }
+        recentChanges: { type: [string, "null"] }
+        version: { type: [string, "null"] }
+        updatedAt: { type: [string, "null"] }
+        releasedAt: { type: [string, "null"] }
+    DataPlayStoreAppResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/GooglePlayAppDetail"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataPlayStoreReviewsInput:
+      type: object
+      required: [packageId]
+      properties:
+        packageId:
+          type: string
+          description: Android package identifier (for example `"com.spotify.music"`).
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code.
+        sort:
+          type: string
+          enum: [relevant, newest, rating]
+          default: newest
+          description: Review sort order.
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          description: Optional star rating filter (1 to 5).
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+          description: Maximum number of reviews to return.
+        cursor:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Pagination cursor from a previous response's `nextCursor`.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    GooglePlayReviewReply:
+      type: object
+      required: [body, createdAt]
+      properties:
+        body: { type: string }
+        createdAt: { type: [string, "null"] }
+    GooglePlayReview:
+      type: object
+      required: [id, author, avatarUrl, rating, body, thumbsUpCount, version, createdAt, reply]
+      properties:
+        id: { type: string }
+        author: { type: string }
+        avatarUrl: { type: [string, "null"] }
+        rating: { type: integer }
+        body: { type: string }
+        thumbsUpCount: { type: integer }
+        version: { type: [string, "null"] }
+        createdAt: { type: [string, "null"] }
+        reply:
+          oneOf:
+            - $ref: "#/components/schemas/GooglePlayReviewReply"
+            - type: "null"
+    GooglePlayReviewsData:
+      type: object
+      required: [packageId, country, lang, sort, count, nextCursor, reviews]
+      properties:
+        packageId: { type: string }
+        country: { type: string }
+        lang: { type: string }
+        sort:
+          type: string
+          enum: [relevant, newest, rating]
+        count: { type: integer }
+        nextCursor: { type: [string, "null"] }
+        reviews:
+          type: array
+          items:
+            $ref: "#/components/schemas/GooglePlayReview"
+    DataPlayStoreReviewsResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/GooglePlayReviewsData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataGoogleMapsSearchInput:
+      type: object
+      required: [query]
+      description: Provide `lat` and `lng` together, or omit both.
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Place or business search query.
+        location:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Optional city, neighborhood, or postal code appended to the search.
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+          description: Optional viewport latitude (must be sent with `lng`).
+        lng:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: Optional viewport longitude (must be sent with `lat`).
+        zoomMeters:
+          type: integer
+          minimum: 500
+          maximum: 5000000
+          description: Optional viewport altitude in meters when `lat` and `lng` are provided.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 10
+          description: Maximum number of places to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    GoogleMapsPlace:
+      type: object
+      required:
+        - name
+        - rating
+        - reviewCount
+        - address
+        - category
+        - categories
+        - lat
+        - lng
+        - phone
+        - website
+        - placeId
+        - cid
+        - priceLevel
+        - mapsUrl
+        - webUrl
+        - appUrl
+      properties:
+        name: { type: string }
+        rating: { type: [number, "null"] }
+        reviewCount: { type: [integer, "null"] }
+        address: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        categories:
+          type: array
+          items: { type: string }
+        lat: { type: [number, "null"] }
+        lng: { type: [number, "null"] }
+        phone: { type: [string, "null"] }
+        website: { type: [string, "null"] }
+        placeId: { type: [string, "null"] }
+        cid: { type: [string, "null"] }
+        priceLevel: { type: [string, "null"] }
+        mapsUrl: { type: string }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    GoogleMapsSearchData:
+      type: object
+      required: [query, country, lang, count, places]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        lang: { type: string }
+        count: { type: integer }
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoogleMapsPlace"
+    DataGoogleMapsSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/GoogleMapsSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataYoutubeSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: YouTube search query.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 15
+          description: Maximum number of videos to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    YoutubeSearchItem:
+      type: object
+      required:
+        - videoId
+        - title
+        - channelName
+        - channelId
+        - channelHandle
+        - viewsText
+        - duration
+        - publishedText
+        - descriptionSnippet
+        - thumbnailUrl
+        - webUrl
+        - appUrl
+      properties:
+        videoId: { type: string }
+        title: { type: string }
+        channelName: { type: [string, "null"] }
+        channelId: { type: [string, "null"] }
+        channelHandle: { type: [string, "null"] }
+        viewsText: { type: [string, "null"] }
+        duration: { type: [string, "null"] }
+        publishedText: { type: [string, "null"] }
+        descriptionSnippet: { type: [string, "null"] }
+        thumbnailUrl: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    YoutubeSearchData:
+      type: object
+      required: [query, country, lang, count, videos]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        lang: { type: string }
+        count: { type: integer }
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/YoutubeSearchItem"
+    DataYoutubeSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/YoutubeSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataYoutubeVideoInput:
+      type: object
+      required: [videoId]
+      properties:
+        videoId:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: YouTube 11-character video ID or watch/shorts/youtu.be URL.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        lang:
+          type: string
+          default: en
+          description: ISO language code.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    YoutubeVideoData:
+      type: object
+      required:
+        - videoId
+        - title
+        - author
+        - channelId
+        - lengthSeconds
+        - viewCount
+        - isLive
+        - isShortsEligible
+        - keywords
+        - shortDescription
+        - publishDate
+        - uploadDate
+        - category
+        - thumbnailUrl
+        - captionLanguages
+        - playabilityStatus
+        - webUrl
+        - appUrl
+      properties:
+        videoId: { type: string }
+        title: { type: string }
+        author: { type: [string, "null"] }
+        channelId: { type: [string, "null"] }
+        lengthSeconds: { type: [integer, "null"] }
+        viewCount: { type: [integer, "null"] }
+        isLive: { type: boolean }
+        isShortsEligible: { type: boolean }
+        keywords:
+          type: array
+          items: { type: string }
+        shortDescription: { type: string }
+        publishDate: { type: [string, "null"] }
+        uploadDate: { type: [string, "null"] }
+        category: { type: [string, "null"] }
+        thumbnailUrl: { type: [string, "null"] }
+        captionLanguages:
+          type: array
+          items: { type: string }
+        playabilityStatus: { type: string }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataYoutubeVideoResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/YoutubeVideoData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataYoutubeChannelInput:
+      type: object
+      required: [channel]
+      properties:
+        channel:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: YouTube `@handle`, channel ID (`UC...`), or channel URL.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    YoutubeChannelData:
+      type: object
+      required:
+        - channelId
+        - handle
+        - title
+        - description
+        - subscriberText
+        - videoCountText
+        - avatarUrl
+        - bannerUrl
+        - keywords
+        - isFamilySafe
+        - rssUrl
+        - webUrl
+        - appUrl
+      properties:
+        channelId: { type: [string, "null"] }
+        handle: { type: [string, "null"] }
+        title: { type: string }
+        description: { type: [string, "null"] }
+        subscriberText: { type: [string, "null"] }
+        videoCountText: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"] }
+        bannerUrl: { type: [string, "null"] }
+        keywords:
+          type: array
+          items: { type: string }
+        isFamilySafe: { type: [boolean, "null"] }
+        rssUrl: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataYoutubeChannelResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/YoutubeChannelData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataYoutubeCommentsInput:
+      type: object
+      required: [videoId]
+      properties:
+        videoId:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: YouTube 11-character video ID or URL.
+        sort:
+          type: string
+          enum: [top, newest]
+          default: top
+          description: Comment sort order.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Maximum number of comments to return.
+        cursor:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Pagination cursor from a previous response's `nextCursor`.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    YoutubeComment:
+      type: object
+      required:
+        - id
+        - author
+        - authorChannelId
+        - text
+        - likesText
+        - replyCountText
+        - publishedText
+        - isPinned
+      properties:
+        id: { type: string }
+        author: { type: string }
+        authorChannelId: { type: [string, "null"] }
+        text: { type: string }
+        likesText: { type: [string, "null"] }
+        replyCountText: { type: [string, "null"] }
+        publishedText: { type: [string, "null"] }
+        isPinned: { type: boolean }
+    YoutubeCommentsData:
+      type: object
+      required: [videoId, sort, count, nextCursor, comments]
+      properties:
+        videoId: { type: string }
+        sort:
+          type: string
+          enum: [top, newest]
+        count: { type: integer }
+        nextCursor: { type: [string, "null"] }
+        comments:
+          type: array
+          items:
+            $ref: "#/components/schemas/YoutubeComment"
+    DataYoutubeCommentsResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/YoutubeCommentsData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataYoutubeTranscriptInput:
+      type: object
+      required: [videoId]
+      properties:
+        videoId:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: YouTube 11-character video ID or URL.
+        language:
+          type: string
+          pattern: "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?$"
+          description: Preferred ISO caption language code (for example `"en"`).
+        preferManual:
+          type: boolean
+          default: true
+          description: Prefer manual captions over auto-generated captions when both exist.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    YoutubeTranscriptSegment:
+      type: object
+      required: [startMs, durationMs, text]
+      properties:
+        startMs: { type: integer }
+        durationMs: { type: integer }
+        text: { type: string }
+    YoutubeTranscriptData:
+      type: object
+      required:
+        - videoId
+        - language
+        - languageName
+        - isAutoGenerated
+        - availableLanguages
+        - fullText
+        - segments
+        - webUrl
+        - appUrl
+      properties:
+        videoId: { type: string }
+        language: { type: string }
+        languageName: { type: [string, "null"] }
+        isAutoGenerated: { type: boolean }
+        availableLanguages:
+          type: array
+          items: { type: string }
+        fullText: { type: string }
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/YoutubeTranscriptSegment"
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataYoutubeTranscriptResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/YoutubeTranscriptData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataTiktokProfileInput:
+      type: object
+      required: [handle]
+      properties:
+        handle:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: TikTok handle (with or without `@`) or profile URL.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    TiktokProfileData:
+      type: object
+      required:
+        - id
+        - uniqueId
+        - nickname
+        - bio
+        - verified
+        - privateAccount
+        - avatarUrl
+        - followerCount
+        - followingCount
+        - heartCount
+        - videoCount
+        - region
+        - bioLink
+        - webUrl
+        - appUrl
+      properties:
+        id: { type: string }
+        uniqueId: { type: string }
+        nickname: { type: string }
+        bio: { type: string }
+        verified: { type: boolean }
+        privateAccount: { type: boolean }
+        avatarUrl: { type: [string, "null"] }
+        followerCount: { type: [integer, "null"] }
+        followingCount: { type: [integer, "null"] }
+        heartCount: { type: [integer, "null"] }
+        videoCount: { type: [integer, "null"] }
+        region: { type: [string, "null"] }
+        bioLink: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataTiktokProfileResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/TiktokProfileData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataTiktokVideoInput:
+      type: object
+      description: Provide either `url` or `videoId`.
+      anyOf:
+        - required: [url]
+        - required: [videoId]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Public `https://` TikTok video URL on an allowed TikTok host (`www.tiktok.com`, `tiktok.com`, `m.tiktok.com`, `vm.tiktok.com`, `vt.tiktok.com`) whose path contains a numeric video ID (for example `https://www.tiktok.com/@handle/video/1234567890` or `/video/1234567890`). Opaque short share links without a numeric video ID in the path (such as `https://vm.tiktok.com/<code>`) are not expanded and return 400; pass `videoId` directly when known.
+        videoId:
+          type: string
+          pattern: "^\\d{10,25}$"
+          description: Numeric TikTok video ID.
+        handle:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Optional creator handle when passing `videoId`.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    TiktokVideoAuthor:
+      type: object
+      required: [id, uniqueId, nickname, verified, avatarUrl]
+      properties:
+        id: { type: [string, "null"] }
+        uniqueId: { type: [string, "null"] }
+        nickname: { type: [string, "null"] }
+        verified: { type: [boolean, "null"] }
+        avatarUrl: { type: [string, "null"] }
+    TiktokVideoStats:
+      type: object
+      required: [playCount, likeCount, commentCount, shareCount, bookmarkCount]
+      properties:
+        playCount: { type: [integer, "null"] }
+        likeCount: { type: [integer, "null"] }
+        commentCount: { type: [integer, "null"] }
+        shareCount: { type: [integer, "null"] }
+        bookmarkCount: { type: [integer, "null"] }
+    TiktokVideoMusic:
+      type: object
+      required: [id, title, author]
+      properties:
+        id: { type: [string, "null"] }
+        title: { type: [string, "null"] }
+        author: { type: [string, "null"] }
+    TiktokVideoData:
+      type: object
+      required:
+        - videoId
+        - description
+        - createdAt
+        - durationSeconds
+        - author
+        - stats
+        - music
+        - hashtags
+        - coverUrl
+        - sourceMode
+        - webUrl
+        - appUrl
+      properties:
+        videoId: { type: string }
+        description: { type: string }
+        createdAt: { type: [string, "null"] }
+        durationSeconds: { type: [integer, "null"] }
+        author:
+          $ref: "#/components/schemas/TiktokVideoAuthor"
+        stats:
+          $ref: "#/components/schemas/TiktokVideoStats"
+        music:
+          oneOf:
+            - $ref: "#/components/schemas/TiktokVideoMusic"
+            - type: "null"
+        hashtags:
+          type: array
+          items: { type: string }
+        coverUrl: { type: [string, "null"] }
+        sourceMode:
+          type: string
+          enum: [hydration, oembed]
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataTiktokVideoResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/TiktokVideoData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAmazonProductInput:
+      type: object
+      required: [asin]
+      properties:
+        asin:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Amazon 10-character ASIN or product URL.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`us`, `uk`, `gb`, `ca`, `de`, `fr`, `es`, `it`, `jp`, `in`, `au`).
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AmazonProductData:
+      type: object
+      required:
+        - asin
+        - country
+        - title
+        - brand
+        - price
+        - priceText
+        - currency
+        - rating
+        - reviewCount
+        - availability
+        - features
+        - imageUrl
+        - breadcrumbs
+        - webUrl
+        - appUrl
+      properties:
+        asin: { type: string }
+        country: { type: string }
+        title: { type: string }
+        brand: { type: [string, "null"] }
+        price: { type: [number, "null"] }
+        priceText: { type: [string, "null"] }
+        currency: { type: string }
+        rating: { type: [number, "null"] }
+        reviewCount: { type: [integer, "null"] }
+        availability: { type: [string, "null"] }
+        features:
+          type: array
+          items: { type: string }
+        imageUrl: { type: [string, "null"] }
+        breadcrumbs:
+          type: array
+          items: { type: string }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataAmazonProductResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AmazonProductData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAmazonSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Amazon product search query.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`us`, `uk`, `gb`, `ca`, `de`, `fr`, `es`, `it`, `jp`, `in`, `au`).
+        page:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 1
+          description: 1-based results page.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 48
+          default: 20
+          description: Maximum number of matching products to return.
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    AmazonSearchItem:
+      type: object
+      required:
+        - asin
+        - title
+        - price
+        - priceText
+        - currency
+        - rating
+        - reviewCount
+        - imageUrl
+        - isSponsored
+        - webUrl
+        - appUrl
+      properties:
+        asin: { type: string }
+        title: { type: string }
+        price: { type: [number, "null"] }
+        priceText: { type: [string, "null"] }
+        currency: { type: string }
+        rating: { type: [number, "null"] }
+        reviewCount: { type: [integer, "null"] }
+        imageUrl: { type: [string, "null"] }
+        isSponsored: { type: boolean }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    AmazonSearchData:
+      type: object
+      required: [query, country, page, count, products]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        page: { type: integer }
+        count: { type: integer }
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/AmazonSearchItem"
+    DataAmazonSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/AmazonSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataGoogleShoppingSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Google Shopping product search query.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 40
+          default: 20
+          description: Maximum number of matching products to return.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    GoogleShoppingProduct:
+      type: object
+      required:
+        - title
+        - price
+        - priceText
+        - currency
+        - merchant
+        - rating
+        - reviewCount
+        - imageUrl
+        - webUrl
+        - appUrl
+      properties:
+        title: { type: string }
+        price: { type: [number, "null"] }
+        priceText: { type: [string, "null"] }
+        currency: { type: [string, "null"] }
+        merchant: { type: [string, "null"] }
+        rating: { type: [number, "null"] }
+        reviewCount: { type: [integer, "null"] }
+        imageUrl: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    GoogleShoppingSearchData:
+      type: object
+      required: [query, country, count, products]
+      properties:
+        query: { type: string }
+        country: { type: string }
+        count: { type: integer }
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/GoogleShoppingProduct"
+    DataGoogleShoppingSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/GoogleShoppingSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataTiktokSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: TikTok keyword or hashtag search query.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 40
+          default: 20
+          description: Maximum number of matching videos to return.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    TiktokSearchMusic:
+      type: object
+      required: [title, author]
+      properties:
+        title: { type: [string, "null"] }
+        author: { type: [string, "null"] }
+    TiktokSearchItem:
+      type: object
+      required:
+        - videoId
+        - caption
+        - durationSeconds
+        - hashtags
+        - music
+        - authorHandle
+        - authorNickname
+        - authorAvatarUrl
+        - authorFollowers
+        - stats
+        - coverUrl
+        - playUrl
+        - createdAt
+        - webUrl
+        - appUrl
+      properties:
+        videoId: { type: string }
+        caption: { type: string }
+        durationSeconds: { type: [integer, "null"] }
+        hashtags:
+          type: array
+          items: { type: string }
+        music:
+          oneOf:
+            - $ref: "#/components/schemas/TiktokSearchMusic"
+            - type: "null"
+        authorHandle: { type: [string, "null"] }
+        authorNickname: { type: [string, "null"] }
+        authorAvatarUrl: { type: [string, "null"] }
+        authorFollowers: { type: [integer, "null"] }
+        stats:
+          $ref: "#/components/schemas/TiktokVideoStats"
+        coverUrl: { type: [string, "null"] }
+        playUrl: { type: [string, "null"] }
+        createdAt: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    TiktokSearchData:
+      type: object
+      required: [query, count, videos]
+      properties:
+        query: { type: string }
+        count: { type: integer }
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TiktokSearchItem"
+    DataTiktokSearchResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/TiktokSearchData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataXProfileInput:
+      type: object
+      required: [handle]
+      properties:
+        handle:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Public X handle (with or without leading `@`) or `https://x.com/<handle>` profile URL.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 25
+          default: 10
+          description: Maximum number of recent posts to return.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    XProfilePost:
+      type: object
+      required:
+        - postId
+        - text
+        - createdAt
+        - relativeTime
+        - isPinned
+        - likes
+        - reposts
+        - replies
+        - bookmarks
+        - views
+        - webUrl
+        - appUrl
+      properties:
+        postId: { type: [string, "null"] }
+        text: { type: string }
+        createdAt: { type: [string, "null"] }
+        relativeTime: { type: [string, "null"] }
+        isPinned: { type: boolean }
+        likes: { type: [integer, "null"] }
+        reposts: { type: [integer, "null"] }
+        replies: { type: [integer, "null"] }
+        bookmarks: { type: [integer, "null"] }
+        views: { type: [integer, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    XProfileData:
+      type: object
+      required:
+        - handle
+        - displayName
+        - bio
+        - followers
+        - following
+        - postsCount
+        - verified
+        - joined
+        - avatarUrl
+        - recentPosts
+        - webUrl
+        - appUrl
+      properties:
+        handle: { type: string }
+        displayName: { type: string }
+        bio: { type: string }
+        followers: { type: [integer, "null"] }
+        following: { type: [integer, "null"] }
+        postsCount: { type: [integer, "null"] }
+        verified: { type: boolean }
+        joined: { type: [string, "null"] }
+        avatarUrl: { type: [string, "null"] }
+        recentPosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/XProfilePost"
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataXProfileResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/XProfileData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataInstagramProfileInput:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Public Instagram username (with or without leading `@`) or `https://www.instagram.com/<username>` profile URL.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 24
+          default: 12
+          description: Maximum number of recent grid posts to return.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    InstagramProfilePost:
+      type: object
+      required:
+        - shortcode
+        - caption
+        - mediaType
+        - imageUrl
+        - webUrl
+        - appUrl
+      properties:
+        shortcode: { type: [string, "null"] }
+        caption: { type: [string, "null"] }
+        mediaType:
+          type: string
+          enum: [video, carousel, image, unknown]
+        imageUrl: { type: [string, "null"] }
+        webUrl: { type: string }
+        appUrl: { type: string }
+    InstagramProfileData:
+      type: object
+      required:
+        - username
+        - displayName
+        - bio
+        - followers
+        - following
+        - postsCount
+        - verified
+        - avatarUrl
+        - recentPosts
+        - webUrl
+        - appUrl
+      properties:
+        username: { type: string }
+        displayName: { type: string }
+        bio: { type: string }
+        followers: { type: [integer, "null"] }
+        following: { type: [integer, "null"] }
+        postsCount: { type: [integer, "null"] }
+        verified: { type: boolean }
+        avatarUrl: { type: [string, "null"] }
+        recentPosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstagramProfilePost"
+        webUrl: { type: string }
+        appUrl: { type: string }
+    DataInstagramProfileResponse:
+      type: object
+      required: [data, cached, tier, source, fetchedAt, creditsUsed]
+      properties:
+        data:
+          $ref: "#/components/schemas/InstagramProfileData"
+        cached: { type: boolean }
+        tier:
+          $ref: "#/components/schemas/DataReadTier"
+        source:
+          $ref: "#/components/schemas/DataReadSource"
+        fetchedAt:
+          type: string
+          format: date-time
+        platform:
+          $ref: "#/components/schemas/DataReadBrowserPlatform"
+        warnings:
+          type: array
+          items: { type: string }
+        creditsUsed:
+          type: integer
+          minimum: 1
+    DataAmazonStealthProductInput:
+      type: object
+      required: [asin]
+      properties:
+        asin:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Amazon 10-character ASIN or product URL.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`us`, `uk`, `gb`, `ca`, `de`, `fr`, `es`, `it`, `jp`, `in`, `au`).
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
+    DataAmazonStealthSearchInput:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Amazon product search query.
+        country:
+          type: string
+          pattern: "^[a-zA-Z]{2}$"
+          default: us
+          description: Two-letter ISO country code (`us`, `uk`, `gb`, `ca`, `de`, `fr`, `es`, `it`, `jp`, `in`, `au`).
+        page:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 1
+          description: 1-based results page.
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 48
+          default: 20
+          description: Maximum number of matching products to return.
+        platform:
+          $ref: "#/components/schemas/DataReadPlatformPreference"
+        workspaceId:
+          type: string
+          format: uuid
+          description: Optional workspace UUID for credentials that can access multiple workspaces.
     ScrapeTaskStatus:
       type: object
       required:
@@ -11446,6 +14990,51 @@ components:
         updatedAt:
           type: string
           format: date-time
+    DevicePrepaidBilling:
+      type: object
+      required:
+        - status
+        - period
+        - currentPeriodEnd
+        - pausedAt
+        - graceEndsAt
+        - canRenew
+      properties:
+        status:
+          type: string
+          enum:
+            - provisioning
+            - active
+            - paused_grace
+            - releasing
+            - released
+            - manual_hold
+          description: Current fixed-term prepaid billing state of the phone.
+        period:
+          type: string
+          enum:
+            - monthly
+            - annual
+          description: Prepaid billing term length.
+        currentPeriodEnd:
+          type: string
+          format: date-time
+          description: When the current prepaid term ends.
+        pausedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the phone entered paused grace after term expiry; null while active or before grace.
+        graceEndsAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: Deadline at the end of the 7-day paused grace window before the phone is released; null when not in grace.
+        canRenew:
+          type: boolean
+          description: Whether the phone can currently be renewed for another prepaid term.
     Device:
       type: object
       required:
@@ -11518,6 +15107,9 @@ components:
             - "null"
           format: date-time
           description: When the pre-deletion pause warning email was sent for a paused pay-as-you-go phone; null if not sent.
+        prepaidBilling:
+          $ref: "#/components/schemas/DevicePrepaidBilling"
+          description: Fixed-term prepaid billing state; omitted on subscription, pay-as-you-go, and own devices.
         pairedAt:
           type: string
           format: date-time
@@ -12756,7 +16348,9 @@ components:
         `refund_pending`, and a new IP `rotate_cooldown` (60 seconds
         between changes). Any authenticated request
         can also get `rate_limit_exceeded` when the API's request rate limit
-        is exceeded; it comes with a `Retry-After` header in seconds.
+        is exceeded; it comes with a `Retry-After` header in seconds. A
+        `/v1/data/*` lookup can also answer `rate_limited` when the target
+        data source temporarily rate-limits the request (no credits charged).
       required:
         - error
       properties:
@@ -12769,12 +16363,16 @@ components:
             - refund_pending
             - rotate_cooldown
             - rate_limit_exceeded
+            - rate_limited
         currentSessionId:
           type:
             - string
             - "null"
         message:
           type: string
+        details:
+          type: object
+          additionalProperties: true
     DeviceDeployPreviewInput:
       type: object
       additionalProperties: false
@@ -14670,6 +18268,197 @@ components:
               type: string
               format: uuid
               description: The agent running the install.
+    WebhookEventType:
+      type: string
+      enum:
+        - run.completed
+        - run.failed
+      description: Terminal run event type delivered to a webhook subscription.
+    WebhookRunKind:
+      type: string
+      enum:
+        - agent
+        - crawl
+        - scrape
+        - search
+      description: Run endpoint kind matched by a webhook subscription.
+    WebhookCreateInput:
+      type: object
+      required:
+        - url
+        - events
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Public HTTPS destination URL without credentials or whitespace.
+        events:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/WebhookEventType"
+          description: Non-empty list of run events to deliver.
+        kinds:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/WebhookRunKind"
+          description: Optional run kinds filter. Defaults to all four kinds (`agent`, `crawl`, `scrape`, `search`).
+        workspaceId:
+          type: string
+          format: uuid
+          description: Workspace scope for a credential that can reach several. A workspace-bound API key may omit it.
+    WebhookSubscription:
+      type: object
+      required:
+        - id
+        - url
+        - events
+        - kinds
+        - active
+        - consecutiveFailures
+        - disabledAt
+        - lastError
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Exact normalized HTTPS destination URL stored for this subscription.
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookEventType"
+        kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookRunKind"
+        active:
+          type: boolean
+        consecutiveFailures:
+          type: integer
+          minimum: 0
+        disabledAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        lastError:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WebhookCreatedResponse:
+      type: object
+      required:
+        - data
+        - signingSecret
+      properties:
+        data:
+          $ref: "#/components/schemas/WebhookSubscription"
+        signingSecret:
+          type: string
+          description: One-time HMAC-SHA256 signing secret (`whsec_...`). Store it immediately; it is not returned again.
+    WebhookListResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookSubscription"
+    WebhookSecretRotated:
+      type: object
+      required:
+        - id
+        - previousSecretExpiresAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        previousSecretExpiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the previous signing secret stops being included in `lusor-signature` (24-hour overlap window).
+    WebhookSecretRotatedResponse:
+      type: object
+      required:
+        - data
+        - signingSecret
+      properties:
+        data:
+          $ref: "#/components/schemas/WebhookSecretRotated"
+        signingSecret:
+          type: string
+          description: New one-time HMAC-SHA256 signing secret (`whsec_...`).
+    WorkspaceWebhookSigningSecretRotated:
+      type: object
+      required:
+        - workspaceId
+        - previousSecretExpiresAt
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        previousSecretExpiresAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the previous workspace signing secret stops being included in `lusor-signature` (24-hour overlap window).
+    WorkspaceWebhookSigningSecretRotatedResponse:
+      type: object
+      required:
+        - data
+        - signingSecret
+      properties:
+        data:
+          $ref: "#/components/schemas/WorkspaceWebhookSigningSecretRotated"
+        signingSecret:
+          type: string
+          description: New one-time workspace HMAC-SHA256 signing secret (`whsec_...`) for per-run `callbackUrl` deliveries.
+    WebhookTestDelivery:
+      type: object
+      required:
+        - delivered
+        - eventId
+        - httpStatus
+        - error
+      properties:
+        delivered:
+          type: boolean
+        eventId:
+          type: string
+        httpStatus:
+          type:
+            - integer
+            - "null"
+        error:
+          type:
+            - string
+            - "null"
+    WebhookTestResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/WebhookTestDelivery"
   responses:
     RateLimited:
       description: "`rate_limit_exceeded`: the caller or its account sent too many requests. Nothing was done. Retry after the `Retry-After` header's seconds."
@@ -14804,7 +18593,9 @@ components:
         `credits_exhausted` (`resource: "phone_minutes"`): the workspace is
         out of credits for Lusor Phone minutes, or reached its plan's
         allowance with overages off. `billing_required`: this Lusor Phone is
-        not covered by an active paid plan.
+        not covered by an active paid plan. `prepaid_expired`: this prepaid
+        Lusor Cloud Phone is paused after its term expired; renew it before
+        release to restore access.
       content:
         application/json:
           schema:
@@ -15032,6 +18823,62 @@ components:
         The install request was refused or its outcome is unknown; `error`
         says which. The body may also carry `install_id`, the install it
         concerns.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    DataReadBadRequest:
+      description: |
+        Request validation failed (`bad_request`) or `Idempotency-Key` is
+        malformed (`invalid_idempotency_key`). Nothing was read and nothing
+        was charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    DataReadCreditsExhausted:
+      description: |
+        `credits_exhausted`: the workspace does not have enough credits for
+        this data read. Nothing was read and nothing was charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    DataReadIdempotencyConflict:
+      description: |
+        `idempotency_key_in_use`: a request with this `Idempotency-Key` is
+        still running. `idempotency_outcome_unknown`: one never finished, so
+        it was not run again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    DataReadIdempotencyReused:
+      description: |
+        `idempotency_key_reused`: this `Idempotency-Key` was already used for
+        a different request.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    DataReadRateLimited:
+      description: |
+        `rate_limit_exceeded` or `rate_limited`: retry shortly. No credits
+        were charged.
+      headers:
+        Retry-After:
+          description: Seconds until a request is allowed again when `error` is `rate_limit_exceeded`.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Busy"
+    DataReadUnavailable:
+      description: |
+        `tier2_required` (target blocked stateless lookup),
+        `upstream_unavailable`, `parse_error`, or `idempotency_unavailable`.
+        No credits were charged.
       content:
         application/json:
           schema:

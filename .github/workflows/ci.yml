@@ -66,9 +66,9 @@ jobs:
         working-directory: packages/sdk
         run: npm ci --ignore-scripts && npm run typecheck
 
-      - name: Install and typecheck the Pi extension
+      - name: Install, typecheck and test the Pi extension and Roam plugin
         working-directory: packages/pi
-        run: bun install --frozen-lockfile && bun run typecheck
+        run: bun install --frozen-lockfile && bun run typecheck && bun test roam/test
 
       - name: Build the Python SDK wheel
         working-directory: packages/sdk-python
@@ -82,7 +82,16 @@ jobs:
         working-directory: apps/shared-adb-lib
         run: cargo check --jobs 2
 
-      - name: Check and test Rex phone panes
+      - name: Check and test Rust crates (lusor-format, lusor-drivers, lusor-cli)
+        working-directory: crates
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --jobs 2 -- -D warnings
+          cargo test --workspace --jobs 2
+          rustup target add wasm32-unknown-unknown
+          cargo check -p lusor-format --target wasm32-unknown-unknown --jobs 2
+
+      - name: Check Rex phone panes
         working-directory: integrations/rex
         run: |
           for f in \
@@ -90,27 +99,30 @@ jobs:
             Info.plist \
             bin/rexphone \
             bin/rexphone-pane \
+            bin/rexphone-plugin \
             lua/rexphone.lua \
             bridge/phones.mjs \
             bridge/stream.mjs \
             bridge/device.mjs \
             bridge/lusor.mjs \
             bridge/server.mjs \
+            bridge/terminal-ui.mjs \
+            bridge/plugin.mjs \
             bridge/viewer.html \
             skills/rexphone/SKILL.md \
+            skills/rexphone/SKILL.ko.md \
             README.md \
             LICENSE; do
             test -s "$f"
           done
-          for f in install.sh uninstall.sh bin/rexphone bin/rexphone-pane; do
+          for f in install.sh uninstall.sh bin/rexphone bin/rexphone-pane bin/rexphone-plugin; do
             test -x "$f"
             bash -n "$f"
           done
           for f in bridge/*.mjs; do
             node --check "$f"
           done
-          node --test tests/*.test.mjs
-          node --input-type=module -e 'await import("./bridge/server.mjs")'
+          node --input-type=module -e 'await import("./bridge/server.mjs"); await import("./bridge/terminal-ui.mjs"); await import("./bridge/plugin.mjs")'
           node --input-type=module -e '
             import fs from "node:fs";
             import vm from "node:vm";

@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` (and your model provider key when running agent turns) from
 
 ## Option 1: Streamable HTTP MCP (`MCPToolset` / `MCPServerStreamableHTTP`)
 
-Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 26 workspace API-key tools (OAuth sign-in in interactive clients exposes 19 tools). PydanticAI 2.0 replaced `MCPServerStreamableHTTP` with `MCPToolset` and `load_mcp_toolsets()`, both inheriting `AbstractToolset.filtered()`.
+Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 27 workspace API-key tools (OAuth sign-in in interactive clients exposes 20 tools). PydanticAI 2.0 replaced `MCPServerStreamableHTTP` with `MCPToolset` and `load_mcp_toolsets()`, both inheriting `AbstractToolset.filtered()`.
 
 Start with a minimal read-only allowlist (`lusor_list_phones` and `lusor_check_connection`) so your agent cannot invoke mutating or paid phone tools on first run. Gate `agent.run()` behind `RUN_AGENT=1` so model execution stays opt-in.
 
@@ -191,7 +191,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, a
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

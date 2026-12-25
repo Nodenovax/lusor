@@ -7,9 +7,13 @@ from typing import Any
 import httpx
 
 from lusor_langflow.client import (
-    DEFAULT_BASE_URL,
     DEFAULT_TIMEOUT_SECONDS,
     LusorRestClient,
+)
+
+API_KEY_INFO = (
+    "Lusor workspace API key sent in the X-Api-Key header. "
+    "Provide it directly or select a Langflow LUSOR_API_KEY Global Variable."
 )
 
 try:
@@ -145,7 +149,7 @@ class _LusorBaseComponent(Component):
         self._monotonic_fn = monotonic_fn
 
     def __repr__(self) -> str:
-        return f"{self.__class__.__name__}(base_url={getattr(self, 'base_url', DEFAULT_BASE_URL)!r})"
+        return f"{self.__class__.__name__}()"
 
     def __str__(self) -> str:
         return self.__repr__()
@@ -153,7 +157,7 @@ class _LusorBaseComponent(Component):
     def _build_client(self) -> LusorRestClient:
         kwargs: dict[str, Any] = {
             "api_key": getattr(self, "api_key", None),
-            "base_url": getattr(self, "base_url", None) or DEFAULT_BASE_URL,
+            "base_url": None,
             "transport": self._transport,
         }
         if self._sleep_fn is not None:
@@ -165,27 +169,50 @@ class _LusorBaseComponent(Component):
 
 class LusorScrapeComponent(_LusorBaseComponent):
     display_name = "Lusor Scrape"
-    description = "Open an app:// screen or HTTPS URL on a real iPhone or Android phone and extract structured data."
+    description = (
+        "Open an app:// screen or HTTPS URL on a real iPhone or Android phone and extract structured data, "
+        "or check an existing scrape task by task ID."
+    )
     name = "LusorScrape"
 
     inputs = [
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
+        ),
+        DropdownInput(
+            name="operation",
+            display_name="Operation",
+            options=["scrape", "status"],
+            value="scrape",
+            advanced=True,
+            tool_mode=True,
+        ),
+        MessageTextInput(
+            name="task_id",
+            display_name="Task ID",
+            value="",
+            info="Existing scrape task ID when Operation is status.",
+            advanced=True,
+            tool_mode=True,
         ),
         MessageTextInput(
             name="url",
             display_name="URL or App Address",
-            info="Target app:// screen address (for example app://settings/general/about) or HTTPS URL.",
-            required=True,
+            info=(
+                "Target app:// screen address (for example app://settings/general/about) or HTTPS URL. "
+                "Required when Operation is scrape."
+            ),
+            required=False,
             tool_mode=True,
         ),
         StrInput(
             name="app",
             display_name="App",
             info="Optional app name, package ID, or bundle ID.",
+            required=False,
             advanced=True,
             tool_mode=True,
         ),
@@ -228,13 +255,6 @@ class LusorScrapeComponent(_LusorBaseComponent):
             value=int(DEFAULT_TIMEOUT_SECONDS),
             advanced=True,
         ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
-            info="Must use https://, or http:// strictly on loopback.",
-            advanced=True,
-        ),
     ]
 
     outputs = [
@@ -242,47 +262,85 @@ class LusorScrapeComponent(_LusorBaseComponent):
     ]
 
     def run_scrape(self) -> Data:
-        payload: dict[str, Any] = {"url": self.url}
-        if self.app:
-            payload["app"] = self.app
-        formats = _parse_optional_json(self.formats_json, "formats_json")
-        if formats is not None:
-            payload["formats"] = formats
-        if self.read_mode:
-            payload["read"] = self.read_mode
-        if self.device:
-            payload["device"] = self.device
-        if self.workspace_id:
-            payload["workspaceId"] = self.workspace_id
+        operation = str(self.operation or "scrape").strip().lower()
+        workspace_id = str(self.workspace_id).strip() if self.workspace_id else None
+        timeout = float(self.timeout_seconds if self.timeout_seconds is not None else DEFAULT_TIMEOUT_SECONDS)
 
         with self._build_client() as client:
-            result = client.scrape(
-                payload,
-                wait=bool(self.wait),
-                timeout_seconds=float(self.timeout_seconds or DEFAULT_TIMEOUT_SECONDS),
-                workspace_id=self.workspace_id or None,
-            )
+            if operation == "status":
+                task_id = str(self.task_id or "").strip()
+                if not task_id:
+                    raise ValueError("task_id is required for scrape status.")
+                result = client.scrape_status(
+                    task_id,
+                    wait=bool(self.wait),
+                    timeout_seconds=timeout,
+                    workspace_id=workspace_id,
+                )
+            elif operation == "scrape":
+                url = str(self.url or "").strip()
+                if not url:
+                    raise ValueError("Enter a URL or app:// screen address to scrape.")
+                payload: dict[str, Any] = {"url": url}
+                if self.app:
+                    payload["app"] = str(self.app).strip()
+                formats = _parse_optional_json(self.formats_json, "formats_json")
+                if formats is not None:
+                    payload["formats"] = formats
+                if self.read_mode:
+                    payload["read"] = str(self.read_mode)
+                if self.device:
+                    payload["device"] = str(self.device).strip()
+                if workspace_id:
+                    payload["workspaceId"] = workspace_id
+                result = client.scrape(
+                    payload,
+                    wait=bool(self.wait),
+                    timeout_seconds=timeout,
+                    workspace_id=workspace_id,
+                )
+            else:
+                raise ValueError(f"Unsupported scrape operation {operation!r}.")
         self.status = result
         return Data(data=result)
 
 
 class LusorSearchComponent(_LusorBaseComponent):
     display_name = "Lusor Search"
-    description = "Search TikTok, Instagram, or YouTube inside the real mobile app and extract video captions and transcripts."
+    description = (
+        "Search TikTok, Instagram, or YouTube inside the real mobile app and extract video captions and transcripts, "
+        "or check an existing search task by task ID."
+    )
     name = "LusorSearch"
 
     inputs = [
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
+        ),
+        DropdownInput(
+            name="operation",
+            display_name="Operation",
+            options=["search", "status"],
+            value="search",
+            advanced=True,
+            tool_mode=True,
+        ),
+        MessageTextInput(
+            name="task_id",
+            display_name="Task ID",
+            value="",
+            info="Existing search task ID when Operation is status.",
+            advanced=True,
+            tool_mode=True,
         ),
         MessageTextInput(
             name="query",
             display_name="Search Query",
-            info="Query to search inside the mobile video app.",
-            required=True,
+            info="Query to search inside the mobile video app. Required when Operation is search.",
+            required=False,
             tool_mode=True,
         ),
         DropdownInput(
@@ -290,7 +348,7 @@ class LusorSearchComponent(_LusorBaseComponent):
             display_name="App",
             options=["tiktok", "instagram", "youtube"],
             value="tiktok",
-            required=True,
+            required=False,
             tool_mode=True,
         ),
         IntInput(
@@ -336,12 +394,6 @@ class LusorSearchComponent(_LusorBaseComponent):
             value=int(DEFAULT_TIMEOUT_SECONDS),
             advanced=True,
         ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
-            advanced=True,
-        ),
     ]
 
     outputs = [
@@ -349,33 +401,55 @@ class LusorSearchComponent(_LusorBaseComponent):
     ]
 
     def run_search(self) -> Data:
-        payload: dict[str, Any] = {
-            "query": self.query,
-            "app": self.app,
-        }
-        if self.limit is not None and int(self.limit) > 0:
-            payload["limit"] = int(self.limit)
-        if self.format_json:
-            raw_fmt = str(self.format_json).strip()
-            payload["format"] = (
-                _parse_optional_json(raw_fmt, "format_json")
-                if raw_fmt.startswith("{")
-                else raw_fmt
-            )
-        if self.read_mode:
-            payload["read"] = self.read_mode
-        if self.device:
-            payload["device"] = self.device
-        if self.workspace_id:
-            payload["workspaceId"] = self.workspace_id
+        operation = str(self.operation or "search").strip().lower()
+        workspace_id = str(self.workspace_id).strip() if self.workspace_id else None
+        timeout = float(self.timeout_seconds if self.timeout_seconds is not None else DEFAULT_TIMEOUT_SECONDS)
 
         with self._build_client() as client:
-            result = client.search(
-                payload,
-                wait=bool(self.wait),
-                timeout_seconds=float(self.timeout_seconds or DEFAULT_TIMEOUT_SECONDS),
-                workspace_id=self.workspace_id or None,
-            )
+            if operation == "status":
+                task_id = str(self.task_id or "").strip()
+                if not task_id:
+                    raise ValueError("task_id is required for search status.")
+                result = client.search_status(
+                    task_id,
+                    wait=bool(self.wait),
+                    timeout_seconds=timeout,
+                    workspace_id=workspace_id,
+                )
+            elif operation == "search":
+                query = str(self.query or "").strip()
+                if not query:
+                    raise ValueError("Enter a search query.")
+                app = str(self.app or "").strip().lower()
+                if app not in ("tiktok", "instagram", "youtube"):
+                    raise ValueError(f"Choose an app from: tiktok, instagram, youtube; got {app!r}.")
+                payload: dict[str, Any] = {
+                    "query": query,
+                    "app": app,
+                }
+                if self.limit is not None and int(self.limit) > 0:
+                    payload["limit"] = int(self.limit)
+                if self.format_json:
+                    raw_fmt = str(self.format_json).strip()
+                    payload["format"] = (
+                        _parse_optional_json(raw_fmt, "format_json")
+                        if raw_fmt.startswith("{")
+                        else raw_fmt
+                    )
+                if self.read_mode:
+                    payload["read"] = str(self.read_mode)
+                if self.device:
+                    payload["device"] = str(self.device).strip()
+                if workspace_id:
+                    payload["workspaceId"] = workspace_id
+                result = client.search(
+                    payload,
+                    wait=bool(self.wait),
+                    timeout_seconds=timeout,
+                    workspace_id=workspace_id,
+                )
+            else:
+                raise ValueError(f"Unsupported search operation {operation!r}.")
         self.status = result
         return Data(data=result)
 
@@ -389,7 +463,7 @@ class LusorInteractComponent(_LusorBaseComponent):
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
         ),
         DropdownInput(
@@ -470,12 +544,6 @@ class LusorInteractComponent(_LusorBaseComponent):
             value=int(DEFAULT_TIMEOUT_SECONDS),
             advanced=True,
         ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
-            advanced=True,
-        ),
     ]
 
     outputs = [
@@ -484,7 +552,7 @@ class LusorInteractComponent(_LusorBaseComponent):
 
     def run_interact(self) -> Data:
         operation = (self.operation or "start").strip().lower()
-        timeout = float(self.timeout_seconds or DEFAULT_TIMEOUT_SECONDS)
+        timeout = float(self.timeout_seconds if self.timeout_seconds is not None else DEFAULT_TIMEOUT_SECONDS)
 
         with self._build_client() as client:
             if operation == "status":
@@ -548,7 +616,7 @@ class LusorAgentComponent(_LusorBaseComponent):
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
         ),
         DropdownInput(
@@ -615,12 +683,6 @@ class LusorAgentComponent(_LusorBaseComponent):
             value=int(DEFAULT_TIMEOUT_SECONDS),
             advanced=True,
         ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
-            advanced=True,
-        ),
     ]
 
     outputs = [
@@ -629,7 +691,7 @@ class LusorAgentComponent(_LusorBaseComponent):
 
     def run_agent(self) -> Data:
         operation = (self.operation or "run").strip().lower()
-        timeout = float(self.timeout_seconds or DEFAULT_TIMEOUT_SECONDS)
+        timeout = float(self.timeout_seconds if self.timeout_seconds is not None else DEFAULT_TIMEOUT_SECONDS)
 
         with self._build_client() as client:
             if operation == "status":
@@ -677,7 +739,7 @@ class LusorMapComponent(_LusorBaseComponent):
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
         ),
         MessageTextInput(
@@ -708,12 +770,6 @@ class LusorMapComponent(_LusorBaseComponent):
         StrInput(
             name="workspace_id",
             display_name="Workspace ID",
-            advanced=True,
-        ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
             advanced=True,
         ),
     ]
@@ -748,7 +804,7 @@ class LusorCrawlComponent(_LusorBaseComponent):
         SecretStrInput(
             name="api_key",
             display_name="Lusor API Key",
-            info="Lusor workspace API key sent in the X-Api-Key header. Falls back to LUSOR_API_KEY.",
+            info=API_KEY_INFO,
             required=True,
         ),
         MessageTextInput(
@@ -818,12 +874,6 @@ class LusorCrawlComponent(_LusorBaseComponent):
             value=int(DEFAULT_TIMEOUT_SECONDS),
             advanced=True,
         ),
-        StrInput(
-            name="base_url",
-            display_name="Base URL",
-            value=DEFAULT_BASE_URL,
-            advanced=True,
-        ),
     ]
 
     outputs = [
@@ -855,7 +905,9 @@ class LusorCrawlComponent(_LusorBaseComponent):
             result = client.crawl(
                 payload,
                 wait=bool(self.wait),
-                timeout_seconds=float(self.timeout_seconds or DEFAULT_TIMEOUT_SECONDS),
+                timeout_seconds=float(
+                    self.timeout_seconds if self.timeout_seconds is not None else DEFAULT_TIMEOUT_SECONDS
+                ),
                 workspace_id=self.workspace_id or None,
             )
         self.status = result

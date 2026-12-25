@@ -1,0 +1,92 @@
+---
+title: "Goose"
+description: "goose configure, config.yaml 또는 Official MCP Registry(ai.lusor/lusor)의 Goose CLI server.json 가져오기를 통해 Streamable HTTP로 Goose Desktop 또는 Goose CLI에 Lusor를 추가합니다."
+---
+
+Goose는 Goose Desktop, `goose configure`, `goose session`, `config.yaml`에서 Lusor의 Streamable HTTP 엔드포인트에 직접 연결합니다. Lusor는 Official MCP Registry에도 `ai.lusor/lusor`(버전 `1.0.2`)로 외부 게시되어 있습니다. Goose Desktop은 기본 제공되는 검색 기능으로 해당 레지스트리를 인덱싱하거나 직접 설치하지 않으므로, Goose Desktop에서는 Streamable HTTP URL을 직접 설정하거나, Goose CLI에서 외부 레지스트리의 `server.json` 정의를 가져오세요.
+
+## 사전 요구 사항
+
+- Goose Desktop 또는 Goose CLI(`goose`)가 설치되어 있어야 합니다.
+- [app.lusor.ai](https://app.lusor.ai)의 Lusor 계정과 연결된 iPhone, Android phone 또는 Lusor Phone이 하나 이상 있어야 합니다.
+
+## OAuth로 Goose에 Lusor 추가
+
+Goose의 Streamable HTTP 확장은 Client ID Metadata Documents 또는 Dynamic Client Registration을 통해 OAuth 클라이언트를 자동으로 획득하며, 두 방식 모두 `https://mcp.lusor.ai/mcp`에서 지원됩니다.
+
+<Steps>
+  <Step title="Goose Desktop 또는 Goose CLI에서 Lusor 추가">
+    **Goose Desktop(Streamable HTTP URL 직접 설정):** **Extensions**를 열고 이름이 `lusor`, 엔드포인트가 `https://mcp.lusor.ai/mcp`인 **Remote Extension (Streamable HTTP)**를 추가한 뒤, 타임아웃을 `300`으로 설정하고 OAuth를 사용하려면 사용자 지정 헤더를 비워 두세요.
+
+    **Goose CLI:** `goose configure`를 실행하고 **Add Extension**, **Remote Extension (Streamable HTTP)**를 차례로 선택한 뒤 이름을 `lusor`로 지정하고, 엔드포인트 URI로 `https://mcp.lusor.ai/mcp`를 입력하고, 타임아웃을 `300`으로 설정한 다음, 사용자 지정 헤더에는 **No**를 선택하세요. 또는 일회성 세션을 시작할 수 있습니다.
+
+    ```bash
+    goose session --with-streamable-http-extension "https://mcp.lusor.ai/mcp"
+    ```
+
+    **외부 Official MCP Registry 목록(`ai.lusor/lusor`, `1.0.2`):** Lusor는 외부 Official MCP Registry에 `ai.lusor/lusor`(`1.0.2`)로 활성 목록을 유지하고 있습니다. Goose Desktop은 해당 외부 레지스트리를 탐색하거나 원클릭으로 설치하지 않으므로, Goose Desktop에서는 위의 Streamable HTTP URL 직접 설정을 사용하거나, `server.json` 가져오기가 지원되는 Goose CLI에서 레지스트리의 `server.json` 항목을 가져오세요.
+  </Step>
+  <Step title="또는 config.yaml을 직접 편집">
+    macOS와 Linux에서는 `~/.config/goose/config.yaml`을 편집합니다(Windows에서는 `%APPDATA%\Block\goose\config\config.yaml`). Goose는 `streamable-http`가 아닌 `type: streamable_http`를, `url`이 아닌 `uri`를 사용합니다.
+
+    ```yaml ~/.config/goose/config.yaml
+    extensions:
+      lusor:
+        type: streamable_http
+        name: lusor
+        display_name: Lusor
+        enabled: true
+        uri: "https://mcp.lusor.ai/mcp"
+        timeout: 300
+    ```
+  </Step>
+  <Step title="로그인하고 크레딧 0 확인 실행">
+    Goose가 연결할 때 브라우저 OAuth 로그인을 완료하세요(OAuth 로그인은 20개의 도구를 노출합니다). Goose 세션에서 *"List my Lusor phones and check connection status."*라고 요청하세요.
+
+    예상 결과: Goose가 앱을 열지 않고 크레딧 비용 없이 `lusor_list_phones`와 `lusor_check_connection`을 호출합니다.
+  </Step>
+  <Step title="읽기 전용 화면 읽기 시도">
+    Goose에 `app://settings/general/about` 같은 화면을 읽도록 요청하세요(영어 iPhone 설정 경로이며, Android 또는 다른 언어에서는 표시되는 경로로 바꾸세요). 다단계 에이전트 실행의 경우 원격 MCP `lusor_agent`는 `maxCredits`가 아닌 `max_duration_seconds`를 받아들이고, `lusor_agent_status`로 추적할 작업 `id`를 반환합니다.
+  </Step>
+</Steps>
+
+## env_keys와 함께 API 키 사용
+
+`config.yaml`에 평문 키를 넣지 않고 27개의 API 키 도구(로그인 도구 20개와 Lusor Phone 관리 및 `/v1` API 도구 7개)를 모두 사용하려면, `env_keys` 아래에 `LUSOR_API_KEY`를 선언하여 Goose가 환경 또는 시크릿 저장소에서 값을 확인하고 `headers`의 `${LUSOR_API_KEY}`를 치환하도록 하세요.
+
+```yaml ~/.config/goose/config.yaml
+extensions:
+  lusor:
+    type: streamable_http
+    name: lusor
+    display_name: Lusor
+    enabled: true
+    uri: "https://mcp.lusor.ai/mcp"
+    headers:
+      Authorization: "Bearer ${LUSOR_API_KEY}"
+    env_keys:
+      - LUSOR_API_KEY
+    timeout: 300
+```
+
+[app.lusor.ai](https://app.lusor.ai)의 **API keys** 페이지에서 워크스페이스 키를 생성하세요.
+
+## Kits, App Skills 및 로컬 CLI 추가
+
+Goose가 검증된 모바일 워크플로를 따르도록 Lusor의 오픈 소스 Kits와 App Skills를 설치하세요.
+
+```bash
+npx skills add lusor-ai/lusor
+```
+
+기본 제공되는 Developer 확장을 활성화하면 Goose는 [Local CLI](/ko/core/local-cli) 명령(`npx lusor-ai`)을 로컬 Android phone(Wi-Fi `adb connect` 및 Wireless Debugging, USB `adb`, 또는 Android Emulators), 로컬 iPhone(`--wda-url`로 WebDriverAgent를 실행하는 Xcode가 있는 Mac, USB `iproxy`, 또는 iOS Simulators), 또는 Lusor Cloud Phones에 대해 실행할 수도 있습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 시작 시 확장이 건너뛰어짐 | 설정에 `uri` 대신 레거시 `type: sse` 또는 `url`이 사용됨 | `config.yaml`에서 `type: streamable_http`와 `uri: "https://mcp.lusor.ai/mcp"`로 변경하세요. |
+| `headers`와 함께 `401 Unauthorized` 발생 | Goose의 시크릿 저장소와 환경에 `LUSOR_API_KEY`가 없음 | `goose configure`로 `LUSOR_API_KEY`를 추가하거나 셸에서 내보내세요. 또는 `headers`와 `env_keys`를 제거하고 브라우저 OAuth를 사용하세요. |
+| 일회성 `--with-streamable-http-extension`이 사용자 지정 헤더를 읽지 못함 | 실행별 CLI URL 플래그가 헤더 시크릿을 첨부하지 않음 | OAuth 로그인을 사용하거나, `config.yaml`에서 `headers`와 `env_keys`로 `lusor`를 구성하세요. |
+
+Lusor가 MCP를 통해 허용하는 내용은 [Connect an AI app](/ko/connect)을 참고하세요.

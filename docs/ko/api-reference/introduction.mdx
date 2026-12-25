@@ -1,0 +1,33 @@
+---
+title: "API 레퍼런스"
+description: "모든 Lusor API 엔드포인트와 인터랙티브 플레이그라운드."
+---
+
+이 레퍼런스는 Lusor OpenAPI 명세에서 생성됩니다. [openapi.yaml](/api-reference/openapi.yaml)로 다운로드할 수 있습니다.
+
+## 기본 URL
+
+```
+https://api.lusor.ai
+```
+
+## 인증
+
+API 키를 `X-Api-Key` 헤더에 넣거나 `Authorization: Bearer lusor_...` 형식으로 전송합니다. 자세한 내용은 [인증](/ko/authentication)을 참고하세요.
+
+플레이그라운드에서 엔드포인트를 사용해 보려면 해당 인증 필드에 키를 붙여넣으세요. 플레이그라운드의 요청은 실제 워크스페이스와 휴대폰에 적용됩니다. Lusor Phone의 Interact 작업은 Lusor Phone 분을 사용합니다.
+
+## 오류
+
+오류는 JSON으로 반환됩니다.
+
+```json
+{ "error": "not_found", "message": "Agent '…' not found" }
+```
+
+검증에 실패한 요청은 엔드포인트에 따라 두 가지 형태 중 하나로 `400`을 반환합니다.
+
+- `{ "error": "validation_error", "details": { … } }`: 필드별 세부 정보가 포함됩니다.
+- `{ "error": "bad_request", "message": "…" }`: 메시지 하나가 포함됩니다. 예를 들어 Agent 엔드포인트는 이 형태를 사용하며, `prompt`가 비어 있는 턴은 이 응답을 반환합니다.
+
+두 형태를 모두 처리하세요. `error`를 기준으로 분기한 다음 `details` 또는 `message`를 읽으면 됩니다. 다른 워크스페이스에 있는 리소스는 존재하지 않는 리소스와 동일한 `404`를 반환합니다.

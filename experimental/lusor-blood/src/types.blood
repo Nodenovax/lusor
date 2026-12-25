@@ -1,0 +1,134 @@
+namespace lusor_blood
+
+/// Axis-aligned rectangle in device pixels.
+@derive(Copy, Eq, Show)
+pub struct Bounds {
+    pub left: i64,
+    pub top: i64,
+    pub right: i64,
+    pub bottom: i64,
+}
+
+/// Display dimensions in device pixels or points.
+@derive(Copy, Eq, Show)
+pub struct ScreenSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Mobile platform target.
+@derive(Copy, Eq, Show)
+pub enum Platform {
+    Android,
+    Ios,
+}
+
+/// Returns the lowercase wire name for a platform.
+pub fn Platform.as_str(p: Platform) -> str {
+    match p {
+        Platform.Android => "android",
+        Platform.Ios => "ios",
+    }
+}
+
+/// Boolean flags from AccessibilityNodeInfo.
+@derive(Copy, Eq, Show)
+pub struct NodeFlags {
+    pub clickable: bool = false,
+    pub focusable: bool = false,
+    pub checkable: bool = false,
+    pub scrollable: bool = false,
+    pub long_clickable: bool = false,
+    pub focused: bool = false,
+    pub enabled: bool = false,
+    pub checked: Option<bool> = .None,
+    pub selected: Option<bool> = .None,
+    pub password: Option<bool> = .None,
+}
+
+/// Current, minimum, and maximum value of a slider, progress bar, or rating bar.
+@derive(Copy)
+pub struct NodeRange {
+    pub current: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// Row membership metadata for web and native lists.
+@derive(Eq)
+pub struct NodeRow {
+    pub index: i64,
+    pub count: i64,
+    pub list: str,
+}
+
+/// Scroll axis of an on-screen scrollable container.
+@derive(Copy, Eq, Show)
+pub enum ScrollAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// One node from an accessibility-tree walk in depth-first pre-order.
+pub struct StructuredNode {
+    pub stable_id: str = "",
+    pub class_name: str = "",
+    pub resource_id: Option<str> = .None,
+    pub text: Option<str> = .None,
+    pub content_desc: Option<str> = .None,
+    pub bounds: Bounds = Bounds { left: 0, top: 0, right: 0, bottom: 0 },
+    pub depth: u64 = 0,
+    pub visibility_pct: f64 = 100.0,
+    pub flags: NodeFlags = NodeFlags {},
+    pub range: Option<NodeRange> = .None,
+    pub offscreen: Option<bool> = .None,
+    pub row: Option<NodeRow> = .None,
+    pub can_scroll_forward: Option<bool> = .None,
+    pub can_scroll_backward: Option<bool> = .None,
+    pub scroll_axis: Option<ScrollAxis> = .None,
+    pub drawing_order: Option<u32> = .None,
+    pub item_count: Option<u32> = .None,
+    pub from_index: Option<u32> = .None,
+    pub to_index: Option<u32> = .None,
+    pub input_method: Option<bool> = .None,
+}
+
+/// Presentation tier for element formatting.
+@derive(Copy, Eq, Show)
+pub enum Verbosity {
+    Compact,
+    Default,
+    Full,
+}
+
+/// Subset filter applied before 1-based [N] indices are assigned.
+@derive(Copy, Eq, Show)
+pub enum OnlyFilter {
+    All,
+    Clickable,
+    Focused,
+    Editable,
+}
+
+/// Options controlling screen element formatting.
+@derive(Copy, Eq, Show)
+pub struct FormatOptions {
+    pub verbosity: Verbosity = Verbosity.Default,
+    pub only: OnlyFilter = OnlyFilter.All,
+}
+
+/// Entry mapping a 1-based [N] index to its node bounds and stable ID.
+@derive(Eq)
+pub struct InteractiveElement {
+    pub index: u64,
+    pub bounds: Bounds,
+    pub stable_id: str,
+}
+
+/// Rendered tree string and interactive index table.
+@derive(Eq)
+pub struct FormatResult {
+    pub elements: str,
+    pub element_count: u64,
+    pub interactive: Vec<InteractiveElement>,
+}

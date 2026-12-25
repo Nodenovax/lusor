@@ -13,9 +13,18 @@
   <a href="https://discord.gg/9tET4gQPV4"><img src="https://img.shields.io/badge/Join%20the%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
-**English** · [한국어](README.ko.md)
+<!-- Keep these links. Translations will automatically update with the README. -->
+[Deutsch](https://zdoc.app/de/lusor-ai/lusor) | 
+[English](https://zdoc.app/en/lusor-ai/lusor) | 
+[Español](https://zdoc.app/es/lusor-ai/lusor) | 
+[Français](https://zdoc.app/fr/lusor-ai/lusor) | 
+[日本語](https://zdoc.app/ja/lusor-ai/lusor) | 
+[한국어](README.ko.md) | 
+[Português](https://zdoc.app/pt/lusor-ai/lusor) | 
+[Русский](https://zdoc.app/ru/lusor-ai/lusor) | 
+[中文](https://zdoc.app/zh/lusor-ai/lusor)
 
-**Drive real iPhone and Android apps from Claude, ChatGPT, Cursor, Codex, Grok, Hermes, or Pi, or from code with `@lusor/sdk` and `npx lusor-ai`.** Scrape, crawl, and interact with real iOS and Android apps on your own phone or on a Lusor Phone in the cloud. Run deterministic Playwright-style `page.*` scripts when a flow is known, fall back to an AI agent when screens change, or connect Playwright itself to Chrome on Android over CDP.
+**Drive real iPhone and Android apps from Claude, ChatGPT, Cursor, Codex, Grok, Hermes, or Pi, or from code with `@lusor/sdk` and `npx lusor-ai`.** Simulators test the apps you build. Lusor runs the real apps people actually live in. iOS Simulators run apps you compile yourself without App Store installs or signed-in consumer state; Lusor scrapes, crawls, and interacts with real iOS and Android apps on your own phone or on a Lusor Phone in the cloud. Run deterministic Playwright-style `page.*` scripts when a flow is known, fall back to an AI agent when screens change, or connect Playwright itself to Chrome on Android over CDP.
 
 | Start with | Command or URL |
 | --- | --- |
@@ -483,6 +492,7 @@ See [`apps/agent-service/README.md`](apps/agent-service/README.md) for embedding
 | [`examples`](examples) | Runnable TypeScript examples using `@lusor/sdk` 2.1.0 for agents, structured output, and direct control. MIT. |
 | [`integrations/herdr`](integrations/herdr) | Herdr Mod and Layout for listing phones, launching `lusor-ai` tasks, and viewing live screens beside terminals. MIT. |
 | [`integrations/rex`](integrations/rex) | Rex phone panes (`rexphone`) for viewing and driving local Android, iPhone, and Lusor Cloud screens inside Superlogical Rex on macOS. MIT. |
+| [`integrations/raycast`](integrations/raycast) | Raycast extension for macOS to start tasks on connected Lusor phones and view task status, watch-only live view, and replays. MIT. |
 | [`benchmarks/androidworld`](benchmarks/androidworld) | Evidence from Lusor's 9 November 2026 AndroidWorld run, including the six app skills for AndroidWorld test apps (published as benchmark evidence; Lusor's agent does not load them). MIT. |
 
 ## Benchmark data

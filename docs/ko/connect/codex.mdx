@@ -1,0 +1,51 @@
+---
+title: "Codex"
+description: "Lusor의 원격 MCP 서버를 통해 Codex CLI를 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone에 연결합니다."
+---
+
+Codex가 실제 iPhone, Android 휴대폰 또는 Cloud Android Lusor Phone을 제어하도록 하려면 `codex mcp add lusor --url https://mcp.lusor.ai/mcp`를 실행합니다. Lusor OAuth로 로그인하면 디스크에 API 키 없이 20개의 휴대폰 도구를 사용할 수 있고, `--bearer-token-env-var LUSOR_API_KEY`를 전달하면 27개 도구 전체를 사용할 수 있습니다.
+
+<Steps>
+  <Step title="서버 추가하기">
+    ```bash
+    codex mcp add lusor --url https://mcp.lusor.ai/mcp
+    ```
+
+    이 명령은 `~/.codex/config.toml`에 `[mcp_servers.lusor]` 항목을 기록합니다. Codex는 Lusor가 로그인을 사용한다는 것을 감지하고 즉시 서버를 시작합니다.
+  </Step>
+  <Step title="로그인하기">
+    브라우저 창에서 Lusor에 로그인하고 워크스페이스를 선택합니다. 이 단계를 건너뛰었다면 다음을 실행합니다.
+
+    ```bash
+    codex mcp login lusor
+    ```
+  </Step>
+  <Step title="사용해 보기">
+    `codex`를 시작하고 이렇게 요청합니다: *"내 Lusor 휴대폰 목록을 보여 줘."*
+  </Step>
+</Steps>
+
+## 대신 API 키 사용하기
+
+```bash
+export LUSOR_API_KEY="lusor_..."
+codex mcp add lusor --url https://mcp.lusor.ai/mcp --bearer-token-env-var LUSOR_API_KEY
+```
+
+Lusor가 MCP를 통해 허용하는 항목은 [AI 앱 연결하기](/ko/connect)를 참고합니다.
+
+## FAQ
+
+### Codex를 OAuth로 연결해야 하나요, 아니면 `LUSOR_API_KEY`로 연결해야 하나요?
+
+대화형 휴대폰 제어에는 OAuth를 사용합니다. OAuth는 선택한 워크스페이스에 바인딩된 20개 도구를 부여하고 API 키를 디스크에 남기지 않습니다. Lusor Phone 구매, 제거, 초기화, 카탈로그 앱 설치 또는 `/v1` API 라우트 호출을 포함한 27개 도구 전체가 Codex에 필요할 때는 `--bearer-token-env-var LUSOR_API_KEY`를 전달합니다.
+
+### Lusor 계정 없이 Codex가 로컬 Android 휴대폰이나 에뮬레이터를 제어할 수 있나요?
+
+원격 MCP 서버는 Lusor 계정이 필요하며, 페어링된 iPhone, 페어링된 Android 휴대폰 또는 Cloud Android Lusor Phone(월 $40)을 제어합니다. Mac이나 Lusor 계정 없이 로컬 Android를 실행하려면 Codex가 셸에서 `npx lusor-ai`를 실행해 Wi-Fi `adb connect`, Wireless Debugging, USB `adb` 또는 Android Emulator를 통해 휴대폰에 연결할 수 있습니다. 로컬 iPhone CLI 실행에는 Xcode가 설치된 Mac이 필요합니다(`--wda-url`, USB `iproxy` 또는 iOS Simulator).
+
+### Codex에서 시작한 휴대폰 세션은 기록되나요?
+
+휴대폰의 호스팅 에이전트 세션은 기본적으로 기록되며, 에이전트가 없는 세션은 활성화한 경우에 기록됩니다([녹화 및 재생](/ko/agents/recordings-and-replay) 참고). 로컬 `npx lusor-ai` 실행은 `--record`를 전달할 때만 기록됩니다.
+
+Last updated: 2026-12-18

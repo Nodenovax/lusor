@@ -56,4 +56,12 @@ export interface AgentTaskInput {
      */
     maxCredits?: number;
     read?: Lusor.ReadMode;
+    skillLanguage?: Lusor.SkillLanguage;
+    /**
+     * Optional HTTPS URL to receive a signed POST webhook when this run
+     * completes or fails. Must use `https://`, contain no credentials or
+     * whitespace, and target a public host. Signed with the workspace's
+     * run webhook signing secret (`lusor-signature` header).
+     */
+    callbackUrl?: string;
 }

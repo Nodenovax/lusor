@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { delimiter } from "node:path";
 import { describe, it } from "node:test";
 import {
+  buildCloudConfigKey,
   CloudConfigValidationError,
   createShellEnvStore,
   createThingSecretReconciler,
@@ -563,5 +564,92 @@ describe("Pi Roam cloud config and login-shell env helpers", () => {
     );
     assert.equal(noKeyPrefersShellUrl.LUSOR_API_KEY, undefined);
     assert.equal(noKeyPrefersShellUrl.LUSOR_API_URL, "https://shell.lusor.ai");
+  });
+
+  it("excludes PATH and LUSOR_CLI_BIN from cloudRevision and Cloud credential binding keys", () => {
+    const store = createShellEnvStore();
+    assert.equal(store.revision(), 0);
+    assert.equal(store.cloudRevision(), 0);
+
+    store.changed("PATH", "/opt/homebrew/bin:/usr/bin");
+    store.changed("LUSOR_CLI_BIN", "/opt/homebrew/bin/lusor");
+    assert.equal(store.revision(), 2);
+    assert.equal(store.cloudRevision(), 0, "Local shell PATH/LUSOR_CLI_BIN changes must not bump cloudRevision");
+
+    store.notFollowed(["PATH", "LUSOR_CLI_BIN"]);
+    assert.equal(store.revision(), 3);
+    assert.equal(store.cloudRevision(), 0, "Unfollowing PATH/LUSOR_CLI_BIN must not bump cloudRevision");
+
+    const savedConfig: StoredCloudConfig = { secretToken: "tok_saved_1", baseUrl: null };
+    const savedBefore = buildCloudConfigKey({
+      saved: savedConfig,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+
+    store.changed("PATH", "/usr/local/bin:/usr/bin");
+    store.changed("LUSOR_CLI_BIN", "/usr/local/bin/lusor");
+    const savedAfterLocal = buildCloudConfigKey({
+      saved: savedConfig,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.equal(savedAfterLocal, savedBefore);
+
+    store.changed("LUSOR_API_KEY", "lus_shell_unused_while_saved");
+    assert.equal(store.cloudRevision(), 1);
+    const savedAfterUnusedShellKey = buildCloudConfigKey({
+      saved: savedConfig,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.equal(savedAfterUnusedShellKey, savedBefore, "Saved vault key binding must ignore unused shell key updates");
+
+    const savedAfterRotation = buildCloudConfigKey({
+      saved: { secretToken: "tok_saved_2", baseUrl: null },
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.notEqual(savedAfterRotation, savedBefore, "Changing saved vault token must invalidate binding key");
+
+    const shellBefore = buildCloudConfigKey({
+      saved: EMPTY_CLOUD_CONFIG,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    store.changed("PATH", "/custom/bin:/usr/bin");
+    const shellAfterPath = buildCloudConfigKey({
+      saved: EMPTY_CLOUD_CONFIG,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.equal(shellAfterPath, shellBefore, "Changing PATH must preserve shell-key Cloud binding");
+
+    store.changed("LUSOR_API_KEY", "lus_shell_rotated_key");
+    assert.equal(store.cloudRevision(), 2);
+    const shellAfterKeyRotate = buildCloudConfigKey({
+      saved: EMPTY_CLOUD_CONFIG,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://api.lusor.ai",
+    });
+    assert.notEqual(shellAfterKeyRotate, shellBefore, "Changing shell LUSOR_API_KEY must invalidate binding key");
+
+    store.changed("LUSOR_API_URL", "https://staging.lusor.ai");
+    assert.equal(store.cloudRevision(), 3);
+    const shellAfterUrlChange = buildCloudConfigKey({
+      saved: EMPTY_CLOUD_CONFIG,
+      cloudShellRevision: store.cloudRevision(),
+      hasCloudApiKey: true,
+      apiBaseUrl: "https://staging.lusor.ai",
+    });
+    assert.notEqual(shellAfterUrlChange, shellAfterKeyRotate, "Changing shell LUSOR_API_URL must invalidate binding key");
+    assert.equal(shellAfterKeyRotate.includes("lus_shell_rotated_key"), false, "Binding key must never embed raw secrets");
   });
 });

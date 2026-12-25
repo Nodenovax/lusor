@@ -14,7 +14,7 @@ Lusor connects to Gumloop today as a Custom MCP server and is not listed in Guml
 ## Prerequisites
 
 - **Gumloop workspace.** Access to **Customize**, **Connectors**, and **Add Custom MCP** in Gumloop, or **Proxied MCPs** under **Connectors & MCP** on Gumloop Enterprise.
-- **Lusor workspace API key.** Create a key in the [Lusor app](https://app.lusor.ai) under **API keys**. Store it only in Gumloop's personal or team credentials store, never in prompts, workflow inputs, or version-controlled configs. An API key exposes 26 tools: those 19 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API access.
+- **Lusor workspace API key.** Create a key in the [Lusor app](https://app.lusor.ai) under **API keys**. Store it only in Gumloop's personal or team credentials store, never in prompts, workflow inputs, or version-controlled configs. An API key exposes 27 tools: those 20 plus 7 more for Cloud Phone lifecycle, catalog app installs, and `/v1` API access.
 - **A connected phone (optional for your first check).** You can verify tool discovery and call `lusor_list_phones` with zero phones paired and zero Lusor credit cost (separate from any Gumloop platform or model usage). When you are ready to run app tasks, pair your own Android 12 or later phone with [Lusor Launcher](/help/connect-your-android), pair an iOS 27 iPhone over Wi-Fi with the [Lusor iPhone app](/help/install-the-iphone-app), pair an iOS 17 to 26 iPhone through [Lusor for Mac](/help/connect-your-iphone), or add a hosted [Lusor Cloud Phone](/phones/personal-vs-cloud) (Cloud Android or Cloud iPhone).
 
 ## Add Lusor as a Custom MCP server
@@ -47,7 +47,7 @@ Follow Gumloop's [Custom MCP servers](https://docs.gumloop.com/nodes/mcp/custom_
     Choose personal or team credential scope and save.
 
     <Note>
-    Because `https://mcp.lusor.ai/mcp` advertises OAuth 2.0 discovery, Gumloop may display **OAuth 2.0** under **Detected Auth** when it checks the URL. Use **API Key / Credentials** as shown above for the documented 26-tool API-key setup. OAuth sign-in on Lusor MCP exposes 19 tools and has not been verified end to end inside Gumloop in this guide.
+    Because `https://mcp.lusor.ai/mcp` advertises OAuth 2.0 discovery, Gumloop may display **OAuth 2.0** under **Detected Auth** when it checks the URL. Use **API Key / Credentials** as shown above for the documented 27-tool API-key setup. OAuth sign-in on Lusor MCP exposes 20 tools and has not been verified end to end inside Gumloop in this guide.
     </Note>
   </Step>
   <Step title="Attach Lusor to a Gumloop agent">
@@ -90,7 +90,7 @@ For single-screen reads of a known screen, use `lusor_scrape` on an `app://` add
 
 ## Tool access and safety
 
-- **Workspace scope and runtime limits.** A workspace API key exposes 26 tools scoped to one Lusor workspace, and the Lusor API checks every call. Remote `lusor_agent` accepts `max_duration_seconds` to cap runtime only, not credit spend. Paid calls use workspace credits (and Lusor Phone minutes on subscription Cloud Phones).
+- **Workspace scope and runtime limits.** A workspace API key exposes 27 tools scoped to one Lusor workspace, and the Lusor API checks every call. Remote `lusor_agent` accepts `max_duration_seconds` to cap runtime only, not credit spend. Paid calls use workspace credits (and Lusor Phone minutes on subscription Cloud Phones).
 - **Built-in Lusor confirmations.** `lusor_add_phone` and `lusor_remove_phone` return a price quote first and change nothing until confirmed with `confirm_preview_id`. `lusor_wipe_phone` requires the phone's exact name. `lusor_report_issue` previews a draft before sending. `lusor_api_call` reaches only documented `/v1/` routes allowed for your workspace key, keeps the key out of tool outputs, and cannot bypass named wipe or report confirmations.
 - **Secret and output hygiene.** Keep your Lusor API key in Gumloop credentials only, never in prompts, workflow inputs, or forwarded outputs. Answer password and verification code requests only in the Lusor app, never through `lusor_agent_reply`. Forward only selected non-sensitive fields from `data`, and never send screenshots or private recordings to external connectors.
 - **Reserved Gumloop headers.** Gumloop automatically sends `X-Gumloop-Session-Id` and `X-Gumloop-Turn-Id` during active turns for correlation and does not allow overriding them through **Additional Header**.
@@ -117,7 +117,7 @@ Yes. Agents call Custom MCP servers through Gumloop, so **Access Token / API Key
 
 ### What is the difference between API Key / Credentials and OAuth on Lusor MCP?
 
-An API key exposes 26 tools: those 19 plus 7 more for Cloud Android phone lifecycle (`lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`), Cloud Android and Cloud iPhone catalog app installs (`lusor_install_app`, `lusor_list_app_installs`), and `/v1` API access (`lusor_api_ref`, `lusor_api_call`). OAuth sign-in exposes 19 tools. This guide uses **API Key / Credentials** because it covers all 26 tools and does not rely on an unverified OAuth handoff in Gumloop.
+An API key exposes 27 tools: those 20 plus 7 more for Cloud Android phone lifecycle (`lusor_add_phone`, `lusor_remove_phone`, `lusor_wipe_phone`), Cloud Android and Cloud iPhone catalog app installs (`lusor_install_app`, `lusor_list_app_installs`), and `/v1` API access (`lusor_api_ref`, `lusor_api_call`). OAuth sign-in exposes 20 tools. This guide uses **API Key / Credentials** because it covers all 27 tools and does not rely on an unverified OAuth handoff in Gumloop.
 
 ### Which phones can Gumloop agents control?
 
@@ -127,7 +127,7 @@ Any phone in the workspace tied to your API key: your own Android 12 or later ph
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 19 OAuth tools, all 26 API-key tools, and workspace boundaries.
+    Review all 20 OAuth tools, all 27 API-key tools, and workspace boundaries.
   </Card>
   <Card title="Agent" icon="robot" href="/core/agent">
     Pass prompts, JSON schemas, and run options to Lusor Agent.

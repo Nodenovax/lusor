@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search Coupang in Korean for 생수 as a guest, skip ad cards, and read the first non-ad product title, KRW price, and delivery badge",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "9.5.5"
+    }
+  ]
+}

@@ -30,7 +30,7 @@ Continue connects to remote Streamable HTTP MCP servers in **Agent** mode from Y
             Authorization: Bearer ${{ secrets.LUSOR_API_KEY }}
     ```
 
-    Authenticating with an API key exposes 26 tools: the 19 core phone and app-data tools plus 7 tools for Lusor Phone management and `/v1` API calls. Keep the key in Continue secrets (`${{ secrets.LUSOR_API_KEY }}`) rather than writing a literal token into YAML.
+    Authenticating with an API key exposes 27 tools: the 20 core phone and app-data tools plus 7 tools for Lusor Phone management and `/v1` API calls. Keep the key in Continue secrets (`${{ secrets.LUSOR_API_KEY }}`) rather than writing a literal token into YAML.
   </Step>
   <Step title="Switch to Agent mode and run a zero-credit check">
     Switch the Continue sidebar to **Agent** mode (MCP tools are only available in Agent mode). Confirm **Lusor** appears under MCP servers, then ask: *"List my Lusor phones and check connection status."*

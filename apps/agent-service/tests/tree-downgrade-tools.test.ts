@@ -7,6 +7,20 @@ import type {
   VerbOutcome,
 } from "@lusor/local/device-driver";
 import type { StructuredNode } from "@lusor/format";
+import { TREE_READS_NO_PICTURE, type ReadMode } from "@lusor/local/read-gate";
+import {
+  completionTransport,
+  createInMemoryCompletionTransport,
+  registerCompletionTransport,
+} from "../src/completion.js";
+import { readEnvironment } from "../src/extensions/mobile-use/environment.js";
+import { deviceNamespace } from "../src/extensions/device-tools.js";
+import { assembleSystemPrompt } from "../src/extensions/mobile-use/prompt.js";
+import {
+  clearAwakeableOutcome,
+  forgetMechanicalRunners,
+  getDirectRunner,
+} from "../src/extensions/mobile-use/registry.js";
 import {
   createMobileUseExtension,
   PICTURE_ONLY_TOOLS,
@@ -42,13 +56,20 @@ function makeNode(resourceId: string, text: string): StructuredNode & { package_
 }
 
 interface TestHarnessOptions {
+  platform?: "android" | "ios";
+  readMode?: ReadMode;
+  sessionId?: string;
+  extraEnv?: Record<string, string | undefined>;
   initialActiveTools?: string[];
   streamFrameOutcome?: FrameOutcome;
 }
 
-async function setupHybridSession(opts: TestHarnessOptions = {}) {
+async function setupSession(opts: TestHarnessOptions = {}) {
   const tools = new Map<string, ToolDefinition>();
   const handlers = new Map<string, EventHandler[]>();
+  let streamFrameCalls = 0;
+  let takeScreenshotCalls = 0;
+  let latestScreenshotCalls = 0;
   let activeTools = opts.initialActiveTools
     ? [...opts.initialActiveTools]
     : [
@@ -108,12 +129,15 @@ async function setupHybridSession(opts: TestHarnessOptions = {}) {
       return { answered: true, reply: { status: "sent" } };
     },
     async takeScreenshot(): Promise<ScreenshotOutcome> {
+      takeScreenshotCalls++;
       return { answered: false, status: 503, body: "unavailable" };
     },
     async latestScreenshot(): Promise<FrameOutcome> {
+      latestScreenshotCalls++;
       return { answered: false, status: 404, body: "none" };
     },
     async streamFrame(): Promise<FrameOutcome> {
+      streamFrameCalls++;
       return streamOutcome;
     },
     async deviceDetails() {
@@ -147,14 +171,15 @@ async function setupHybridSession(opts: TestHarnessOptions = {}) {
 
   const ext = createMobileUseExtension(
     {
-      MOBILE_USE_PLATFORM: "android",
-      MOBILE_USE_OWN_ANDROID: "1",
+      MOBILE_USE_PLATFORM: opts.platform ?? "android",
+      MOBILE_USE_OWN_ANDROID: opts.platform === "ios" ? "0" : "1",
       MOBILE_USE_DEVICE_SHELL: "1",
       MOBILE_USE_DEVICE_ID: "dev-tree-downgrade",
-      MOBILE_USE_SESSION_ID: "sess-tree-downgrade",
-      MOBILE_USE_READ_MODE: "hybrid",
+      MOBILE_USE_SESSION_ID: opts.sessionId ?? "sess-tree-downgrade",
+      MOBILE_USE_READ_MODE: opts.readMode ?? "hybrid",
       MOBILE_USE_ADB_POST_DELAY_MS: "0",
       MOBILE_USE_TASK: "Inspect settings",
+      ...opts.extraEnv,
     },
     { deviceDriver: driver },
   );
@@ -211,9 +236,27 @@ async function setupHybridSession(opts: TestHarnessOptions = {}) {
     tools,
     getActiveTools: () => [...activeTools],
     setActiveCalls,
+    counts: () => ({ streamFrameCalls, takeScreenshotCalls, latestScreenshotCalls }),
     emitToolResult,
     emitBeforeAgentStart,
   };
+}
+
+const setupHybridSession = (opts: TestHarnessOptions = {}) => setupSession({ ...opts, readMode: "hybrid" });
+
+async function withCheckerEnv<T>(run: () => Promise<T> | T): Promise<T> {
+  const prevUrl = process.env.LUSOR_JEV_BASE_URL;
+  const prevKey = process.env.LUSOR_JEV_API_KEY;
+  process.env.LUSOR_JEV_BASE_URL = "http://127.0.0.1:9";
+  process.env.LUSOR_JEV_API_KEY = "checker-configured";
+  try {
+    return await run();
+  } finally {
+    if (prevUrl === undefined) delete process.env.LUSOR_JEV_BASE_URL;
+    else process.env.LUSOR_JEV_BASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.LUSOR_JEV_API_KEY;
+    else process.env.LUSOR_JEV_API_KEY = prevKey;
+  }
 }
 
 describe("hybrid-to-tree downgrade active tool filtering", () => {
@@ -320,5 +363,138 @@ describe("hybrid-to-tree downgrade active tool filtering", () => {
       content: [{ type: "text", text: '{"seq":1,"elements":[]}' }],
     });
     expect(result.content.map((c) => c.text).join("\n")).toContain(TREE_DOWNGRADE_NOTICE);
+  });
+
+  test("mid-run hybrid-to-tree downgrade omits check_image and codemode screenshot on subsequent prompt rebuilds", async () => {
+    await withCheckerEnv(async () => {
+      const harness = await setupHybridSession();
+      const beforeDowngrade = await harness.emitBeforeAgentStart();
+      expect(beforeDowngrade.systemPrompt).toContain("check_image({images,checks,progress}):");
+      expect(beforeDowngrade.systemPrompt).toContain("waitForTimeout, snapshot, screenshot, scrape and crawl.");
+
+      const progress = { cursor: { next: "read screen" }, list: [] };
+      await harness.tools.get("screenshot")!.execute("call-1", { progress }, undefined, undefined, {} as never);
+
+      const afterDowngrade = await harness.emitBeforeAgentStart();
+      expect(afterDowngrade.systemPrompt).toBeDefined();
+      expect(afterDowngrade.systemPrompt).not.toContain("check_image({images,checks,progress}):");
+      expect(afterDowngrade.systemPrompt).not.toContain("watch_video({maxSeconds?");
+      expect(afterDowngrade.systemPrompt).not.toContain("device_screenshot");
+      expect(afterDowngrade.systemPrompt).not.toContain("snapshot, screenshot, scrape");
+      expect(afterDowngrade.systemPrompt).toContain("waitForTimeout, snapshot, scrape and crawl.");
+    });
+  });
+});
+
+describe("tree read mode startup tool roster and prompt", () => {
+  test("starting in read mode tree registers zero picture-only tools while keeping core device tools", async () => {
+    await withCheckerEnv(async () => {
+      for (const platform of ["android", "ios"] as const) {
+        const harness = await setupSession({
+          platform,
+          readMode: "tree",
+          sessionId: `sess-tree-start-${platform}`,
+        });
+        for (const picTool of PICTURE_ONLY_TOOLS) {
+          expect(harness.tools.has(picTool)).toBe(false);
+        }
+        expect(harness.tools.has("device_snapshot")).toBe(true);
+        expect(harness.tools.has("device_tap")).toBe(true);
+        expect(harness.tools.has("device_fill")).toBe(true);
+        expect(harness.tools.has("done")).toBe(true);
+
+        const startTurn = await harness.emitBeforeAgentStart();
+        expect(startTurn.systemPrompt).toBeDefined();
+        expect(startTurn.systemPrompt).toContain("codemode({code}):");
+        expect(startTurn.systemPrompt).toContain("device_snapshot({options?, full?}):");
+        expect(startTurn.systemPrompt).toContain("waitForTimeout, snapshot, scrape and crawl.");
+        expect(startTurn.systemPrompt).not.toContain("check_image({images,checks,progress}):");
+        expect(startTurn.systemPrompt).not.toContain("watch_video({maxSeconds?");
+        expect(startTurn.systemPrompt).not.toContain("device_screenshot");
+        expect(startTurn.systemPrompt).not.toContain("snapshot, screenshot, scrape");
+
+        for (const tool of harness.tools.values()) {
+          const ns = (tool as ToolDefinition & { namespace?: { name?: string; instructions?: string } }).namespace;
+          if (ns?.name === "device") {
+            expect(ns.instructions ?? "").not.toContain("page.screenshot()");
+            expect(ns.instructions ?? "").not.toContain("device_screenshot({})");
+          }
+        }
+      }
+    });
+  });
+
+  test("deviceNamespace omits page.screenshot() and device_screenshot({}) when pictures are disabled", () => {
+    const withPictures = deviceNamespace(false, false, false);
+    expect(withPictures.instructions).toContain("`page.screenshot()`");
+    expect(withPictures.instructions).toContain("`device_screenshot({})`");
+
+    const withoutPictures = deviceNamespace(false, false, true);
+    expect(withoutPictures.instructions).not.toContain("page.screenshot()");
+    expect(withoutPictures.instructions).not.toContain("device_screenshot({})");
+    expect(withoutPictures.instructions).toContain("`page.snapshot()`");
+    expect(withoutPictures.instructions).toContain("`device_count({selector})`");
+  });
+
+  test("assembleSystemPrompt with picturesBlocked omits picture-only tools and codemode screenshot", async () => {
+    await withCheckerEnv(() => {
+      const { config } = readEnvironment({
+        MOBILE_USE_PLATFORM: "android",
+        MOBILE_USE_DEVICE_ID: "dev-prompt-tree",
+        MOBILE_USE_SESSION_ID: "sess-prompt-tree",
+        MOBILE_USE_TASK: "Inspect settings",
+      });
+
+      const withPictures = assembleSystemPrompt(config, false, null, "", true, false);
+      expect(withPictures).toContain("check_image({images,checks,progress}):");
+      expect(withPictures).toContain("watch_video({maxSeconds?");
+      expect(withPictures).toContain("waitForTimeout, snapshot, screenshot, scrape and crawl.");
+
+      const withoutPictures = assembleSystemPrompt(config, false, null, "", true, true);
+      expect(withoutPictures).not.toContain("check_image({images,checks,progress}):");
+      expect(withoutPictures).not.toContain("watch_video({maxSeconds?");
+      expect(withoutPictures).not.toContain("device_screenshot");
+      expect(withoutPictures).not.toContain("snapshot, screenshot, scrape");
+      expect(withoutPictures).toContain("waitForTimeout, snapshot, scrape and crawl.");
+      expect(withoutPictures).toContain("codemode({code}):");
+      expect(withoutPictures).toContain("device_snapshot({options?, full?}):");
+      expect(withoutPictures).toContain("done({summary,schema?,rows,evidence,progress}):");
+    });
+  });
+
+  test("interact direct screenshot in read mode tree still refuses cleanly with zero picture tool registrations", async () => {
+    const prevTransport = completionTransport();
+    const transport = createInMemoryCompletionTransport();
+    const sessionId = "sess-tree-direct-refusal";
+    const awakeableId = "awk-tree-direct-refusal";
+    registerCompletionTransport(transport);
+    try {
+      const harness = await setupSession({
+        readMode: "tree",
+        sessionId,
+        extraEnv: {
+          MOBILE_USE_INTERACT_DIRECT: "1",
+          MOBILE_USE_AWAKEABLE_ID: awakeableId,
+        },
+      });
+      for (const picTool of PICTURE_ONLY_TOOLS) {
+        expect(harness.tools.has(picTool)).toBe(false);
+      }
+
+      const runDirect = getDirectRunner(sessionId);
+      expect(runDirect).not.toBeNull();
+      await runDirect!([{ type: "screenshot" }], true);
+
+      const settled = await transport.wait(awakeableId);
+      expect(settled.status).toBe("resolved");
+      const payload = settled.status === "resolved" ? settled.payload as Record<string, unknown> : {};
+      expect(payload.status).toBe("failed");
+      expect(String(payload.message ?? "")).toContain(TREE_READS_NO_PICTURE);
+      expect(harness.counts()).toEqual({ streamFrameCalls: 0, takeScreenshotCalls: 0, latestScreenshotCalls: 0 });
+    } finally {
+      registerCompletionTransport(prevTransport);
+      forgetMechanicalRunners(sessionId);
+      clearAwakeableOutcome(awakeableId);
+    }
   });
 });

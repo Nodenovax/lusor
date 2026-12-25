@@ -23,4 +23,5 @@ export interface CreateAgentTurnInput extends Lusor.WorkspaceScopeInput {
     device_id?: string;
     /** Body fallback; Idempotency-Key header takes precedence. */
     idempotencyKey?: string;
+    skillLanguage?: Lusor.SkillLanguage;
 }

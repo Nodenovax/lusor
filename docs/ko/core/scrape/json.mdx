@@ -1,0 +1,85 @@
+---
+title: "JSON으로 필드 추출"
+sidebarTitle: "JSON 필드"
+description: "스크레이프와 함께 JSON Schema를 보내면 지정한 필드를 돌려받으며, 각 값은 페이지를 기준으로 검증됩니다."
+---
+
+스크레이프에 `json` 형식을 추가하면 `json`에는 스키마가 지정한 필드가 담기며, 값은 페이지에서 읽어옵니다. 모델이 값을 읽고, Lusor는 반환하기 전에 각 값을 페이지 자체의 텍스트와 대조해 검증합니다.
+
+## 스키마 보내기
+
+최상위 속성이 단순 값(`string`, `number`, `integer`, `boolean`)인 JSON Schema를 보냅니다.
+
+<CodeGroup>
+
+```bash cURL
+curl https://api.lusor.ai/v1/scrape \
+  -H "X-Api-Key: $LUSOR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "url": "app://settings/general/about",
+    "formats": [
+      "markdown",
+      {
+        "type": "json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "version": { "type": "string" },
+            "model": { "type": "string" }
+          }
+        }
+      },
+      "screenshot"
+    ]
+  }'
+```
+
+```ts TypeScript
+import { LusorClient } from "@lusor/sdk";
+
+const lusor = new LusorClient({ apiKey: process.env.LUSOR_API_KEY! });
+
+const doc = await lusor.scrape("app://settings/general/about", {
+  formats: [
+    "markdown",
+    {
+      type: "json",
+      schema: {
+        type: "object",
+        properties: {
+          version: { type: "string" },
+          model: { type: "string" },
+        },
+      },
+    },
+    "screenshot",
+  ],
+});
+console.log(doc.json?.version, doc.screenshot);
+```
+
+</CodeGroup>
+
+```json
+{
+  "status": "completed",
+  "markdown": "# About\n- **Name**: iPhone\n…",
+  "json": { "version": "26.1", "model": "iPhone 13 Pro Max" },
+  "screenshot": "https://…",
+  "metadata": { "scrapeId": "3f6c1e0a-…", "url": "app://settings/general/about", "…": "…" },
+  "error": null
+}
+```
+
+## 값 검증 방식
+
+모든 텍스트와 숫자 값은 페이지 자체의 텍스트와 대조해 검증됩니다. 페이지에 표시되지 않는 값은 `null`로 반환되고, 해당 필드는 `metadata.unverified`에 나열됩니다. 값이 없는 편이 잘못된 값보다 안전합니다. 모델이 읽지 못한 필드도 `null`입니다. 불리언은 화면의 단어가 아니라 화면의 상태를 나타내므로 검증하지 않습니다.
+
+## 스키마 제한
+
+스키마의 모든 리프는 최상위든 중첩된 객체와 배열 안이든 `string`, `number`, `integer`, `boolean` 중 하나입니다. 배열의 항목은 페이지의 행이며, 순서대로 행당 항목 하나이고 배열의 `maxItems`(최대 20)까지 허용됩니다. 각 항목은 자신의 행과 대조해 검증됩니다. 배열의 항목에는 다른 배열을 넣을 수 없습니다. 객체와 배열은 최상위 속성 아래로 최대 4단계까지 중첩되며, 하나의 스키마는 배열 항목 스키마의 모든 스칼라 필드를 한 번씩 세어 최대 100개의 값을 요청할 수 있습니다. 이 제한을 넘거나 다른 타입의 리프가 있거나 `properties`가 없는 스키마는 `400 unsupported_schema`로 거부됩니다. 검증되지 않은 리프는 `rows[1].value`처럼 경로로 `metadata.unverified`에 나열됩니다.
+
+한 화면짜리 페이지에서는 텍스트와 스크린샷에서 필드를 읽습니다. 두 개 이상의 화면을 읽을 때는 텍스트만 사용하므로, 페이지에 그림으로만 표시된 값은 찾지 못합니다.
+
+판단이 필요한 결과에는 스키마와 함께 [Agent](/ko/core/agent)를 사용합니다. 스키마 작성 방법은 [구조화된 출력](/ko/agents/structured-output)에서 설명합니다.

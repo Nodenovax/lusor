@@ -1,0 +1,13 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-24",
+      "result": "pass",
+      "task": "Search Naver Map in Korean for 강남역 while signed out and read station details and live train arrivals",
+      "platform": "android",
+      "device": "Samsung SM-A166B",
+      "os_version": "Android 15",
+      "app_version": "6.14.1.5"
+    }
+  ]
+}

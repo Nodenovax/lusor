@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.skill_language import SkillLanguage
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -40,6 +41,11 @@ class CreateSessionInput:
             the workspace. `[]`: none.
         model (None | str | Unset): Provider-qualified model id for this run. Omitted, `null` or
             `auto` runs the default model, `deepseek/deepseek-flash`.
+        skill_language (SkillLanguage | Unset): Language for built-in app skills loaded on this run or turn (`en` or
+            `ko`). Case-insensitive BCP-47 tags whose primary subtag is `en` or `ko`
+            (such as `en-US`, `ko-KR`, or `ko_KR`) are normalized to `en` or `ko`.
+            Omitted on a new run defaults to `en`; omitted on a continuation turn
+            inherits the session's persisted skill language.
         idempotency_key (str | Unset): Key for retry safety. The `Idempotency-Key`
             header takes precedence over this body field.
     """
@@ -52,6 +58,7 @@ class CreateSessionInput:
     app: None | str | Unset = UNSET
     secrets: list[str] | Unset = UNSET
     model: None | str | Unset = UNSET
+    skill_language: SkillLanguage | Unset = UNSET
     idempotency_key: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -90,6 +97,10 @@ class CreateSessionInput:
         else:
             model = self.model
 
+        skill_language: str | Unset = UNSET
+        if not isinstance(self.skill_language, Unset):
+            skill_language = self.skill_language.value
+
         idempotency_key = self.idempotency_key
 
         field_dict: dict[str, Any] = {}
@@ -113,6 +124,8 @@ class CreateSessionInput:
             field_dict["secrets"] = secrets
         if model is not UNSET:
             field_dict["model"] = model
+        if skill_language is not UNSET:
+            field_dict["skillLanguage"] = skill_language
         if idempotency_key is not UNSET:
             field_dict["idempotencyKey"] = idempotency_key
 
@@ -168,6 +181,13 @@ class CreateSessionInput:
 
         model = _parse_model(d.pop("model", UNSET))
 
+        _skill_language = d.pop("skillLanguage", UNSET)
+        skill_language: SkillLanguage | Unset
+        if isinstance(_skill_language, Unset):
+            skill_language = UNSET
+        else:
+            skill_language = SkillLanguage(_skill_language)
+
         idempotency_key = d.pop("idempotencyKey", UNSET)
 
         create_session_input = cls(
@@ -179,6 +199,7 @@ class CreateSessionInput:
             app=app,
             secrets=secrets,
             model=model,
+            skill_language=skill_language,
             idempotency_key=idempotency_key,
         )
 

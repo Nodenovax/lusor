@@ -41,6 +41,8 @@ class DeviceChangePreview:
             previews.
         tax_at_renewal (int | Unset): US cents of tax added on top of that subtotal (exclusive tax; inclusive tax is
             already inside the subtotal). Absent on older previews.
+        device_region (None | str | Unset): Optional Cloud Android device region selected for the new phone; null when
+            omitted or for a removal.
     """
 
     preview_id: UUID
@@ -58,6 +60,7 @@ class DeviceChangePreview:
     discount_at_renewal: int | Unset = UNSET
     subtotal_at_renewal: int | Unset = UNSET
     tax_at_renewal: int | Unset = UNSET
+    device_region: None | str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -92,6 +95,12 @@ class DeviceChangePreview:
 
         tax_at_renewal = self.tax_at_renewal
 
+        device_region: None | str | Unset
+        if isinstance(self.device_region, Unset):
+            device_region = UNSET
+        else:
+            device_region = self.device_region
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -120,6 +129,8 @@ class DeviceChangePreview:
             field_dict["subtotalAtRenewal"] = subtotal_at_renewal
         if tax_at_renewal is not UNSET:
             field_dict["taxAtRenewal"] = tax_at_renewal
+        if device_region is not UNSET:
+            field_dict["deviceRegion"] = device_region
 
         return field_dict
 
@@ -161,6 +172,15 @@ class DeviceChangePreview:
 
         tax_at_renewal = d.pop("taxAtRenewal", UNSET)
 
+        def _parse_device_region(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        device_region = _parse_device_region(d.pop("deviceRegion", UNSET))
+
         device_change_preview = cls(
             preview_id=preview_id,
             quantity=quantity,
@@ -177,6 +197,7 @@ class DeviceChangePreview:
             discount_at_renewal=discount_at_renewal,
             subtotal_at_renewal=subtotal_at_renewal,
             tax_at_renewal=tax_at_renewal,
+            device_region=device_region,
         )
 
         device_change_preview.additional_properties = d

@@ -32,6 +32,8 @@ const ERROR_HINTS: Readonly<Record<string, string>> = {
   tier_phone_limit: "The plan has no free phone slot for that many phones. The plan changes in the Lusor app.",
   last_phone: "This is the plan's last Lusor Phone. It cannot be removed here; cancel the plan in the Lusor app.",
   reset_in_progress: "The phone is already being wiped. Do not wipe it again.",
+  device_paused: "This Cloud phone is paused. Resume it in the Lusor app before opening live view.",
+  device_deleting: "This Cloud phone is being deleted and is no longer available.",
 };
 
 const STATUS_HINTS: Readonly<Record<number, string>> = {

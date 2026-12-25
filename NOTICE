@@ -8,12 +8,12 @@ Licences by directory:
 
 - MIT License: the repository root, packages/cli, packages/local,
   apps/agent-service, packages/sdk, packages/sdk-python, packages/pi,
-  packages/format, apps/shared-adb-lib, integrations/herdr, integrations/rex,
+  packages/format, crates/lusor-format, crates/lusor-drivers, crates/lusor-cli, experimental/lusor-blood, apps/shared-adb-lib, integrations/herdr, integrations/rex,
   integrations/dify, integrations/crewai, integrations/n8n,
   integrations/activepieces, integrations/langflow, integrations/flowise,
   integrations/zed, integrations/roo-code, integrations/continue,
-  integrations/vscode, examples, challenges, skills, kits, skills-unverified,
-  benchmarks, docs and plugins (each with its own LICENSE), plus the plugin
+  integrations/vscode, integrations/raycast, examples, challenges, skills, kits,
+  skills-unverified, benchmarks, docs and plugins (each with its own LICENSE), plus the plugin
   marketplace manifests in .claude-plugin, .cursor-plugin and .factory-plugin
   (covered by plugins/LICENSE).
 - BSD License (3-Clause): apps/ios-wda, under apps/ios-wda/LICENSE. It is a

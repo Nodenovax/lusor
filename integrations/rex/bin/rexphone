@@ -1,6 +1,11 @@
 #!/bin/bash
 set -eo pipefail
 
+unset caller_api_key caller_api_url
+caller_api_key="${LUSOR_API_KEY:-}"
+caller_api_url="${LUSOR_API_URL:-}"
+unset LUSOR_API_KEY LUSOR_API_URL REXPHONE_ENV_FILE
+
 if [ "${REXPHONE_NO_PATH_AUGMENT:-0}" != 1 ]; then
   PATH="${PATH:-/usr/bin:/bin}"
   for _dir in /usr/bin /opt/homebrew/bin /usr/local/bin "${HOME:+$HOME/.local/bin}" "${HOME:+$HOME/.volta/bin}" "${HOME:+$HOME/.asdf/shims}" "${HOME:+$HOME/.local/share/mise/shims}"; do
@@ -34,6 +39,81 @@ die() { echo "Error: $*" >&2; exit 1; }
 need() { [ "$1" -ge 2 ] || die "flag needs an argument: $2"; }
 token() { cat "$home_dir/token" 2>/dev/null || true; }
 
+pending_env_file=""
+env_file_handed_off=0
+
+cleanup_pending_env_file() {
+  if [ "$env_file_handed_off" != 1 ] && [ -n "$pending_env_file" ]; then
+    rm -f "$pending_env_file" 2>/dev/null || true
+    pending_env_file=""
+  fi
+}
+trap cleanup_pending_env_file EXIT
+trap 'cleanup_pending_env_file; exit 129' HUP
+trap 'cleanup_pending_env_file; exit 130' INT
+trap 'cleanup_pending_env_file; exit 143' TERM
+
+create_env_file() {
+  local target_dir="${1:-$home_dir}"
+  local has_key=0 has_url=0
+  [[ "$caller_api_key" =~ [^[:space:]] ]] && has_key=1
+  [[ "$caller_api_url" =~ [^[:space:]] ]] && has_url=1
+  if [ "$has_key" = 0 ] && [ "$has_url" = 0 ]; then
+    return 0
+  fi
+  if [ -L "$target_dir" ]; then
+    die "REXPHONE_HOME ($target_dir) must not be a symlink."
+  fi
+  if [ -e "$target_dir" ] && [ ! -d "$target_dir" ]; then
+    die "REXPHONE_HOME ($target_dir) must be a directory."
+  fi
+  if [ -d "$target_dir" ] && [ ! -O "$target_dir" ]; then
+    die "REXPHONE_HOME ($target_dir) must be owned by the current user."
+  fi
+  if [ ! -d "$target_dir" ]; then
+    (umask 077 && mkdir -p "$target_dir")
+  fi
+  chmod 700 "$target_dir"
+  local abs_home
+  abs_home="$(cd -P "$target_dir" && pwd)"
+  local tmp_file
+  tmp_file="$(umask 077 && mktemp "$abs_home/.env.XXXXXX")"
+  chmod 600 "$tmp_file"
+  if ! (
+    umask 077
+    printf '%s\0%s' "$caller_api_key" "$caller_api_url" | node --input-type=module -e '
+      import { readFileSync } from "node:fs";
+      const [rawKey = "", rawUrl = ""] = readFileSync(0, "utf8").split("\0");
+      const apiKey = rawKey.trim();
+      const apiUrl = rawUrl.trim();
+      const out = {};
+      if (apiKey) out.apiKey = apiKey;
+      if (apiUrl) out.apiUrl = apiUrl;
+      process.stdout.write(`${JSON.stringify(out)}\n`);
+    ' > "$tmp_file"
+  ); then
+    rm -f "$tmp_file"
+    die "failed to write temporary RexPhone environment file."
+  fi
+  printf '%s' "$tmp_file"
+}
+
+run_phones() {
+  local bdir="$1"; shift
+  local include_cloud=1 arg
+  for arg in "$@"; do
+    if [ "$arg" = "--local-only" ]; then
+      include_cloud=0
+      break
+    fi
+  done
+  if [ "$include_cloud" = 1 ] && [[ "$caller_api_key" =~ [^[:space:]] ]]; then
+    printf '%s\0%s' "$caller_api_key" "$caller_api_url" | node "$bdir/phones.mjs" --credentials-stdin "$@"
+  else
+    node "$bdir/phones.mjs" "$@"
+  fi
+}
+
 find_rex() {
   if [ -n "${REX_BIN_DIR:-}" ] && [ -x "$REX_BIN_DIR/rex" ]; then echo "$REX_BIN_DIR/rex"; return; fi
   if [ -n "${REX_BIN:-}" ] && [ -x "$REX_BIN" ]; then echo "$REX_BIN"; return; fi
@@ -48,13 +128,20 @@ find_rex() {
     "$HOME/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
     "/Applications/Rex Beta.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
     "/opt/homebrew/bin/rex" "/usr/local/bin/rex" "$HOME/.local/bin/rex"; do
-    [ -x "$candidate" ] && { echo "$candidate"; return; }
+    [ -x "$candidate" ] && { echo "$candidate"; return 0; }
   done
+  return 0
 }
 
 bridge_dir() {
   local d
-  for d in "$self/bridge" "$self/../bridge" "$HOME/Applications/RexPhone.app/Contents/Resources/bridge" "/Applications/RexPhone.app/Contents/Resources/bridge"; do
+  for d in \
+    "$self/bridge" \
+    "$self/../bridge" \
+    "$self/../share/rexphone/bridge" \
+    "$HOME/.local/share/rexphone/bridge" \
+    "$HOME/Applications/RexPhone.app/Contents/Resources/bridge" \
+    "/Applications/RexPhone.app/Contents/Resources/bridge"; do
     [ -f "$d/phones.mjs" ] && { echo "$d"; return; }
   done
   die "bridge directory not found. Reinstall rexphone."
@@ -62,28 +149,127 @@ bridge_dir() {
 
 pane_bin() {
   local c
-  for c in "$self/rexphone-pane" "$HOME/Applications/RexPhone.app/Contents/Resources/rexphone-pane" "/Applications/RexPhone.app/Contents/Resources/rexphone-pane"; do
+  for c in \
+    "$self/rexphone-pane" \
+    "$self/../share/rexphone/bin/rexphone-pane" \
+    "$HOME/Applications/RexPhone.app/Contents/Resources/rexphone-pane" \
+    "/Applications/RexPhone.app/Contents/Resources/rexphone-pane"; do
     [ -x "$c" ] && { echo "$c"; return; }
   done
   die "rexphone-pane not found. Reinstall rexphone."
 }
 
+plugin_bin() {
+  local c
+  for c in \
+    "$self/rexphone-plugin" \
+    "$self/../share/rexphone/bin/rexphone-plugin" \
+    "$HOME/.local/bin/rexphone-plugin" \
+    "$HOME/Applications/RexPhone.app/Contents/Resources/rexphone-plugin" \
+    "/Applications/RexPhone.app/Contents/Resources/rexphone-plugin"; do
+    [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  return 0
+}
+
 app_path() {
-  if [ -n "${REXPHONE_APP:-}" ] && [ -d "$REXPHONE_APP" ]; then echo "$REXPHONE_APP"; return; fi
-  case "$self" in */RexPhone.app/Contents/Resources) [ -d "${self%/Contents/Resources}" ] && { echo "${self%/Contents/Resources}"; return; } ;; esac
+  if [ -n "${REXPHONE_APP:-}" ] && [ -d "$REXPHONE_APP" ]; then echo "$REXPHONE_APP"; return 0; fi
+  case "$self" in */RexPhone.app/Contents/Resources) [ -d "${self%/Contents/Resources}" ] && { echo "${self%/Contents/Resources}"; return 0; } ;; esac
   local a
   for a in "$HOME/Applications/RexPhone.app" "/Applications/RexPhone.app"; do
-    [ -d "$a" ] && { echo "$a"; return; }
+    [ -d "$a" ] && { echo "$a"; return 0; }
   done
+  return 0
+}
+
+run_rex() {
+  local rbin="$1"; shift
+  env -u LUSOR_API_KEY -u LUSOR_API_URL "$rbin" "$@"
+}
+
+rex_supports_phone_block() {
+  local rbin="${1:-}"
+  [ -n "$rbin" ] || return 1
+  run_rex "$rbin" block types --json 2>/dev/null | jq -e '.creators[]?.flavors[]? | select(.flavor == "ai.lusor.phone")' >/dev/null 2>&1
+}
+
+rex_phone_block_home() {
+  local rbin="${1:-}"
+  [ -n "$rbin" ] || return 0
+  run_rex "$rbin" block types --json 2>/dev/null | jq -r '
+    (.creators[]?.flavors[]? | select(.flavor == "ai.lusor.phone") | .options_schema?.properties?.env_file?["x-rexphone-home"]?) // empty
+  ' 2>/dev/null | head -n 1 || true
+}
+
+list_native_blocks() {
+  local rbin="${1:-}"
+  [ -n "$rbin" ] || { echo "[]"; return 0; }
+  local sessions_json sids
+  sessions_json="$(run_rex "$rbin" ls --json 2>/dev/null || true)"
+  [ -n "$sessions_json" ] || { echo "[]"; return 0; }
+  sids="$(jq -r '.sessions[]?.session_id // empty' <<<"$sessions_json" 2>/dev/null || true)"
+  [ -n "$sids" ] || { echo "[]"; return 0; }
+  local items=()
+  while IFS= read -r sid; do
+    [ -n "$sid" ] || continue
+    local blocks_json
+    blocks_json="$(run_rex "$rbin" block ls -s "$sid" --json 2>/dev/null || true)"
+    [ -n "$blocks_json" ] || continue
+    while IFS= read -r b; do
+      [ -n "$b" ] || continue
+      local bid blabel st title rkey dev bstatus
+      bid="$(jq -r '.block_id // empty' <<<"$b")"
+      [ -n "$bid" ] || continue
+      blabel="$(jq -r '.label // "Phone"' <<<"$b")"
+      st="$(run_rex "$rbin" block call -b "$bid" status '{}' 2>/dev/null || echo '{}')"
+      title="$(jq -r --arg fallback "$blabel" '.title // .label // $fallback' <<<"$st" 2>/dev/null || echo "$blabel")"
+      rkey="$(jq -r '.reuse_key // empty' <<<"$st" 2>/dev/null || true)"
+      dev="$(jq -r '.device.key // .requested_device // empty' <<<"$st" 2>/dev/null || true)"
+      bstatus="$(jq -r '.status // "unknown"' <<<"$st" 2>/dev/null || echo "unknown")"
+      items+=("$(jq -nc \
+        --arg blockId "$bid" \
+        --arg sessionId "$sid" \
+        --arg title "$title" \
+        --arg reuseKey "$rkey" \
+        --arg device "$dev" \
+        --arg status "$bstatus" \
+        '{
+          blockId: $blockId,
+          sessionId: $sessionId,
+          mode: "block",
+          flavor: "ai.lusor.phone",
+          title: $title,
+          visible: true,
+          status: $status,
+          hasControl: true,
+          url: ("rex://ai.lusor.phone/" + (if $device != "" then $device else $status end))
+        } + (if $reuseKey != "" then {reuseKey: $reuseKey} else {} end)
+          + (if $device != "" then {device: $device} else {} end)')")
+    done < <(jq -c '.blocks[]? | select(.flavor == "ai.lusor.phone")' <<<"$blocks_json" 2>/dev/null)
+  done <<< "$sids"
+  if [ "${#items[@]}" -eq 0 ]; then
+    echo "[]"
+  else
+    printf '%s\n' "${items[@]}" | jq -s '.'
+  fi
+}
+
+find_native_block() {
+  local native_json="$1" query="$2"
+  if [ -z "$query" ]; then
+    jq -c '.[0] // empty' <<<"$native_json"
+  else
+    jq -c --arg q "$query" '(.[] | select(.blockId == $q or (.reuseKey // "") == $q or (.blockId | endswith($q)))) // empty' <<<"$native_json" | head -n 1
+  fi
 }
 
 raw_get() {
-  curl -s -m "${2:-2}" -X GET "http://127.0.0.1:$port$1" \
+  env -u LUSOR_API_KEY -u LUSOR_API_URL curl -s -m "${2:-2}" -X GET "http://127.0.0.1:$port$1" \
     -H "x-rexphone-token: $(token)"
 }
 
 raw_post() {
-  curl -s -m "${3:-5}" -X POST "http://127.0.0.1:$port$1" \
+  env -u LUSOR_API_KEY -u LUSOR_API_URL curl -s -m "${3:-5}" -X POST "http://127.0.0.1:$port$1" \
     -H 'content-type: application/json' \
     -H "x-rexphone-token: $(token)" \
     -d "${2:-{\}}"
@@ -92,11 +278,11 @@ raw_post() {
 api_call() {
   local method="$1" path="$2" body="${3:-}" timeout="${4:-30}" out code
   if [ "$method" = "GET" ]; then
-    out="$(curl -s -m "$timeout" -w '\n%{http_code}' -X GET "http://127.0.0.1:$port$path" \
+    out="$(env -u LUSOR_API_KEY -u LUSOR_API_URL curl -s -m "$timeout" -w '\n%{http_code}' -X GET "http://127.0.0.1:$port$path" \
       -H "x-rexphone-token: $(token)")" ||
       die "RexPhone.app is not running on 127.0.0.1:$port. Run \"rexphone doctor\"."
   else
-    out="$(curl -s -m "$timeout" -w '\n%{http_code}' -X POST "http://127.0.0.1:$port$path" \
+    out="$(env -u LUSOR_API_KEY -u LUSOR_API_URL curl -s -m "$timeout" -w '\n%{http_code}' -X POST "http://127.0.0.1:$port$path" \
       -H 'content-type: application/json' \
       -H "x-rexphone-token: $(token)" \
       -d "${body:-{\}}")" ||
@@ -113,7 +299,7 @@ ensure_app() {
   raw_get /health 1 | jq -e '.ok == true' >/dev/null 2>&1 && return 0
   local app; app="$(app_path)"
   [ -n "$app" ] || die "RexPhone.app is not installed. Run \"rexphone setup\" or ./install.sh."
-  open -g "$app"
+  env -u LUSOR_API_KEY -u LUSOR_API_URL open -g "$app"
   for _ in $(seq 1 50); do
     raw_get /health 1 | jq -e '.ok == true' >/dev/null 2>&1 && return 0
     sleep 0.1
@@ -140,14 +326,14 @@ Usage:
   rexphone [command] [flags]
 
 Commands:
-  setup        Build or check RexPhone.app and wire Rex Lua bindings
+  setup        Install RexPhone (native Rex 1.1.0+ block plugin and macOS app)
   devices      List local Android, local iPhone, paired, and Lusor Cloud phones
-  open         Open or reuse a phone pane inside Rex
-  ls, list     List open phone panes
-  focus        Focus a phone pane
-  close        Close a phone pane and its Rex block
-  screenshot   Save a PNG screenshot of a phone pane
-  doctor       Verify RexPhone installation, Rex connectivity, and phone tools
+  open         Open or reuse a phone pane or native ai.lusor.phone block in Rex
+  ls, list     List open phone panes and native phone blocks
+  focus        Focus a phone pane or native phone block
+  close        Close a phone pane or native phone block
+  screenshot   Save a PNG screenshot of a phone pane or native phone block
+  doctor       Verify RexPhone installation, Rex plugin, and phone tools
   skill        Print usage guidance for coding agents
 
 Options:
@@ -167,10 +353,11 @@ Usage:
   rexphone open [flags]
 
 Options:
+      --mode MODE         auto, block, or overlay (default auto)
       --device KEY|ID     Phone key, serial, Lusor device id, or name
       --wda-url URL       iPhone WDA URL (USB iproxy, isolated tunnel, or Simulator)
       --local-only        Only match local Android or iPhone devices (never Lusor Cloud)
-      --url URL           Open a Lusor Cloud liveViewUrl or web phone viewer directly
+      --url URL           Open a Lusor Cloud liveViewUrl or web phone viewer (overlay mode)
       --title TEXT        Override pane title
       --split DIR         right, left, above, or below (default right)
       --ratio PCT         Split percentage 1-99 (default 35)
@@ -192,35 +379,35 @@ Usage:
 EOF
       ;;
     ls|list) cat <<'EOF'
-List open phone panes managed by RexPhone.app.
+List open native ai.lusor.phone blocks and RexPhone.app overlay panes.
 
 Usage:
   rexphone ls [--json]
 EOF
       ;;
     focus|close) cat <<EOF
-$( [ "$1" = "focus" ] && echo "Focus an open phone pane." || echo "Close an open phone pane and its Rex block." )
+$( [ "$1" = "focus" ] && echo "Focus an open phone pane or native phone block." || echo "Close an open phone pane or native phone block." )
 
 Usage:
   rexphone $1 [-b BLOCK] [--json]
 EOF
       ;;
     screenshot|shot) cat <<'EOF'
-Save a PNG screenshot of an open phone pane.
+Save a PNG screenshot of an open phone pane or native phone block.
 
 Usage:
   rexphone screenshot [-b BLOCK] [PATH.png] [--json]
 EOF
       ;;
     setup) cat <<'EOF'
-Install or verify RexPhone.app and wire require("rexphone").setup{} into Rex.
+Install RexPhone and wire require("rexphone").setup{} into Rex.
 
 Usage:
-  rexphone setup
+  rexphone setup [--native-only]
 EOF
       ;;
     doctor) cat <<'EOF'
-Check RexPhone.app, Rex CLI, Node >= 22, Lua config, and phone tools.
+Check RexPhone plugin, RexPhone.app, Rex CLI, Node >= 22, Lua config, and phone tools.
 
 Usage:
   rexphone doctor [--json]
@@ -241,8 +428,11 @@ print_skill() {
   cat <<'EOF'
 # rexphone: Phone Panes for Rex
 
-Use `rexphone` inside Rex on macOS to show a live Android phone, iPhone, or
-Lusor Cloud Live View pane beside your terminal.
+Use `rexphone` inside Superlogical Rex (macOS or Linux) to show a live Android
+phone, iPhone, or Lusor Cloud phone beside your terminal. On Rex 1.1.0+,
+`rexphone` uses the native `ai.lusor.phone` block plugin with Kitty Graphics
+and SGR pixel mouse. On Rex 1.0.x or with `--url`, it uses the macOS
+`RexPhone.app` overlay.
 
 ## Common commands
 
@@ -250,13 +440,15 @@ Lusor Cloud Live View pane beside your terminal.
   iPhone (USB `iproxy`, isolated tunnel `--wda-url` / `LUSOR_WDA_URL`, Simulators),
   paired phones, and Lusor Cloud Phones (`LUSOR_API_KEY`).
 - `rexphone open --device <key|id> --reuse --focus=false`: open or reuse an
-  interactive local or cloud phone pane without stealing terminal focus.
+  interactive phone block or overlay without stealing terminal focus.
+- `rexphone open --mode=block --local-only --reuse --focus=false`: force a
+  native Rex 1.1.0+ `ai.lusor.phone` block.
 - `rexphone open --url <liveViewUrl> --reuse=agent --focus=false`: show a
-  Lusor Cloud task's `liveViewUrl` in a reusable side pane.
-- `rexphone ls --json`: list open phone panes.
-- `rexphone screenshot [-b <blockId>] [path.png]`: save a PNG of the pane.
-- `rexphone close [-b <blockId>]`: close the pane and its Rex block.
-- `rexphone doctor`: check RexPhone.app, Rex CLI, Node, and phone tools.
+  Lusor Cloud task's `liveViewUrl` in a reusable macOS overlay pane.
+- `rexphone ls --json`: list open phone blocks and overlay panes.
+- `rexphone screenshot [-b <blockId>] [path.png]`: save a PNG screenshot.
+- `rexphone close [-b <blockId>]`: close the phone block or overlay pane.
+- `rexphone doctor`: check RexPhone plugin, Rex CLI, Node, and phone tools.
 
 ## Connection paths
 
@@ -281,9 +473,9 @@ case "$cmd" in
   -v|--version|version)
     app="$(app_path)"
     if [ -n "$app" ] && [ -x /usr/libexec/PlistBuddy ]; then
-      echo "rexphone $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo 0.1.0)"
+      echo "rexphone $(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo 0.2.0)"
     else
-      echo "rexphone 0.1.0"
+      echo "rexphone 0.2.0"
     fi
     ;;
 
@@ -315,7 +507,7 @@ case "$cmd" in
     done
     command -v node >/dev/null 2>&1 || die "Node 22 or later is required."
     bdir="$(bridge_dir)"
-    out="$(node "$bdir/phones.mjs" "${node_args[@]+"${node_args[@]}"}")"
+    out="$(run_phones "$bdir" "${node_args[@]+"${node_args[@]}"}")"
     if [ "$json" = 1 ]; then
       jq . <<<"$out"
       exit 0
@@ -340,11 +532,14 @@ case "$cmd" in
     ;;
 
   open)
+    mode="auto"
     device="" wda_url="" direct_url="" title="" split="right" ratio="35"
     anchor="${REX_BLOCK:-}" session="${REX_SESSION:-}"
     tab=0 focus=true reuse_set=0 reuse_key="" local_only=0 json=0
     while [ $# -gt 0 ]; do
       case "$1" in
+        --mode) need $# "$1"; mode="$2"; shift 2 ;;
+        --mode=*) mode="${1#*=}"; shift ;;
         --device|-d) need $# "$1"; device="$2"; shift 2 ;;
         --device=*) device="${1#*=}"; shift ;;
         --wda-url) need $# "$1"; wda_url="$2"; shift 2 ;;
@@ -386,6 +581,7 @@ case "$cmd" in
       esac
     done
 
+    case "$mode" in auto|block|overlay) ;; *) die "invalid --mode \"$mode\": use auto, block, or overlay" ;; esac
     case "$split" in right|left|above|below) ;; *) die "invalid --split \"$split\": use right, left, above, or below" ;; esac
     case "$focus" in true|false) ;; *) die "invalid --focus \"$focus\": use true or false" ;; esac
     case "$ratio" in ''|*[!0-9]*) die "invalid --ratio \"$ratio\": use a percent from 1 to 99" ;; esac
@@ -394,6 +590,141 @@ case "$cmd" in
     rex_bin="$(find_rex)"
     [ -n "$rex_bin" ] || die "rex CLI not found. Install Rex first."
 
+    resolved_mode=""
+    if [ -n "$direct_url" ]; then
+      if [ "$mode" = "block" ]; then
+        die "--url requires overlay mode (RexPhone.app); native ai.lusor.phone blocks connect directly to Android, iPhone, or Lusor Cloud devices."
+      fi
+      resolved_mode="overlay"
+    elif [ "$mode" = "block" ]; then
+      rex_supports_phone_block "$rex_bin" || die "Native ai.lusor.phone block plugin is not registered in Rex. Install Rex 1.1.0+ and run \"rex config reload\"."
+      resolved_mode="block"
+    elif [ "$mode" = "overlay" ]; then
+      resolved_mode="overlay"
+    else
+      if rex_supports_phone_block "$rex_bin"; then
+        resolved_mode="block"
+      else
+        resolved_mode="overlay"
+      fi
+    fi
+
+    if [ "$resolved_mode" = "block" ]; then
+      if [ -z "$device" ] && [ -z "$wda_url" ]; then
+        bdir="$(bridge_dir)"
+        if [ "$local_only" = 1 ]; then
+          found="$(run_phones "$bdir" --local-only 2>/dev/null || echo '{"phones":[]}')"
+        else
+          found="$(run_phones "$bdir" 2>/dev/null || echo '{"phones":[]}')"
+        fi
+        device="$(jq -r '(.phones | map(select(.route != "cloud" and .ready)) | .[0].key) // (.phones | map(select(.ready)) | .[0].key) // (.phones[0].key) // empty' <<<"$found")"
+      fi
+      if [ "$reuse_set" = 1 ] && [ -z "$reuse_key" ]; then
+        reuse_key="${device:-${wda_url:+wda:$wda_url}}"
+        [ -n "$reuse_key" ] || reuse_key="default"
+      fi
+
+      if [ "$reuse_set" = 1 ] && [ -n "$reuse_key" ]; then
+        native_json="$(list_native_blocks "$rex_bin")"
+        existing="$(jq -c --arg rk "$reuse_key" '(.[] | select((.reuseKey // "") == $rk or (.device // "") == $rk)) // empty' <<<"$native_json" | head -n 1)"
+        if [ -n "$existing" ]; then
+          existing_id="$(jq -r '.blockId' <<<"$existing")"
+          if [ "$focus" = true ]; then
+            run_rex "$rex_bin" block focus "$existing_id" >/dev/null 2>&1 || true
+          fi
+          if [ "$json" = 1 ]; then jq . <<<"$existing"; else echo "$existing_id"; fi
+          exit 0
+        fi
+      fi
+
+      if [ "$local_only" != 1 ]; then
+        env_home="$home_dir"
+        plugin_home="$(rex_phone_block_home "$rex_bin")"
+        if [ -n "$plugin_home" ] && [[ "$plugin_home" = /* ]]; then
+          env_home="$plugin_home"
+        fi
+        pending_env_file="$(create_env_file "$env_home")"
+      fi
+
+      block_opts="$(jq -nc \
+        --arg device "$device" \
+        --arg wda "$wda_url" \
+        --arg title "$title" \
+        --arg rk "$reuse_key" \
+        --arg ef "$pending_env_file" \
+        --argjson lo "$([ "$local_only" = 1 ] && echo true || echo false)" \
+        '{}
+         + (if $device != "" then {device: $device} else {} end)
+         + (if $wda != "" then {wda_url: $wda} else {} end)
+         + (if $title != "" then {title: $title} else {} end)
+         + (if $rk != "" then {reuse_key: $rk} else {} end)
+         + (if $ef != "" then {env_file: $ef} else {} end)
+         + (if $lo then {local_only: true} else {} end)')"
+
+      if [ "$tab" = 1 ]; then
+        target_session="$session"
+        if [ -z "$target_session" ] && [ -n "$anchor" ]; then
+          target_session="$(run_rex "$rex_bin" api call -s "$anchor" session.view 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null || true)"
+        fi
+        if [ -z "$target_session" ]; then
+          target_session="$(run_rex "$rex_bin" ls --json 2>/dev/null | jq -r '.sessions[0].session_id // empty' 2>/dev/null || true)"
+        fi
+        [ -n "$target_session" ] || die "Could not determine target Rex session for --tab. Pass -s SESSION."
+        win_req="$(jq -nc \
+          --arg sid "$target_session" \
+          --arg lbl "${title:-phone}" \
+          --argjson focus "$focus" \
+          --argjson opts "$block_opts" \
+          '{
+            session_id: $sid,
+            window_label: $lbl,
+            focus: $focus,
+            layout: {
+              block: {
+                flavor: "ai.lusor.phone",
+                label: $lbl,
+                options: $opts
+              }
+            }
+          }')"
+        res="$(run_rex "$rex_bin" api call session.new_window "$win_req")"
+      else
+        new_opts=(--split="$split" --ratio "$ratio" --label "${title:-phone}" --focus="$focus" --json)
+        [ -n "$anchor" ] && new_opts+=(-b "$anchor")
+        [ -n "$session" ] && new_opts+=(-s "$session")
+        res="$(run_rex "$rex_bin" block new "${new_opts[@]}" ai.lusor.phone "$block_opts")"
+      fi
+
+      id="$(jq -r '.block_ids[0] // .block_id // empty' <<<"$res" 2>/dev/null)"
+      [ -n "$id" ] || die "Rex did not open an ai.lusor.phone block: $res"
+      env_file_handed_off=1
+
+      if [ "$json" = 1 ]; then
+        st="$(run_rex "$rex_bin" block call -b "$id" status '{}' 2>/dev/null || echo '{}')"
+        jq -n \
+          --arg blockId "$id" \
+          --arg fallbackTitle "${title:-Phone}" \
+          --arg fallbackReuse "$reuse_key" \
+          --arg fallbackDev "$device" \
+          --argjson st "$st" \
+          '{
+            blockId: $blockId,
+            mode: "block",
+            flavor: "ai.lusor.phone",
+            title: ($st.title // $st.label // $fallbackTitle),
+            visible: true,
+            status: ($st.status // "connecting"),
+            hasControl: true,
+            url: ("rex://ai.lusor.phone/" + ($st.device.key // $st.requested_device // (if $fallbackDev != "" then $fallbackDev else ($st.status // "waiting") end)))
+          }
+          + (if ($st.reuse_key // $fallbackReuse) != "" then {reuseKey: ($st.reuse_key // $fallbackReuse)} else {} end)
+          + (if ($st.device.key // $st.requested_device // $fallbackDev) != "" then {device: ($st.device.key // $st.requested_device // $fallbackDev)} else {} end)'
+      else
+        echo "$id"
+      fi
+      exit 0
+    fi
+
     if [ -n "$direct_url" ]; then
       direct_url="$(tag_url "$direct_url")"
       [ "$reuse_set" = 1 ] && [ -z "$reuse_key" ] && reuse_key="url:default"
@@ -401,9 +732,9 @@ case "$cmd" in
       if [ -z "$device" ] && [ -z "$wda_url" ]; then
         bdir="$(bridge_dir)"
         if [ "$local_only" = 1 ]; then
-          found="$(node "$bdir/phones.mjs" --local-only)"
+          found="$(run_phones "$bdir" --local-only)"
         else
-          found="$(node "$bdir/phones.mjs")"
+          found="$(run_phones "$bdir")"
         fi
         device="$(jq -r '(.phones | map(select(.route != "cloud" and .ready)) | .[0].key) // (.phones | map(select(.ready)) | .[0].key) // (.phones[0].key) // empty' <<<"$found")"
         [ -n "$device" ] || die "No phone found. Run \"rexphone devices\" for Android, iPhone, and Lusor Cloud setup."
@@ -434,7 +765,7 @@ case "$cmd" in
             if [ "$json" = 1 ]; then jq . <<<"$existing"; else echo "$existing_id"; fi
             exit 0
           else
-            "$rex_bin" block close "$existing_id" >/dev/null 2>&1 || true
+            run_rex "$rex_bin" block close "$existing_id" >/dev/null 2>&1 || true
             raw_post /panes/close "$(jq -nc --arg b "$existing_id" '{blockId:$b}')" 2 >/dev/null 2>&1 || true
           fi
         fi
@@ -456,15 +787,19 @@ case "$cmd" in
 
     env_args=("REXPHONE_FOCUS=$focus" "REXPHONE_HOME=$home_dir" "REXPHONE_PORT=$port")
     [ -n "${LUSOR_WDA_URL:-}" ] && env_args+=("LUSOR_WDA_URL=$LUSOR_WDA_URL")
+    if [ -z "$direct_url" ] && [ "$local_only" != 1 ]; then
+      pending_env_file="$(create_env_file)"
+      [ -n "$pending_env_file" ] && env_args+=("REXPHONE_ENV_FILE=$pending_env_file")
+    fi
 
     opts=(--shell=none --label "${title:-phone}" --json --focus="$focus")
     [ -n "$session" ] && opts+=(-s "$session")
     if [ "$tab" = 1 ]; then
-      res="$("$rex_bin" run "${opts[@]}" -- env "${env_args[@]}" "$pb" "${pane_args[@]}")"
+      res="$(run_rex "$rex_bin" run "${opts[@]}" -- env "${env_args[@]}" "$pb" "${pane_args[@]}")"
     else
       opts+=(--split="$split" --ratio "$ratio")
       [ -n "$anchor" ] && opts+=(-b "$anchor")
-      res="$("$rex_bin" split "${opts[@]}" -- env "${env_args[@]}" "$pb" "${pane_args[@]}")"
+      res="$(run_rex "$rex_bin" split "${opts[@]}" -- env "${env_args[@]}" "$pb" "${pane_args[@]}")"
     fi
 
     id="$(jq -r '.block_ids[0] // empty' <<<"$res" 2>/dev/null)"
@@ -490,6 +825,7 @@ case "$cmd" in
       echo "$id"
       die "Opened Rex block $id, but RexPhone.app did not register it. Run \"rexphone doctor\"."
     fi
+    env_file_handed_off=1
 
     resolved_id="$(jq -r '.blockId // empty' <<<"$info" 2>/dev/null)"
     [ -n "$resolved_id" ] && id="$resolved_id"
@@ -510,7 +846,23 @@ case "$cmd" in
         *) die "unknown flag: $1" ;;
       esac
     done
-    out="$(api_call GET /panes)"
+    rex_bin="$(find_rex)"
+    native_json="[]"
+    has_native=0
+    if [ -n "$rex_bin" ] && rex_supports_phone_block "$rex_bin"; then
+      has_native=1
+      native_json="$(list_native_blocks "$rex_bin")"
+    fi
+    overlay_json=""
+    if overlay_raw="$(raw_get /panes 2 2>/dev/null)" && jq -e '.panes' >/dev/null 2>&1 <<<"$overlay_raw"; then
+      overlay_json="$(jq '.panes' <<<"$overlay_raw")"
+    elif [ "$has_native" = 0 ]; then
+      overlay_raw="$(api_call GET /panes)"
+      overlay_json="$(jq '.panes' <<<"$overlay_raw")"
+    else
+      overlay_json="[]"
+    fi
+    out="$(jq -n --argjson native "$native_json" --argjson overlay "$overlay_json" '{panes: ($native + $overlay)}')"
     if [ "$json" = 1 ]; then
       jq . <<<"$out"
     else
@@ -529,6 +881,17 @@ case "$cmd" in
         *) die "unknown flag: $1" ;;
       esac
     done
+    rex_bin="$(find_rex)"
+    if [ -n "$rex_bin" ] && rex_supports_phone_block "$rex_bin"; then
+      native_json="$(list_native_blocks "$rex_bin")"
+      matched="$(find_native_block "$native_json" "$block")"
+      if [ -n "$matched" ]; then
+        id="$(jq -r '.blockId' <<<"$matched")"
+        run_rex "$rex_bin" block focus "$id" >/dev/null
+        if [ "$json" = 1 ]; then jq . <<<"$matched"; else pane_line <<<"$matched"; fi
+        exit 0
+      fi
+    fi
     out="$(api_call POST /panes/focus "$(jq -nc --arg b "$block" '{blockId:$b}')")"
     if [ "$json" = 1 ]; then jq . <<<"$out"; else pane_line <<<"$out"; fi
     ;;
@@ -544,6 +907,17 @@ case "$cmd" in
         *) die "unknown flag: $1" ;;
       esac
     done
+    rex_bin="$(find_rex)"
+    if [ -n "$rex_bin" ] && rex_supports_phone_block "$rex_bin"; then
+      native_json="$(list_native_blocks "$rex_bin")"
+      matched="$(find_native_block "$native_json" "$block")"
+      if [ -n "$matched" ]; then
+        id="$(jq -r '.blockId' <<<"$matched")"
+        run_rex "$rex_bin" block close "$id" >/dev/null
+        if [ "$json" = 1 ]; then jq -nc --arg b "$id" '{closed:$b}'; else echo "$id"; fi
+        exit 0
+      fi
+    fi
     panes_json="$(api_call GET /panes)"
     if [ -z "$block" ]; then
       id="$(jq -r '.panes[0].blockId // empty' <<<"$panes_json")"
@@ -551,9 +925,8 @@ case "$cmd" in
       id="$(jq -r --arg q "$block" '(.panes[] | select(.blockId == $q or .reuseKey == $q or (.blockId | endswith($q))) | .blockId) // empty' <<<"$panes_json" | head -n 1)"
     fi
     [ -n "$id" ] || die "no matching phone pane found"
-    rex_bin="$(find_rex)"
     if [ -n "$rex_bin" ]; then
-      "$rex_bin" block close "$id" >/dev/null 2>&1 || true
+      run_rex "$rex_bin" block close "$id" >/dev/null 2>&1 || true
     fi
     raw_post /panes/close "$(jq -nc --arg b "$id" '{blockId:$b}')" 2 >/dev/null 2>&1 || true
     if [ "$json" = 1 ]; then jq -nc --arg b "$id" '{closed:$b}'; else echo "$id"; fi
@@ -571,10 +944,29 @@ case "$cmd" in
         *) out_path="$1"; shift ;;
       esac
     done
-    body="$(jq -nc --arg b "$block" '{blockId:$b}')"
+    abs_out_path=""
     if [ -n "$out_path" ]; then
       dir="$(cd "$(dirname "$out_path")" 2>/dev/null && pwd -P)" || die "no such directory: $(dirname "$out_path")"
-      body="$(jq -nc --arg b "$block" --arg p "$dir/$(basename "$out_path")" '{blockId:$b, path:$p}')"
+      abs_out_path="$dir/$(basename "$out_path")"
+    fi
+    rex_bin="$(find_rex)"
+    if [ -n "$rex_bin" ] && rex_supports_phone_block "$rex_bin"; then
+      native_json="$(list_native_blocks "$rex_bin")"
+      matched="$(find_native_block "$native_json" "$block")"
+      if [ -n "$matched" ]; then
+        id="$(jq -r '.blockId' <<<"$matched")"
+        call_args="{}"
+        if [ -n "$abs_out_path" ]; then
+          call_args="$(jq -nc --arg p "$abs_out_path" '{path:$p}')"
+        fi
+        out="$(run_rex "$rex_bin" block call -b "$id" screenshot "$call_args")"
+        if [ "$json" = 1 ]; then jq . <<<"$out"; else jq -r '.path' <<<"$out"; fi
+        exit 0
+      fi
+    fi
+    body="$(jq -nc --arg b "$block" '{blockId:$b}')"
+    if [ -n "$abs_out_path" ]; then
+      body="$(jq -nc --arg b "$block" --arg p "$abs_out_path" '{blockId:$b, path:$p}')"
     fi
     out="$(api_call POST /panes/screenshot "$body")"
     if [ "$json" = 1 ]; then jq . <<<"$out"; else jq -r '.path' <<<"$out"; fi
@@ -604,7 +996,7 @@ case "$cmd" in
     else check 0 path "rexphone is not on PATH. Add: export PATH=\"\$HOME/.local/bin:\$PATH\""; fi
 
     rex_bin="$(find_rex)"
-    if [ -n "$rex_bin" ] && rv="$("$rex_bin" version 2>/dev/null | head -n 1)"; then check 1 rex "$rv ($rex_bin)"
+    if [ -n "$rex_bin" ] && rv="$(run_rex "$rex_bin" version 2>/dev/null | head -n 1)"; then check 1 rex "$rv ($rex_bin)"
     else check 0 rex "rex CLI not found. Install Rex first."; fi
 
     if command -v node >/dev/null 2>&1; then
@@ -617,23 +1009,47 @@ case "$cmd" in
     fi
 
     if command -v jq >/dev/null 2>&1; then check 1 jq "$(jq --version 2>/dev/null)"
-    else check 0 jq "jq not found. Install with: brew install jq"; fi
+    else check 0 jq "jq not found. Install jq via your package manager."; fi
+
+    pbin="$(plugin_bin || true)"
+    native_registered=0
+    if [ -n "$rex_bin" ] && rex_supports_phone_block "$rex_bin"; then
+      native_registered=1
+      check 1 plugin "Native ai.lusor.phone block plugin active (${pbin:-rexphone-plugin})"
+    elif [ -n "$pbin" ]; then
+      if [ "$(uname -s)" = "Darwin" ]; then
+        check 0 plugin "rexphone-plugin installed at $pbin (requires Rex 1.1.0+ and rex config reload)" 1
+      else
+        check 0 plugin "rexphone-plugin installed at $pbin, but ai.lusor.phone is not active in Rex (requires Rex 1.1.0+ and rex config reload)"
+      fi
+    else
+      if [ "$(uname -s)" = "Darwin" ]; then
+        check 0 plugin "rexphone-plugin not installed (optional on macOS with RexPhone.app)" 1
+      else
+        check 0 plugin "rexphone-plugin not installed. Run ./install.sh"
+      fi
+    fi
 
     app="$(app_path)"
-    if [ -n "$app" ]; then check 1 app "$app"
-    else check 0 app "RexPhone.app not installed. Run ./install.sh"; fi
+    if [ "$(uname -s)" = "Darwin" ]; then
+      if [ -n "$app" ]; then check 1 app "$app"
+      elif [ "$native_registered" = 1 ]; then check 0 app "RexPhone.app not installed (optional when using native ai.lusor.phone blocks)" 1
+      else check 0 app "RexPhone.app not installed. Run ./install.sh"; fi
+    else
+      check 1 app "Linux uses native Rex 1.1.0+ block plugin (macOS RexPhone.app overlay not needed)" 1
+    fi
 
     rex_cfg="${REX_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/rex/init.lua}"
     rex_cfg_dir="$(dirname "$rex_cfg")"
     if [ -f "$rex_cfg_dir/rexphone/init.lua" ] && grep -Eqs "require[[:space:]]*\(?[\"']rexphone[\"']" "$rex_cfg" 2>/dev/null; then
-      check 1 lua "RexPhone palette actions configured in $rex_cfg"
+      check 1 lua "RexPhone Lua module configured in $rex_cfg"
     else
       check 0 lua "Lua module not wired in $rex_cfg. Run ./install.sh"
     fi
 
     if [ -n "$app" ] && [ "$(uname -s)" = "Darwin" ]; then
       if raw_get /health 1 | jq -e '.ok == true' >/dev/null 2>&1 || {
-        open -g "$app"
+        env -u LUSOR_API_KEY -u LUSOR_API_URL open -g "$app"
         for _ in $(seq 1 50); do raw_get /health 1 | jq -e '.ok == true' >/dev/null 2>&1 && break; sleep 0.1; done
         raw_get /health 1 | jq -e '.ok == true' >/dev/null 2>&1
       }; then
@@ -663,7 +1079,7 @@ case "$cmd" in
     if command -v ffmpeg >/dev/null 2>&1; then check 1 ffmpeg "$(command -v ffmpeg)" 1
     else check 0 ffmpeg "ffmpeg not found (optional; enables H.264 streaming for local iPhones)" 1; fi
 
-    if [ -n "${LUSOR_API_KEY:-}" ]; then check 1 cloud "LUSOR_API_KEY is set" 1
+    if [ -n "$caller_api_key" ]; then check 1 cloud "LUSOR_API_KEY is set" 1
     else check 0 cloud "LUSOR_API_KEY not set (optional; needed for Lusor Cloud and paired phones)" 1; fi
 
     if [ "$json" = 1 ]; then

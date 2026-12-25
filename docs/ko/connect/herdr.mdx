@@ -1,0 +1,82 @@
+---
+title: "Herdr"
+description: "Herdr 안에서 로컬 Android 휴대폰, iPhone, 에뮬레이터, 시뮬레이터, Lusor Cloud Phone을 확인하고 조작합니다."
+---
+
+Lusor는 [`lusor-ai/lusor`](https://github.com/lusor-ai/lusor) 안에 [Herdr](https://herdr.dev)용 확장 두 개를 제공합니다:
+
+- `integrations/herdr/lusor-phones`의 **Lusor Phones**. 어떤 레이아웃에서든 코드 옆에 휴대폰 목록과 상호작용 화면 창을 분할해 주는 Herdr Mod입니다.
+- `integrations/herdr/lusor-layout`의 **Lusor**. `main`을 기반으로 하며, 휴대폰 목록과 실시간 화면을 전환 가능한 오른쪽 열에 도킹하는 Herdr Layout입니다.
+
+두 확장 모두 이 컴퓨터와 Lusor 워크스페이스에서 Lusor가 조작할 수 있는 모든 휴대폰을 보여 주고, 새 탭에서 `npx lusor-ai` 명령을 실행하며, 화면에서 탭, 스와이프, 입력을 할 수 있게 해 줍니다.
+
+## Herdr에 설치
+
+[Herdr Gallery](https://herdr.dev/gallery/)에서 두 확장 중 하나를 설치하거나, [`github.com/lusor-ai/lusor`](https://github.com/lusor-ai/lusor)의 `integrations/herdr/` 아래에 있는 폴더를 복사하세요.
+
+<Steps>
+  <Step title="Node와 ffmpeg 확인">
+    Node 22.19 이상을 설치하세요. 로컬 화면 스트림 헬퍼, Lusor API 헬퍼, `npx lusor-ai`는 Node 22.19 이상이 필요합니다. 실시간 iPhone 화면과 iPhone 녹화를 사용하려면 `ffmpeg`도 `PATH`에 추가하세요.
+  </Step>
+  <Step title="세 개의 mod 폴더 설치">
+    `mods/lusor-phones`, `mods/lusor-phones-screen`, `mods/lusor-phones-frames`를 Herdr mods 디렉터리에 복사하세요. 도킹 레이아웃을 사용하려면 `layouts/lusor.json`과 `layouts/lusor.svg`도 layouts 디렉터리에 복사하세요. 키보드 단축키를 원하면 `keys.json`을 병합하세요.
+  </Step>
+  <Step title="설치 확인">
+    `herdr-app check`를 실행해 세 mod 폴더를 모두 확인하세요. 명령 팔레트를 열고 **Lusor Phones**를 선택해 창을 분할하거나, **Lusor** 레이아웃으로 전환하세요.
+  </Step>
+</Steps>
+
+<Note>
+세 mod 폴더는 항상 함께 설치된 상태로 유지하세요. `mods/lusor-phones-frames`에는 12프레임 링 버퍼가 있어 프레임 쓰기가 화면 mod를 다시 로드하지 않습니다.
+</Note>
+
+## 휴대폰 연결
+
+Lusor Phones는 창이 보이는 동안 이 컴퓨터를 4초마다 스캔하고, Lusor 워크스페이스는 시작 시, 60초마다, 그리고 Refresh 시에 스캔합니다. 모든 로컬 및 클라우드 연결 경로가 동작합니다:
+
+| 휴대폰과 연결 | Lusor가 감지하는 방법 | 필요한 것 |
+| --- | --- | --- |
+| USB를 통한 Android | `adb devices -l` | USB 디버깅을 활성화하고 Android platform-tools를 설치해 `adb`가 `PATH`, `ANDROID_HOME` 또는 `ANDROID_SDK_ROOT`에 있게 하세요. |
+| Wi-Fi를 통한 Android | 호스트와 포트 또는 `_adb-tls-` 이름이 있는 `adb devices -l` | 무선 디버깅으로 휴대폰을 페어링하거나 `adb connect <host>:<port>`를 실행하세요. |
+| Android Emulator | `emulator-<port>` 시리얼이 있는 `adb devices -l` | Android Emulator를 시작하세요. 화면은 gRPC 스크린샷 스트림을 통해 720px 너비로 스트리밍됩니다. |
+| USB를 통한 iPhone | `http://127.0.0.1:8100`의 Runner `/status` | Lusor iPhone runner를 시작하고 `iproxy 8100 8100`으로 8100 포트를 포워딩하세요. 실시간 비디오를 사용하려면 `iproxy 9302 9302`도 실행하세요. ReplayKit Broadcast가 실행 중이면 `iproxy 9300 9300`도 포워딩하고, `--record` 실행에서는 오디오용으로 `iproxy 9301 9301`도 포워딩하세요. |
+| Wi-Fi 또는 터널을 통한 iPhone | `LUSOR_WDA_URL`의 Runner `/status` | 8100, 9300, 9301, 9302 포트에는 뷰어 인증이 없으므로 runner는 공유 Wi-Fi LAN 주소에 바인딩을 거부합니다. 대신 격리되거나 인증된 터널을 통해 iPhone에 접근하세요. Apple의 암호화된 CoreDevice 터널을 사용해 그 `utun*` 주소를 `USE_IP`에 전달하거나, 다른 호스트에서 `ssh -L`로 포트를 `127.0.0.1`로 포워딩하세요. 그런 다음 로그인 셸에서 해당 주소로 `LUSOR_WDA_URL`을 export하세요. 예: `http://127.0.0.1:8100` 또는 `http://[<tunnel-ipv6>]:8100`. |
+| iOS Simulator | `simulatorVersion`을 보고하는 Runner `/status` | iOS Simulator에서 Lusor iPhone runner를 시작하세요. |
+| Lusor Cloud Phone과 페어링된 휴대폰 | `LUSOR_API_KEY`를 사용하는 `GET /v1/devices` | [app.lusor.ai/settings/api-keys](https://app.lusor.ai/settings/api-keys?utm_source=herdr&utm_medium=gallery&utm_campaign=lusor-phones)에서 `LUSOR_API_KEY`를 export하세요. Cloud Android 휴대폰, Cloud iPhone, 페어링된 원격 휴대폰을 나열합니다. |
+
+실시간 화면과 `--record`는 runner 호스트에서 iPhone의 비디오를 읽습니다. 9300 포트의 ReplayKit Broadcast 비디오, 9301 포트의 앱 오디오, 9302 포트의 runner 스크린샷 스트림입니다. iOS Simulator의 runner는 `127.0.0.1`의 해당 포트에서 바로 응답합니다. 암호화된 CoreDevice 터널에 연결된 실제 iPhone은 `utun*` 터널 주소에서 바로 응답합니다. USB 또는 SSH 터널을 통하는 경우에는 표에 나온 대로 `iproxy` 또는 `ssh -L`로 필요한 각 포트를 `127.0.0.1`로 포워딩하세요.
+
+호스팅 휴대폰이 필요하신가요? [app.lusor.ai/phones](https://app.lusor.ai/phones?utm_source=herdr&utm_medium=gallery&utm_campaign=lusor-phones)에서 추가하세요.
+
+## 작업 실행과 화면 조작
+
+목록에서 휴대폰을 선택하면 해당 작업 카드가 열립니다. 선택 상태는 Herdr의 모든 Lusor Phones 창과 화면에서 공유됩니다.
+
+- **Run.** 선택한 휴대폰에 대해 `npx --yes lusor-ai run "<task>"`를 실행하는 `Lusor run` 탭을 엽니다. 작업 상자에서 Enter를 누르면 `Run`이 실행됩니다.
+- **Scrape and Crawl.** `app://settings` 같은 `app://` 주소를 전달하면 `npx --yes lusor-ai scrape` 또는 `npx --yes lusor-ai crawl`을 실행하는 탭이 열립니다.
+- **Browser.** Android 휴대폰에서는 `npx --yes lusor-ai browser`를 실행하는 탭을 열고, Playwright 같은 별도 클라이언트용 Chrome DevTools Protocol 엔드포인트를 출력합니다. Lusor Cloud Phone이나 페어링된 Android 휴대폰에서는 연결 자체를 열지 않고 엔드포인트 URL과 필요한 `Authorization: Bearer $LUSOR_API_KEY` 헤더를 출력합니다.
+- **Record video.** 이 컴퓨터의 휴대폰에서 `Run`, `Scrape`, `Crawl`에 사용할 수 있습니다. `--record`를 추가하며, 아무것도 업로드하지 않고 `./lusor-artifacts` 아래에 `steps.json`과 `recording.mp4`를 저장합니다. Android 휴대폰은 `adb screenrecord`로 비디오만 녹화합니다. 로컬 iPhone은 runner의 H.264 스트림을 녹화하고, `PATH`의 `ffmpeg`가 `recording.mp4`를 작성합니다. 녹화에 앱의 48 kHz AAC 오디오가 포함되는 것은 앱이 소리를 재생하는 동안 ReplayKit Broadcast가 이를 캡처할 때뿐이므로, Broadcast 녹화도 비디오만 담길 수 있습니다. Broadcast가 시작되지 않으면 iPhone은 9302 포트의 runner 스크린샷 스트림을 녹화하며, 이는 비디오만 포함합니다. 스트림이 전혀 시작되지 않으면 iPhone은 스크린샷을 저장하고 `ffmpeg`가 이를 무음 비디오로 합칩니다. `ffmpeg`가 없으면 스크린샷은 폴더에 남습니다.
+
+각 탭은 Android의 경우 `--device <serial>`, iPhone의 경우 `--wda-url <url>`, 클라우드 또는 페어링된 휴대폰의 경우 `--cloud --device <id>`를 받습니다.
+
+### 상호작용 화면 창
+
+휴대폰 카드에서 **Screen**을 클릭하면 오른쪽에 `lusor-phones-screen`이 열리며, **Lusor** 레이아웃의 도킹된 화면을 사용할 수도 있습니다.
+
+- **이 컴퓨터의 휴대폰.** 최대 초당 30프레임으로 스트리밍합니다. Android Emulator는 gRPC 스크린샷 스트림을 통해 720px 너비로 스트리밍하고, Android 휴대폰은 `adb`를 통해 `adb exec-out screencap`을 반복합니다. 클릭하면 탭, 500 ms 이상 누르면 길게 누르기, 드래그하면 스와이프, 스크롤하면 세로 스와이프, 화면을 클릭한 뒤 입력하면 텍스트와 키를 전송합니다. Back, Home, Recent apps 버튼은 헤더에 있습니다. Herdr 창, 휴대폰 열 또는 화면 블록이 숨겨지면 스트리밍이 일시 중지됩니다.
+- **이 컴퓨터의 iPhone.** runner의 H.264 비디오를 스트리밍하고, `ffmpeg`가 이를 최대 720px 너비의 프레임으로 디코딩합니다. ReplayKit Broadcast가 이미 실행 중이면 화면은 9300 포트의 비디오만 읽고 Broadcast는 그대로 둡니다. 그렇지 않으면 9302 포트의 runner 무음 스크린샷 스트림에 참여하거나 초당 15프레임으로 하나를 시작하며, 닫을 때는 자신이 시작한 스트림만 중지합니다. `ffmpeg`가 없거나, 접근 가능한 비디오 포트가 없거나, 5초 안에 첫 프레임이 없거나, 비디오가 멈추면 화면은 대신 runner의 `/vision/screenshot`을 반복합니다.
+- **Lusor Cloud Phone과 페어링된 휴대폰.** 선택 시 스크린샷을 표시하고 탭, 스와이프, 텍스트 입력, 키 입력 후마다 새로 고치며, 백그라운드 폴링은 하지 않습니다. 새 캡처를 원하면 **Refresh**를 클릭하고, 실시간 브라우저 세션을 열려면 **Live View**를 클릭하세요.
+
+## 단축키와 환경 변수
+
+- **Linux와 Windows에서는 `Ctrl+Shift+Y`, Mac에서는 `Cmd+Shift+Y`.** **Lusor** 레이아웃에서는 오른쪽 휴대폰 열을 전환합니다. 다른 레이아웃에서는 포커스된 창을 **Lusor Phones**로 분할합니다.
+- **`LUSOR_API_KEY`.** Node API 헬퍼가 로그인 셸에서 읽으므로 키가 Herdr 상태에 들어가지 않습니다. 요청은 `User-Agent: lusor-herdr/0.1.0`을 보냅니다.
+- **`LUSOR_API_URL`.** 선택적 API origin 재정의입니다. 기본값은 `https://api.lusor.ai`입니다. `https://` origin이거나 이 컴퓨터의 로컬 `http://` 주소여야 합니다.
+- **`LUSOR_WDA_URL`.** 루프백이나 격리된 터널(예: 암호화된 CoreDevice 터널 또는 `127.0.0.1`로의 SSH 포트 포워딩)을 통해 접근하는 iPhone runner의 선택적 URL입니다. 예: `http://127.0.0.1:8100`. runner를 공유 Wi-Fi LAN 주소에 바인딩하거나 `LUSOR_WDA_URL`을 그런 주소로 지정하지 마세요.
+- **`LUSOR_WDA_VIDEO_PORT`.** runner 호스트에서 ReplayKit Broadcast 비디오의 선택적 포트입니다. 기본값은 `9300`입니다. 실시간 화면과 `--record`가 읽습니다.
+- **`LUSOR_WDA_AUDIO_PORT`.** runner 호스트에서 ReplayKit Broadcast 앱 오디오의 선택적 포트입니다. 기본값은 `9301`입니다. `--record`가 읽습니다.
+- **`LUSOR_WDA_SCREENSHOT_VIDEO_PORT`.** runner 호스트에서 runner 스크린샷 스트림의 선택적 포트입니다. 기본값은 `9302`입니다. 실시간 화면과 `--record`가 읽습니다.
+
+## Herdr를 코딩 에이전트와 페어링
+
+Herdr 터미널에서 Lusor Phones와 함께 어떤 AI 코딩 에이전트든 실행할 수 있습니다. 그 에이전트가 Lusor 도구를 직접 호출하게 하려면 [MCP](/ko/connect)로 연결하거나 [`@lusor/pi-phone-use`](/ko/connect/pi)를 설치하세요.

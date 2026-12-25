@@ -533,3 +533,312 @@ test('applyTurnResult clears transient Direct Control liveViewUrl on terminal st
     assert.equal(messages.some((m) => m.type === 'screenshot'), true);
   }
 });
+
+test('openInitialView streams active run immediately without queueing a Direct Control screenshot', async () => {
+  for (const activeStatus of ['processing', 'awaiting_human']) {
+    const messages = [];
+    let startInteractCalls = 0;
+    let stopInteractCalls = [];
+    let occupancyCalls = 0;
+    let liveViewCalls = [];
+
+    const client = {
+      async startInteract() {
+        startInteractCalls += 1;
+        return makeTurnResult({ id: 'dc-sess-1' });
+      },
+      async continueInteract() {
+        throw new Error('continueInteract should not be called');
+      },
+      async stopInteract(id) {
+        stopInteractCalls.push(id);
+        return { success: true, id, status: 'stopped', sessionDurationMs: 100, creditsBilled: 0 };
+      },
+      async getDeviceOccupancy() {
+        occupancyCalls += 1;
+        return {
+          active: { sessionId: 'agent-run-42', agentName: 'Runner', startedAt: '2026-01-01T00:00:00Z' },
+          queueCount: 0,
+        };
+      },
+      async getActiveTaskLiveView(sessionId, opts) {
+        liveViewCalls.push({ sessionId, workspaceId: opts?.workspaceId });
+        return {
+          id: sessionId,
+          status: activeStatus,
+          liveViewUrl: LIVE_URL_RUN,
+        };
+      },
+    };
+
+    const controller = new LiveViewController(
+      makeDevice({
+        occupancy: {
+          active: { sessionId: 'agent-run-42', agentName: 'Runner', startedAt: '2026-01-01T00:00:00Z' },
+          queueCount: 0,
+        },
+      }),
+      {
+        getClient: async () => client,
+        getWorkspaceId: () => 'ws-1',
+        postMessage: (m) => messages.push(m),
+      },
+    );
+
+    await controller.openInitialView();
+
+    assert.equal(occupancyCalls, 1);
+    assert.deepEqual(liveViewCalls, [{ sessionId: 'agent-run-42', workspaceId: 'ws-1' }]);
+    assert.equal(startInteractCalls, 0, `openInitialView must not queue screenshot on ${activeStatus} run`);
+    assert.equal(controller.isBusy, false);
+    assert.equal(controller.currentWatchedSessionId, 'agent-run-42');
+    assert.equal(controller.currentSessionId, null);
+    assert.equal(controller.currentLiveViewUrl, LIVE_URL_RUN);
+    assert.equal(messages.some((m) => m.type === 'error'), false);
+
+    const liveMsg = messages.find((m) => m.type === 'liveView');
+    assert.deepEqual(liveMsg, {
+      type: 'liveView',
+      url: LIVE_URL_RUN,
+      sessionId: null,
+      switchToStream: true,
+    });
+    assert.deepEqual(messages.at(-1), {
+      type: 'status',
+      status: 'ready',
+      statusLabel: 'Streaming',
+      busyText: null,
+      sessionId: null,
+    });
+
+    await controller.stopActiveSession();
+    assert.deepEqual(stopInteractCalls, [], 'stopActiveSession must not stop a watched external run');
+  }
+});
+
+test('openInitialView on active run without liveViewUrl posts ACTIVE_RUN_NO_LIVE_LINK_MESSAGE and queues no screenshot', async () => {
+  const messages = [];
+  let startInteractCalls = 0;
+
+  const client = {
+    async startInteract() {
+      startInteractCalls += 1;
+      return makeTurnResult();
+    },
+    async continueInteract() {
+      throw new Error('continueInteract should not be called');
+    },
+    async stopInteract() {
+      throw new Error('stopInteract should not be called');
+    },
+    async getDeviceOccupancy() {
+      return {
+        active: { sessionId: 'run-no-link', agentName: 'Runner', startedAt: null },
+        queueCount: 0,
+      };
+    },
+    async getActiveTaskLiveView(sessionId) {
+      return { id: sessionId, status: 'processing', liveViewUrl: null };
+    },
+  };
+
+  const controller = new LiveViewController(makeDevice(), {
+    getClient: async () => client,
+    getWorkspaceId: () => 'ws-1',
+    postMessage: (m) => messages.push(m),
+  });
+
+  await controller.openInitialView();
+
+  assert.equal(startInteractCalls, 0);
+  assert.equal(controller.isBusy, false);
+  assert.equal(controller.currentWatchedSessionId, null);
+  assert.equal(controller.currentLiveViewUrl, null);
+  assert.deepEqual(
+    messages.find((m) => m.type === 'liveView'),
+    {
+      type: 'liveView',
+      url: null,
+      sessionId: null,
+      switchToStream: false,
+      switchToDirect: true,
+    },
+  );
+  assert.deepEqual(
+    messages.find((m) => m.type === 'error'),
+    { type: 'error', message: ACTIVE_RUN_NO_LIVE_LINK_MESSAGE },
+  );
+  assert.deepEqual(messages.at(-1), {
+    type: 'status',
+    status: 'ready',
+    statusLabel: 'Ready',
+    busyText: null,
+    sessionId: null,
+  });
+});
+
+test('openInitialView falls back to Direct Control screenshot without NO_ACTIVE_STREAM_MESSAGE on idle, 404, or terminal runs', async () => {
+  const cases = [
+    {
+      name: 'idle phone',
+      occupancy: { active: null, queueCount: 0 },
+      getActiveTaskLiveView: async () => {
+        throw new Error('getActiveTaskLiveView should not be called when phone is idle');
+      },
+    },
+    {
+      name: '404 active task',
+      occupancy: {
+        active: { sessionId: 'ended-404', agentName: 'Runner', startedAt: null },
+        queueCount: 0,
+      },
+      getActiveTaskLiveView: async () => {
+        throw new LusorApiError('Task not found', { statusCode: 404, errorCode: 'not_found' });
+      },
+    },
+    {
+      name: 'completed task',
+      occupancy: {
+        active: { sessionId: 'ended-completed', agentName: 'Runner', startedAt: null },
+        queueCount: 0,
+      },
+      getActiveTaskLiveView: async (sessionId) => ({
+        id: sessionId,
+        status: 'completed',
+        liveViewUrl: null,
+      }),
+    },
+    {
+      name: 'failed task',
+      occupancy: {
+        active: { sessionId: 'ended-failed', agentName: 'Runner', startedAt: null },
+        queueCount: 0,
+      },
+      getActiveTaskLiveView: async (sessionId) => ({
+        id: sessionId,
+        status: 'failed',
+        liveViewUrl: null,
+      }),
+    },
+    {
+      name: 'cancelled task',
+      occupancy: {
+        active: { sessionId: 'ended-cancelled', agentName: 'Runner', startedAt: null },
+        queueCount: 0,
+      },
+      getActiveTaskLiveView: async (sessionId) => ({
+        id: sessionId,
+        status: 'cancelled',
+        liveViewUrl: null,
+      }),
+    },
+  ];
+
+  for (const scenario of cases) {
+    const messages = [];
+    let startInteractCalls = 0;
+
+    const client = {
+      async startInteract(opts) {
+        startInteractCalls += 1;
+        opts.onStarted?.({ id: 'dc-init-1', liveViewUrl: LIVE_URL_TURN });
+        return makeTurnResult({
+          id: 'dc-init-1',
+          status: 'completed',
+          liveViewUrl: LIVE_URL_TURN,
+        });
+      },
+      async continueInteract() {
+        throw new Error('continueInteract should not be called');
+      },
+      async stopInteract() {
+        throw new Error('stopInteract should not be called');
+      },
+      async getDeviceOccupancy() {
+        return scenario.occupancy;
+      },
+      getActiveTaskLiveView: scenario.getActiveTaskLiveView,
+    };
+
+    const controller = new LiveViewController(makeDevice(), {
+      getClient: async () => client,
+      getWorkspaceId: () => 'ws-1',
+      postMessage: (m) => messages.push(m),
+    });
+
+    await controller.openInitialView();
+
+    assert.equal(startInteractCalls, 1, `${scenario.name} should fall back to Direct Control screenshot`);
+    assert.equal(controller.currentSessionId, 'dc-init-1');
+    assert.equal(controller.currentWatchedSessionId, null);
+    assert.equal(controller.currentLiveViewUrl, null);
+    assert.equal(
+      messages.some((m) => m.type === 'liveView' && m.url !== null),
+      false,
+      `${scenario.name} must never embed a completed screenshot turn liveViewUrl`,
+    );
+    assert.equal(messages.some((m) => m.type === 'screenshot'), true);
+    assert.equal(
+      messages.some((m) => m.type === 'error'),
+      false,
+      `${scenario.name} must not post NO_ACTIVE_STREAM_MESSAGE on initial open`,
+    );
+  }
+});
+
+test('openInitialView enforces concurrency guard while active-run lookup is in flight', async () => {
+  const messages = [];
+  let occupancyCalls = 0;
+  let lookupSignal = null;
+  let resolveOccupancy;
+
+  const client = {
+    async startInteract() {
+      throw new Error('startInteract should not be called');
+    },
+    async continueInteract() {
+      throw new Error('continueInteract should not be called');
+    },
+    async stopInteract() {
+      throw new Error('stopInteract should not be called');
+    },
+    getDeviceOccupancy(_workspaceId, _deviceId, signal) {
+      occupancyCalls += 1;
+      lookupSignal = signal;
+      return new Promise((resolve) => {
+        resolveOccupancy = () =>
+          resolve({
+            active: { sessionId: 'agent-run-7', agentName: 'Runner', startedAt: null },
+            queueCount: 0,
+          });
+      });
+    },
+    async getActiveTaskLiveView(sessionId) {
+      return { id: sessionId, status: 'processing', liveViewUrl: LIVE_URL_RUN };
+    },
+  };
+
+  const controller = new LiveViewController(makeDevice(), {
+    getClient: async () => client,
+    getWorkspaceId: () => 'ws-1',
+    postMessage: (m) => messages.push(m),
+  });
+
+  const openPromise = controller.openInitialView();
+  await Promise.resolve();
+  assert.equal(controller.isBusy, true);
+  assert.equal(occupancyCalls, 1);
+
+  await controller.startLiveStream();
+  assert.equal(occupancyCalls, 1);
+  assert.equal(lookupSignal?.aborted, false);
+  assert.deepEqual(
+    messages.find((m) => m.type === 'error'),
+    { type: 'error', message: CONCURRENT_ACTION_ERROR },
+  );
+
+  resolveOccupancy();
+  await openPromise;
+  assert.equal(controller.isBusy, false);
+  assert.equal(controller.currentLiveViewUrl, LIVE_URL_RUN);
+});

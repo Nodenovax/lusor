@@ -1,0 +1,52 @@
+---
+title: "Mac 앱 설치"
+description: "Mac용 Lusor를 다운로드하고, 로그인하고, 앱을 최신 상태로 유지합니다."
+---
+
+Lusor Mac 앱은 사용자의 iPhone을 Lusor에 연결하며, [app.lusor.ai](https://app.lusor.ai)에서 사용하는 것과 동일한 앱을 실행합니다. 이 앱은 사용자의 iPhone을 사용할 때만 필요합니다. iOS 27에서는 대신 [Lusor iPhone 앱](/ko/help/install-the-iphone-app)을 사용할 수 있습니다. Lusor Phone은 브라우저의 app.lusor.ai에서 작동합니다.
+
+## 요구 사항
+
+- Apple silicon이 탑재된 Mac. Mac 앱은 Intel Mac에서 실행되지 않습니다.
+- Lusor 계정. 앱을 설정하는 동안 계정을 만들 수 있습니다.
+- iPhone을 연결하려면 전체 Xcode와 몇 가지 추가 항목이 필요합니다. [iPhone 연결](/ko/help/connect-your-iphone#요구-사항)을 참고하세요.
+
+## 설치
+
+<Steps>
+  <Step title="앱 다운로드">
+    [Lusor for Mac](https://releases.lusor.ai/mac/Lusor-latest.dmg)을 다운로드합니다. 앱의 **Add phone** → **Personal iPhone** 아래에도 **Download Lusor for Mac**이라는 레이블로 같은 링크가 있습니다.
+  </Step>
+  <Step title="Applications 폴더로 이동">
+    다운로드한 파일을 열고 **Lusor**를 **Applications** 폴더로 드래그합니다.
+  </Step>
+  <Step title="Lusor를 열고 로그인">
+    Applications에서 Lusor를 엽니다. **Sign in to Lusor** 화면에서 **Continue in browser**를 선택합니다. 로그인하거나 계정을 만들 수 있도록 브라우저가 열립니다. 완료하면 Mac 앱이 자동으로 다음 단계로 넘어갑니다.
+  </Step>
+  <Step title="iPhone이 연결될 위치 선택">
+    둘 이상의 조직에 속해 있으면 Lusor가 **Which organization?**을 묻습니다. 그다음 **Which workspace?**를 묻습니다. 설정이 끝나면 iPhone이 해당 워크스페이스에 참여합니다.
+  </Step>
+</Steps>
+
+iPhone으로 계속하려면 [iPhone 연결](/ko/help/connect-your-iphone)을 따르세요.
+
+## 메뉴 막대 메뉴
+
+Lusor는 Mac 메뉴 막대에 아이콘을 표시합니다. 이 메뉴는 iPhone이 연결되어 있는지 보여 주며 다음 항목이 있습니다.
+
+| 항목 | 기능 |
+| --- | --- |
+| **Open Lusor** | 앱 창을 엽니다. |
+| **Find iPhones…** | 이 Mac에 연결된 iPhone을 찾아 다른 iPhone을 설정할 수 있게 합니다. |
+| **Reconnect iPhone** | iPhone 연결이 끊겼거나 확인이 필요할 때 다시 연결을 시도합니다. |
+| **Pause iPhone** | 에이전트가 iPhone을 사용하지 못하게 합니다: **Pause for 1 hour**, **Pause until tomorrow** 또는 **Pause until I resume**. |
+| **Check for Updates…** | 앱의 새 버전을 확인합니다. |
+| **Quit Lusor** | 앱을 종료합니다. Lusor가 닫혀 있는 동안에는 에이전트가 iPhone에 접근할 수 없습니다. |
+
+## 계정 페이지는 브라우저에서 열립니다
+
+Mac 앱에서 **Members**, **Billing**, **Connectors**, **API Keys**는 앱 내부가 아니라 브라우저의 app.lusor.ai에서 열립니다. 이 항목에는 **Open Lusor Web**이 표시됩니다.
+
+## 업데이트
+
+Lusor는 시작할 때와 그 이후 몇 시간마다 업데이트를 확인합니다. 업데이트가 준비되면 알림을 받게 되고, 메뉴 막대 항목이 **Install Lusor *version* and Restart…**로 바뀝니다. 재시작하면 iPhone에서 실행 중인 에이전트 작업이 중단되므로, 업데이트는 해당 항목을 선택할 때만 설치됩니다.

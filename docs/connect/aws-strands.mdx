@@ -22,7 +22,7 @@ Load `LUSOR_API_KEY` from your secret manager or an untracked `.env` file.
 
 ## Option 1: Built-in `MCPClient` over Streamable HTTP
 
-`strands.tools.mcp.MCPClient` takes a transport callable returning a Streamable HTTP transport tuple and supports `tool_filters` (exact names or compiled regexes). Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 26 API-key tools before filtering (OAuth sign-in in interactive clients exposes 19 tools). Keep both `list_tools_sync()` and `agent(...)` inside the `with mcp_client:` context manager.
+`strands.tools.mcp.MCPClient` takes a transport callable returning a Streamable HTTP transport tuple and supports `tool_filters` (exact names or compiled regexes). Authenticating `https://mcp.lusor.ai/mcp` with `Authorization: Bearer <key>` exposes 27 API-key tools before filtering (OAuth sign-in in interactive clients exposes 20 tools). Keep both `list_tools_sync()` and `agent(...)` inside the `with mcp_client:` context manager.
 
 ```python strands_mcp.py
 from __future__ import annotations
@@ -185,7 +185,7 @@ Keep `follow_redirects=False` so `X-Api-Key` is never leaked across redirects, p
 
 <CardGroup cols={2}>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and read-only checks.
+    Review all 27 API-key MCP tools and read-only checks.
   </Card>
   <Card title="Python SDK" icon="code" href="/sdks/python">
     Install the typed Python client from source when needed.

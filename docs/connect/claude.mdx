@@ -67,7 +67,7 @@ Then run `/mcp` in Claude Code, select `lusor` and choose **Authenticate** to si
 To connect without signing in, set **Authentication** to **No sign in** when you add the connector. Under **Request headers**, add `Authorization` with the value `Bearer lusor_...` (a key from your workspace's **API keys** page). Everyone who uses that connector then shares that key's workspace.
 
 <Note>
-Claude reaches Lusor from Anthropic's cloud, not from your computer, so this works the same in every Claude app. See [Connect an AI app](/connect#signing-in) for sign-in details and what Lusor allows over MCP (19 tools with OAuth sign-in, 26 tools with a workspace API key), or [Authentication](/authentication) for workspace API keys.
+Claude reaches Lusor from Anthropic's cloud, not from your computer, so this works the same in every Claude app. See [Connect an AI app](/connect#signing-in) for sign-in details and what Lusor allows over MCP (20 tools with OAuth sign-in, 27 tools with a workspace API key), or [Authentication](/authentication) for workspace API keys.
 </Note>
 
 ## Remote MCP vs local CLI (`npx lusor-ai`)
@@ -96,7 +96,7 @@ Yes. Install [Lusor Launcher](/help/connect-your-android) on Android 12 or later
 
 ### What is the difference between OAuth sign-in and an API key in Claude?
 
-Signing in with Lusor (OAuth) gives Claude 19 tools covering phone control, Lusor Core (`scrape`, `map`, `crawl`, `interact`, `agent`), and listing or checking phones, without exposing an API key. Using an `Authorization: Bearer` workspace API key gives 26 tools, adding 7 tools for buying, removing, or wiping Cloud Android phones, installing catalog apps, and calling `/v1` API endpoints directly. See [Connect an AI app](/connect#what-the-app-gets).
+Signing in with Lusor (OAuth) gives Claude 20 tools covering phone control, Lusor Core (`scrape`, `map`, `crawl`, `interact`, `agent`), and listing or checking phones, without exposing an API key. Using an `Authorization: Bearer` workspace API key gives 27 tools, adding 7 tools for buying, removing, or wiping Cloud Android phones, installing catalog apps, and calling `/v1` API endpoints directly. See [Connect an AI app](/connect#what-the-app-gets).
 
 ### Are actions Claude runs on my phone recorded?
 

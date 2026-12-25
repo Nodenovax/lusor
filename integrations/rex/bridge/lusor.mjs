@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export const USER_AGENT = "lusor-rex/0.1.0";
 export const UTM = "utm_source=rex&utm_medium=integration&utm_campaign=lusor-phones";
@@ -9,6 +12,8 @@ export const PRODUCTION_API = "https://api.lusor.ai";
 const CALL_MS = 20_000;
 const TURN_MS = 55_000;
 const POLL_MS = 800;
+const MAX_ENV_FILE_BYTES = 64 * 1024;
+const ONE_SHOT_ENV_BASENAME_RE = /^\.env\.[A-Za-z0-9._-]{6,64}$/;
 export const PNG_MAX_BYTES = 25 * 1024 * 1024;
 const DATA_PNG_PREFIX = "data:image/png;base64,";
 const ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -35,6 +40,309 @@ export class LusorRefusal extends Error {}
 
 function nonEmpty(value) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function defaultRexphoneHome(env = process.env) {
+  return nonEmpty(env?.REXPHONE_HOME) ?? path.join(os.homedir(), ".rexphone");
+}
+
+export function sanitizedChildEnv(env = process.env) {
+  const out = { ...env };
+  delete out.LUSOR_API_KEY;
+  delete out.LUSOR_API_URL;
+  delete out.REXPHONE_ENV_FILE;
+  return out;
+}
+
+function resolveValidatedHomeDir(homeDir, { optional = false, fsImpl = fs } = {}) {
+  const target = nonEmpty(homeDir) ?? defaultRexphoneHome();
+  let homeLstat;
+  try {
+    homeLstat = fsImpl.lstatSync(target);
+  } catch (error) {
+    if (optional && error?.code === "ENOENT") return null;
+    throw new LusorRefusal("REXPHONE_HOME directory does not exist");
+  }
+  if (homeLstat.isSymbolicLink() || !homeLstat.isDirectory()) {
+    throw new LusorRefusal("REXPHONE_HOME must be a real directory, not a symlink");
+  }
+  if (typeof process.getuid === "function" && homeLstat.uid !== process.getuid()) {
+    throw new LusorRefusal("REXPHONE_HOME must be owned by the current user");
+  }
+  return fsImpl.realpathSync(target);
+}
+
+function readBoundedFd(fd, maxBytes, fsImpl = fs) {
+  const chunks = [];
+  let total = 0;
+  const buf = Buffer.alloc(4096);
+  for (;;) {
+    const n = fsImpl.readSync(fd, buf, 0, buf.length, null);
+    if (n === 0) break;
+    total += n;
+    if (total > maxBytes) {
+      throw new LusorRefusal("environment file exceeds maximum allowed size");
+    }
+    chunks.push(Buffer.from(buf.subarray(0, n)));
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
+
+function readSecureFileInHome(
+  filePath,
+  homeDir,
+  { optional = false, basenameRe = null, exactBasename = null, fsImpl = fs } = {},
+) {
+  if (typeof filePath !== "string" || !filePath.trim() || filePath.includes("\0")) {
+    throw new LusorRefusal("env_file must be a valid absolute path");
+  }
+  if (!path.isAbsolute(filePath)) {
+    throw new LusorRefusal("env_file must be an absolute path inside REXPHONE_HOME");
+  }
+
+  const realHome = resolveValidatedHomeDir(homeDir, { optional, fsImpl });
+  if (!realHome) return null;
+
+  const normalized = path.resolve(filePath);
+  const parentDir = path.dirname(normalized);
+  const baseName = path.basename(normalized);
+  if (!baseName || baseName === "." || baseName === "..") {
+    throw new LusorRefusal("env_file path is invalid");
+  }
+  if (exactBasename !== null && baseName !== exactBasename) {
+    throw new LusorRefusal("env_file path is invalid");
+  }
+  if (basenameRe !== null && !basenameRe.test(baseName)) {
+    throw new LusorRefusal("env_file must match .env.<token> directly inside REXPHONE_HOME");
+  }
+
+  let realParent;
+  try {
+    realParent = fsImpl.realpathSync(parentDir);
+  } catch (error) {
+    if (optional && error?.code === "ENOENT") return null;
+    throw new LusorRefusal("env_file parent directory does not exist");
+  }
+
+  if (realParent !== realHome) {
+    throw new LusorRefusal("env_file must reside directly inside REXPHONE_HOME");
+  }
+
+  const resolvedPath = path.join(realHome, baseName);
+  if (path.dirname(resolvedPath) !== realHome) {
+    throw new LusorRefusal("env_file must reside directly inside REXPHONE_HOME");
+  }
+
+  let lst;
+  try {
+    lst = fsImpl.lstatSync(resolvedPath);
+  } catch (error) {
+    if (optional && error?.code === "ENOENT") return null;
+    throw new LusorRefusal("env_file could not be accessed");
+  }
+  if (lst.isSymbolicLink()) {
+    throw new LusorRefusal("env_file must not be a symlink");
+  }
+  if (!lst.isFile()) {
+    throw new LusorRefusal("env_file must be a regular file");
+  }
+  if (typeof process.getuid === "function" && lst.uid !== process.getuid()) {
+    throw new LusorRefusal("env_file must be owned by the current user");
+  }
+  if ((lst.mode & 0o077) !== 0) {
+    throw new LusorRefusal("env_file must not allow group or other permissions (use 0600)");
+  }
+  if (lst.size > MAX_ENV_FILE_BYTES) {
+    throw new LusorRefusal("env_file exceeds maximum allowed size");
+  }
+
+  const openFlags = fs.constants.O_RDONLY
+    | (fs.constants.O_NOFOLLOW ?? 0)
+    | (fs.constants.O_NONBLOCK ?? 0);
+
+  let fd = null;
+  try {
+    try {
+      fd = fsImpl.openSync(resolvedPath, openFlags);
+    } catch (error) {
+      if (optional && error?.code === "ENOENT") return null;
+      if (error?.code === "ELOOP") {
+        throw new LusorRefusal("env_file must not be a symlink");
+      }
+      throw new LusorRefusal("env_file could not be opened");
+    }
+
+    const fst = fsImpl.fstatSync(fd);
+    if (!fst.isFile()) {
+      throw new LusorRefusal("env_file must be a regular file");
+    }
+    if (typeof process.getuid === "function" && fst.uid !== process.getuid()) {
+      throw new LusorRefusal("env_file must be owned by the current user");
+    }
+    if ((fst.mode & 0o077) !== 0) {
+      throw new LusorRefusal("env_file must not allow group or other permissions (use 0600)");
+    }
+    if (fst.dev !== lst.dev || fst.ino !== lst.ino) {
+      throw new LusorRefusal("env_file changed while opening");
+    }
+    if (fst.size > MAX_ENV_FILE_BYTES) {
+      throw new LusorRefusal("env_file exceeds maximum allowed size");
+    }
+    const raw = readBoundedFd(fd, MAX_ENV_FILE_BYTES, fsImpl);
+    return { raw, resolvedPath, dev: fst.dev, ino: fst.ino };
+  } finally {
+    if (fd !== null) {
+      try {
+        fsImpl.closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
+function sanitizeCredentialValue(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new LusorRefusal(`${fieldName} must be a string`);
+  }
+  if (/[\r\n\0]/.test(value)) {
+    throw new LusorRefusal(`${fieldName} contains invalid control characters`);
+  }
+  return nonEmpty(value);
+}
+
+export function readSecureEnvJsonFile(
+  filePath,
+  homeDir = defaultRexphoneHome(),
+  { unlink = true, fsImpl = fs } = {},
+) {
+  const { raw, resolvedPath, dev, ino } = readSecureFileInHome(filePath, homeDir, {
+    optional: false,
+    basenameRe: ONE_SHOT_ENV_BASENAME_RE,
+    fsImpl,
+  });
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new LusorRefusal("env_file is not valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new LusorRefusal("env_file must contain a JSON object");
+  }
+  const out = {};
+  const apiKey = sanitizeCredentialValue(parsed.apiKey, "apiKey");
+  const apiUrl = sanitizeCredentialValue(parsed.apiUrl, "apiUrl");
+  if (apiKey) out.apiKey = apiKey;
+  if (apiUrl) out.apiUrl = resolveApiOrigin(apiUrl);
+
+  if (unlink) {
+    let postLst;
+    try {
+      postLst = fsImpl.lstatSync(resolvedPath);
+    } catch (error) {
+      if (error?.code === "ENOENT") {
+        throw new LusorRefusal("env_file was already consumed before removal");
+      }
+      throw new LusorRefusal("env_file could not be verified before removal");
+    }
+    if (postLst.isSymbolicLink() || !postLst.isFile() || postLst.dev !== dev || postLst.ino !== ino) {
+      throw new LusorRefusal("env_file changed before removal");
+    }
+    try {
+      fsImpl.unlinkSync(resolvedPath);
+    } catch (error) {
+      if (error?.code === "ENOENT") {
+        throw new LusorRefusal("env_file was already consumed before removal");
+      }
+      throw new LusorRefusal("env_file could not be removed");
+    }
+  }
+  return out;
+}
+
+export function parseEnvContent(raw) {
+  const out = {};
+  for (const rawLine of String(raw ?? "").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const match = /^(?:export\s+)?(LUSOR_API_KEY|LUSOR_API_URL)\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    const key = match[1];
+    let val = match[2].trim();
+    if (
+      val.length >= 2
+      && ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))
+    ) {
+      val = val.slice(1, -1).trim();
+    }
+    if (!val || /[\r\n\0]/.test(val)) continue;
+    if (key === "LUSOR_API_KEY") {
+      out.apiKey = val;
+    } else if (key === "LUSOR_API_URL") {
+      out.apiUrl = resolveApiOrigin(val);
+    }
+  }
+  return out;
+}
+
+export function readPersistentEnvFile(homeDir = defaultRexphoneHome()) {
+  const targetHome = nonEmpty(homeDir) ?? defaultRexphoneHome();
+  try {
+    const envPath = path.join(path.resolve(targetHome), "env");
+    const result = readSecureFileInHome(envPath, targetHome, {
+      optional: true,
+      exactBasename: "env",
+    });
+    if (result === null) return {};
+    return parseEnvContent(result.raw);
+  } catch {
+    return {};
+  }
+}
+
+export function resolveCredentialBundle(options = {}, env = process.env) {
+  const hasExplicitKey = Object.prototype.hasOwnProperty.call(options, "apiKey") && options.apiKey !== undefined;
+  const hasExplicitUrl = Object.prototype.hasOwnProperty.call(options, "apiUrl") && options.apiUrl !== undefined;
+  if (hasExplicitKey || hasExplicitUrl) {
+    const apiKey = nonEmpty(options.apiKey);
+    const rawUrl = nonEmpty(options.apiUrl);
+    return {
+      apiKey,
+      apiUrl: rawUrl ? resolveApiOrigin(rawUrl) : PRODUCTION_API,
+    };
+  }
+  const apiKey = nonEmpty(env?.LUSOR_API_KEY);
+  if (!apiKey) {
+    return { apiKey: null, apiUrl: PRODUCTION_API };
+  }
+  const rawUrl = nonEmpty(env?.LUSOR_API_URL);
+  return {
+    apiKey,
+    apiUrl: rawUrl ? resolveApiOrigin(rawUrl) : PRODUCTION_API,
+  };
+}
+
+export function resolveEnvOrPersistentCredentials({
+  homeDir = defaultRexphoneHome(),
+  env = process.env,
+  readPersistent = readPersistentEnvFile,
+} = {}) {
+  const envKey = nonEmpty(env?.LUSOR_API_KEY);
+  if (envKey) {
+    return {
+      apiKey: envKey,
+      apiUrl: nonEmpty(env?.LUSOR_API_URL) ?? PRODUCTION_API,
+    };
+  }
+  const fallback = readPersistent(homeDir);
+  const fallbackKey = nonEmpty(fallback?.apiKey);
+  if (fallbackKey) {
+    return {
+      apiKey: fallbackKey,
+      apiUrl: nonEmpty(fallback?.apiUrl) ?? PRODUCTION_API,
+    };
+  }
+  return { apiKey: null, apiUrl: PRODUCTION_API };
 }
 
 export function tagAppUrl(raw) {
@@ -70,16 +378,13 @@ export function resolveApiOrigin(raw = process.env.LUSOR_API_URL) {
   return url.origin;
 }
 
-function getApiKey(override) {
-  const key = nonEmpty(override ?? process.env.LUSOR_API_KEY);
-  if (!key) throw new LusorRefusal("Set LUSOR_API_KEY in your shell to reach Lusor Cloud");
-  return key;
-}
-
 export async function apiRequest(method, path, body, options = {}) {
-  const origin = resolveApiOrigin(options.apiUrl);
+  const { apiKey, apiUrl } = resolveCredentialBundle(options);
+  if (!apiKey) {
+    throw new LusorRefusal("Set LUSOR_API_KEY in your shell to reach Lusor Cloud");
+  }
   const headers = {
-    "X-Api-Key": getApiKey(options.apiKey),
+    "X-Api-Key": apiKey,
     "User-Agent": USER_AGENT,
     Accept: "application/json",
   };
@@ -87,7 +392,7 @@ export async function apiRequest(method, path, body, options = {}) {
     headers["Content-Type"] = "application/json";
     headers["Idempotency-Key"] = randomUUID();
   }
-  const response = await fetch(`${origin}${path}`, {
+  const response = await fetch(`${apiUrl}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -132,11 +437,16 @@ export function normalizeCloudDevice(d) {
 }
 
 export async function listCloudDevices(options = {}) {
-  if (!nonEmpty(options.apiKey ?? process.env.LUSOR_API_KEY)) {
-    return { status: "no_key", devices: [], error: null };
-  }
   try {
-    const listed = await apiRequest("GET", "/v1/devices", undefined, options);
+    const { apiKey, apiUrl } = resolveCredentialBundle(options);
+    if (!apiKey) {
+      return { status: "no_key", devices: [], error: null };
+    }
+    const listed = await apiRequest("GET", "/v1/devices", undefined, {
+      ...options,
+      apiKey,
+      apiUrl,
+    });
     const devices = (Array.isArray(listed.data) ? listed.data : [])
       .map(normalizeCloudDevice)
       .filter(Boolean);
@@ -278,7 +588,9 @@ export async function runCloudTurn({ deviceId, taskId = null, actions, apiKey, a
   if (!ID_RE.test(deviceId ?? "")) throw new LusorRefusal("invalid Lusor device id");
   if (taskId !== null && !ID_RE.test(taskId)) throw new LusorRefusal("invalid Lusor task id");
   const direct = validateDirectActions(actions);
-  const options = { apiKey, apiUrl };
+  const options = apiKey !== undefined || apiUrl !== undefined
+    ? resolveCredentialBundle({ apiKey, apiUrl })
+    : {};
 
   let id = taskId;
   let liveViewUrl = null;

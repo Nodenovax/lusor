@@ -4,6 +4,31 @@ All notable changes to `@lusor/sdk` are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this
 package uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2.3.0 - 2026-12-24
+
+Added:
+
+- Optional `platform` parameter (`"auto" | "ios" | "android"`, typed as `DataReadPlatformPreference`) on the six browser-backed `data` methods: `data.amazon.stealthProduct`, `data.amazon.stealthSearch`, `data.googleShopping.search`, `data.instagram.profile`, `data.tiktok.search`, and `data.x.profile`. Defaults to `"auto"`, routing to an idle Cloud iPhone Safari session and overflowing to Cloud Android when busy.
+- Optional `platform` field (`"ios" | "android"`, typed as `DataReadBrowserPlatform`) on those six `data` responses indicating which mobile browser platform served the read.
+
+## 2.2.0 - 2026-12-23
+
+Added:
+
+- `data` resource with 23 structured data endpoints across nine sources:
+  - `data.appStore`: `search`, `app`, `charts`, and `reviews`
+  - `data.playStore`: `search`, `app`, and `reviews`
+  - `data.googleMaps`: `search`
+  - `data.youtube`: `search`, `video`, `channel`, `comments`, and `transcript`
+  - `data.tiktok`: `profile`, `video`, and `search`
+  - `data.amazon`: `product`, `search`, `stealthProduct`, and `stealthSearch`
+  - `data.googleShopping`: `search`
+  - `data.instagram`: `profile`
+  - `data.x`: `profile`
+- `webhooks` resource (`list`, `create`, `delete`, `rotateSecret`, `rotateSigningSecret`, and `test`) for outbound run notifications, plus optional `callbackUrl` on `agent`, `crawl`, and `scrape` run starts.
+- Generated pay-as-you-go timed Cloud Android request and response types (and generated `DevicesClient` methods `createPayg`, `pausePayg`, `resumePayg`, and `deletePayg`), plus timed power-state fields on `Device`.
+- Updated billing, onboarding, and agent roster response fields, including `isPrimary` on agent roster rows, `githubStarBonus` on billing plan responses, and updated onboarding task and Cloud iPhone billing fields.
+
 ## Unreleased (3.0.0)
 
 Added:

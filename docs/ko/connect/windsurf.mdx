@@ -1,0 +1,78 @@
+---
+title: "Windsurf"
+description: "Windsurf Cascade에 Lusor를 원격 Streamable HTTP MCP 서버로 mcp_config.json에 추가합니다."
+---
+
+Windsurf Cascade는 원격 Streamable HTTP MCP 서버에 연결하며, 브라우저에서 OAuth 로그인을 진행합니다.
+
+## 사전 준비
+
+- [Windsurf](https://windsurf.com)가 설치되어 있어야 합니다. Teams 또는 Enterprise 플랜에서는 관리자가 MCP 액세스를 활성화해야 하며, 허용 목록이 활성화된 경우 `https://mcp.lusor.ai/mcp`를 허용 목록에 추가해야 합니다.
+- [app.lusor.ai](https://app.lusor.ai)의 Lusor 계정과 연결된 iPhone, Android 휴대폰 또는 Lusor Phone이 하나 이상 있어야 합니다.
+
+## Windsurf에 Lusor 추가
+
+Windsurf 자체에서 `mcp_config.json`을 열어 사용 중인 빌드가 실제로 읽는 파일을 편집하세요. 빌드에 따라 Windsurf는 `~/.codeium/windsurf/mcp_config.json`(Windows에서는 `%USERPROFILE%\.codeium\windsurf\mcp_config.json`) 또는 `~/.config/devin/mcp_config.json`(Windows에서는 `%AppData%\devin\mcp_config.json`)을 읽습니다.
+
+<Steps>
+  <Step title="mcp_config.json을 열고 Lusor 추가">
+    **Settings**, **Tools**, **Windsurf Settings**, **Add Server** 순서로 이동한 뒤 **View Raw Config**를 선택하거나 Cascade의 MCP 메뉴에서 **Open MCP config file**을 선택합니다. `mcpServers` 아래에 `serverUrl`을 사용해 `lusor`를 추가하세요:
+
+    ```json mcp_config.json
+    {
+      "mcpServers": {
+        "lusor": {
+          "serverUrl": "https://mcp.lusor.ai/mcp"
+        }
+      }
+    }
+    ```
+  </Step>
+  <Step title="새로 고침 후 로그인">
+    Cascade의 MCP 패널에서 **Refresh**를 선택합니다. 열리는 브라우저 창에서 Lusor에 로그인하고 워크스페이스를 선택하세요.
+  </Step>
+  <Step title="확인 및 읽기 전용 점검 실행">
+    Cascade의 MCP 패널에서 `lusor`가 20개의 로그인 도구와 함께 활성 상태로 표시되는지 확인합니다. Cascade에서 *"내 Lusor 휴대폰 목록을 보여 줘."*라고 요청하세요.
+
+    예상 결과: Cascade가 `lusor_list_phones`를 호출하고 앱을 열지 않은 채 각 휴대폰의 이름, id, 온라인 상태를 나열합니다.
+  </Step>
+</Steps>
+
+## 대신 API 키 사용
+
+Windsurf는 `headers`에서 `${env:VAR_NAME}`을 기본으로 확장하므로 정적 API 키가 `mcp_config.json`에 들어가지 않습니다. Windsurf를 실행하는 환경에 `LUSOR_API_KEY`를 설정한 뒤(시크릿 관리자나 실행 프로필을 사용하고, 키가 셸 기록과 저장소 설정에 남지 않도록 유지), 사용자 수준 `mcp_config.json`에 `headers` 블록을 추가하세요:
+
+```json mcp_config.json
+{
+  "mcpServers": {
+    "lusor": {
+      "serverUrl": "https://mcp.lusor.ai/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:LUSOR_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+[Lusor 앱](https://app.lusor.ai)의 **API keys**에서 키를 사용하세요. API 키를 사용하면 27개의 MCP 도구를 모두 사용할 수 있습니다.
+
+## Kits, App Skills, 로컬 CLI 추가
+
+Lusor의 오픈 소스 Kits와 App Skills를 설치하면 Cascade가 검증된 모바일 앱 워크플로를 따릅니다:
+
+```bash
+npx skills add lusor-ai/lusor
+```
+
+Cascade는 통합 터미널에서 [Local CLI](/ko/core/local-cli) 명령(`npx lusor-ai`)을 실행해 로컬 Android 휴대폰, iPhone, 에뮬레이터, 시뮬레이터 또는 Lusor Cloud Phone을 제어할 수도 있습니다.
+
+## 일반적인 실패와 복구
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 저장 후 `lusor`가 나타나지 않음 | 활성 빌드와 다른 `mcp_config.json` 경로를 편집했거나 새로 고침하지 않음 | **Open MCP config file** 또는 **View Raw Config**로 설정을 열고 저장한 뒤 MCP 패널에서 **Refresh**를 선택합니다. |
+| 원격 서버가 `"url"`로 연결에 실패 | 일부 Windsurf 빌드는 원격 HTTP 서버에 `"serverUrl"`이 필요 | `"url"`을 `"serverUrl"`로 이름을 바꾸고 새로 고침합니다. |
+| `${env:LUSOR_API_KEY}` 사용 시 `401 Unauthorized` | Windsurf를 실행한 환경에 `LUSOR_API_KEY`가 설정되지 않음 | Windsurf의 실행 환경에 `LUSOR_API_KEY`를 설정하거나(설정되지 않은 `${env:...}` 변수는 빈 문자열로 확장됨), `headers`를 제거하고 OAuth를 사용합니다. |
+
+Lusor가 MCP를 통해 허용하는 내용은 [AI 앱 연결](/ko/connect)을 참고하세요.

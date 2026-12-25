@@ -1,0 +1,210 @@
+namespace lusor_blood
+
+/// Maximum accepted length for an app identifier.
+pub const APP_ID_MAX_LEN: u64 = 255
+
+/// One canonical app-name mapping entry.
+@derive(Eq)
+pub struct AppNameEntry {
+    pub name: str,
+    pub android: str,
+    pub ios: str,
+}
+
+/// Returns true for ECMAScript String.prototype.trim whitespace and line terminators.
+/// Explicitly excludes U+0085 (NEL) and U+180E.
+pub fn is_ecmascript_whitespace(cp: u32) -> bool {
+    if cp == 0x0009 || cp == 0x000A || cp == 0x000B || cp == 0x000C || cp == 0x000D || cp == 0x0020 {
+        return true
+    }
+    if cp == 0x00A0 || cp == 0x1680 || cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000 || cp == 0xFEFF {
+        return true
+    }
+    cp >= 0x2000 && cp <= 0x200A
+}
+
+/// Trims leading and trailing ECMAScript whitespace (excluding U+0085).
+pub fn trim_ecmascript(s: str) -> str {
+    let n = s.len()
+    let start: u64 = 0
+    while start < n {
+        let d = std.text.decode_char(s, start)
+        if !is_ecmascript_whitespace(d.c) {
+            break
+        }
+        start += d.len
+    }
+    if start >= n {
+        return ""
+    }
+    let end: u64 = n
+    while end > start {
+        let prev = std.text.char_start_before(s, end)
+        let d = std.text.decode_char(s, prev)
+        if !is_ecmascript_whitespace(d.c) {
+            break
+        }
+        end = prev
+    }
+    s[start..end].clone()
+}
+
+/// Returns true when value is a well-formed Android package name or iOS bundle ID.
+pub fn is_valid_app_id(value: str) -> bool {
+    let n = value.len()
+    if n == 0 || n > APP_ID_MAX_LEN {
+        return false
+    }
+    let segments: u64 = 0
+    let seg_start: u64 = 0
+    let i: u64 = 0
+    while i <= n {
+        if i == n || value.byte(i) == '.' {
+            if i == seg_start {
+                return false
+            }
+            let first = value.byte(seg_start)
+            if !std.text.is_ascii_alpha(first) {
+                return false
+            }
+            let j = seg_start + 1
+            while j < i {
+                let b = value.byte(j)
+                if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-') {
+                    return false
+                }
+                j += 1
+            }
+            segments += 1
+            seg_start = i + 1
+        }
+        i += 1
+    }
+    segments >= 2
+}
+
+/// Returns the canonical 96-entry Lusor app-name catalog in deterministic order.
+pub fn app_names_table() -> Vec<AppNameEntry> {
+    let t: Vec<AppNameEntry> = Vec.with_capacity(96)
+    t.push(AppNameEntry { name: "settings", android: "com.android.settings", ios: "com.apple.Preferences" })
+    t.push(AppNameEntry { name: "photos", android: "com.google.android.apps.photos", ios: "com.apple.mobileslideshow" })
+    t.push(AppNameEntry { name: "messages", android: "com.google.android.apps.messaging", ios: "com.apple.MobileSMS" })
+    t.push(AppNameEntry { name: "safari", android: "com.android.chrome", ios: "com.apple.mobilesafari" })
+    t.push(AppNameEntry { name: "calendar", android: "com.google.android.calendar", ios: "com.apple.mobilecal" })
+    t.push(AppNameEntry { name: "airbnb", android: "com.airbnb.android", ios: "com.airbnb.app" })
+    t.push(AppNameEntry { name: "aliexpress", android: "com.alibaba.aliexpresshd", ios: "com.alibaba.iAliexpress" })
+    t.push(AppNameEntry { name: "amazon", android: "com.amazon.mShop.android.shopping", ios: "com.amazon.Amazon" })
+    t.push(AppNameEntry { name: "audible", android: "com.audible.application", ios: "com.audible.iphone" })
+    t.push(AppNameEntry { name: "baemin", android: "com.sampleapp", ios: "com.jawebs.baedal" })
+    t.push(AppNameEntry { name: "best-buy", android: "com.bestbuy.android", ios: "com.bestbuy.buyphone" })
+    t.push(AppNameEntry { name: "bluesky", android: "xyz.blueskyweb.app", ios: "xyz.blueskyweb.app" })
+    t.push(AppNameEntry { name: "booking", android: "com.booking", ios: "com.booking.BookingApp" })
+    t.push(AppNameEntry { name: "bumble", android: "com.bumble.app", ios: "com.moxco.bumble" })
+    t.push(AppNameEntry { name: "calm", android: "com.calm.android", ios: "com.calm.calmapp" })
+    t.push(AppNameEntry { name: "canva", android: "com.canva.editor", ios: "com.canva.canvaeditor" })
+    t.push(AppNameEntry { name: "capcut", android: "com.lemon.lvoverseas", ios: "com.lemon.lvoverseas" })
+    t.push(AppNameEntry { name: "cash-app", android: "com.squareup.cash", ios: "com.squareup.cash" })
+    t.push(AppNameEntry { name: "catchtable", android: "co.kr.catchtable.android.catchtable_app", ios: "co.catchtable.m" })
+    t.push(AppNameEntry { name: "chatgpt", android: "com.openai.chatgpt", ios: "com.openai.chat" })
+    t.push(AppNameEntry { name: "chrome", android: "com.android.chrome", ios: "com.google.chrome.ios" })
+    t.push(AppNameEntry { name: "claude", android: "com.anthropic.claude", ios: "com.anthropic.claude" })
+    t.push(AppNameEntry { name: "coupang", android: "com.coupang.mobile", ios: "com.coupang.Coupang" })
+    t.push(AppNameEntry { name: "discord", android: "com.discord", ios: "com.hammerandchisel.discord" })
+    t.push(AppNameEntry { name: "doordash", android: "com.dd.doordash", ios: "doordash.DoorDashConsumer" })
+    t.push(AppNameEntry { name: "dropbox", android: "com.dropbox.android", ios: "com.getdropbox.Dropbox" })
+    t.push(AppNameEntry { name: "duolingo", android: "com.duolingo", ios: "com.duolingo.DuolingoMobile" })
+    t.push(AppNameEntry { name: "ebay", android: "com.ebay.mobile", ios: "com.ebay.iphone" })
+    t.push(AppNameEntry { name: "etsy", android: "com.etsy.android", ios: "com.etsy.etsyforios" })
+    t.push(AppNameEntry { name: "excel", android: "com.microsoft.office.excel", ios: "com.microsoft.Office.Excel" })
+    t.push(AppNameEntry { name: "expedia", android: "com.expedia.bookings", ios: "com.expedia.booking" })
+    t.push(AppNameEntry { name: "facebook", android: "com.facebook.katana", ios: "com.facebook.Facebook" })
+    t.push(AppNameEntry { name: "firefox", android: "org.mozilla.firefox", ios: "org.mozilla.ios.Firefox" })
+    t.push(AppNameEntry { name: "gemini", android: "com.google.android.apps.bard", ios: "com.google.gemini" })
+    t.push(AppNameEntry { name: "gmail", android: "com.google.android.gm", ios: "com.google.Gmail" })
+    t.push(AppNameEntry { name: "google-docs", android: "com.google.android.apps.docs.editors.docs", ios: "com.google.Docs" })
+    t.push(AppNameEntry { name: "google-drive", android: "com.google.android.apps.docs", ios: "com.google.Drive" })
+    t.push(AppNameEntry { name: "google-maps", android: "com.google.android.apps.maps", ios: "com.google.Maps" })
+    t.push(AppNameEntry { name: "google-sheets", android: "com.google.android.apps.docs.editors.sheets", ios: "com.google.Sheets" })
+    t.push(AppNameEntry { name: "hinge", android: "co.hinge.app", ios: "co.hinge.mobile.ios" })
+    t.push(AppNameEntry { name: "instacart", android: "com.instacart.client", ios: "com.instacart" })
+    t.push(AppNameEntry { name: "instagram", android: "com.instagram.android", ios: "com.burbn.instagram" })
+    t.push(AppNameEntry { name: "kakaomap", android: "net.daum.android.map", ios: "net.daum.maps" })
+    t.push(AppNameEntry { name: "kakaotalk", android: "com.kakao.talk", ios: "com.iwilab.KakaoTalk" })
+    t.push(AppNameEntry { name: "kindle", android: "com.amazon.kindle", ios: "com.amazon.Lassen" })
+    t.push(AppNameEntry { name: "korail", android: "com.korail.talk", ios: "com.korail.KorailTalk" })
+    t.push(AppNameEntry { name: "life360", android: "com.life360.android.safetymapd", ios: "com.life360.safetymap" })
+    t.push(AppNameEntry { name: "line", android: "jp.naver.line.android", ios: "jp.naver.line" })
+    t.push(AppNameEntry { name: "linkedin", android: "com.linkedin.android", ios: "com.linkedin.LinkedIn" })
+    t.push(AppNameEntry { name: "lyft", android: "me.lyft.android", ios: "com.zimride.instant" })
+    t.push(AppNameEntry { name: "mcdonalds", android: "com.mcdonalds.app", ios: "com.mcdonalds.gma" })
+    t.push(AppNameEntry { name: "messenger", android: "com.facebook.orca", ios: "com.facebook.Messenger" })
+    t.push(AppNameEntry { name: "naver", android: "com.nhn.android.search", ios: "com.nhncorp.NaverSearch" })
+    t.push(AppNameEntry { name: "naver-map", android: "com.nhn.android.nmap", ios: "com.nhncorp.NaverMap" })
+    t.push(AppNameEntry { name: "nextdoor", android: "com.nextdoor", ios: "com.nextdoor.Nextdoor" })
+    t.push(AppNameEntry { name: "notion", android: "notion.id", ios: "notion.id" })
+    t.push(AppNameEntry { name: "olive-young", android: "com.oliveyoung", ios: "com.cjmall.iphone-oliveyoung" })
+    t.push(AppNameEntry { name: "onedrive", android: "com.microsoft.skydrive", ios: "com.microsoft.skydrive" })
+    t.push(AppNameEntry { name: "outlook", android: "com.microsoft.office.outlook", ios: "com.microsoft.Office.Outlook" })
+    t.push(AppNameEntry { name: "pandora", android: "com.pandora.android", ios: "com.pandora" })
+    t.push(AppNameEntry { name: "paypal", android: "com.paypal.android.p2pmobile", ios: "com.yourcompany.PPClient" })
+    t.push(AppNameEntry { name: "perplexity", android: "ai.perplexity.app.android", ios: "ai.perplexity.app" })
+    t.push(AppNameEntry { name: "pinterest", android: "com.pinterest", ios: "pinterest" })
+    t.push(AppNameEntry { name: "reddit", android: "com.reddit.frontpage", ios: "com.reddit.Reddit" })
+    t.push(AppNameEntry { name: "roblox", android: "com.roblox.client", ios: "com.roblox.robloxmobile" })
+    t.push(AppNameEntry { name: "shazam", android: "com.shazam.android", ios: "com.shazam.Shazam" })
+    t.push(AppNameEntry { name: "shein", android: "com.zzkko", ios: "zzkko.com.ZZKKO" })
+    t.push(AppNameEntry { name: "signal", android: "org.thoughtcrime.securesms", ios: "org.whispersystems.signal" })
+    t.push(AppNameEntry { name: "slack", android: "com.Slack", ios: "com.tinyspeck.chatlyio" })
+    t.push(AppNameEntry { name: "snapchat", android: "com.snapchat.android", ios: "com.toyopagroup.picaboo" })
+    t.push(AppNameEntry { name: "soundcloud", android: "com.soundcloud.android", ios: "com.soundcloud.TouchApp" })
+    t.push(AppNameEntry { name: "spotify", android: "com.spotify.music", ios: "com.spotify.client" })
+    t.push(AppNameEntry { name: "starbucks", android: "com.starbucks.mobilecard", ios: "com.starbucks.mystarbucks" })
+    t.push(AppNameEntry { name: "strava", android: "com.strava", ios: "com.strava.stravaride" })
+    t.push(AppNameEntry { name: "target", android: "com.target.ui", ios: "com.target.Target" })
+    t.push(AppNameEntry { name: "teams", android: "com.microsoft.teams", ios: "com.microsoft.skype.teams" })
+    t.push(AppNameEntry { name: "telegram", android: "org.telegram.messenger", ios: "ph.telegra.Telegraph" })
+    t.push(AppNameEntry { name: "temu", android: "com.einnovation.temu", ios: "com.einnovation.temu" })
+    t.push(AppNameEntry { name: "threads", android: "com.instagram.barcelona", ios: "com.burbn.barcelona" })
+    t.push(AppNameEntry { name: "tiktok", android: "com.zhiliaoapp.musically", ios: "com.zhiliaoapp.musically" })
+    t.push(AppNameEntry { name: "tinder", android: "com.tinder", ios: "com.cardify.tinder" })
+    t.push(AppNameEntry { name: "tumblr", android: "com.tumblr", ios: "com.tumblr.tumblr" })
+    t.push(AppNameEntry { name: "twitch", android: "tv.twitch.android.app", ios: "tv.twitch" })
+    t.push(AppNameEntry { name: "uber", android: "com.ubercab", ios: "com.ubercab.UberClient" })
+    t.push(AppNameEntry { name: "uber-eats", android: "com.ubercab.eats", ios: "com.ubercab.UberEats" })
+    t.push(AppNameEntry { name: "venmo", android: "com.venmo", ios: "net.kortina.labs.Venmo" })
+    t.push(AppNameEntry { name: "viber", android: "com.viber.voip", ios: "com.viber" })
+    t.push(AppNameEntry { name: "walmart", android: "com.walmart.android", ios: "com.walmart.electronics" })
+    t.push(AppNameEntry { name: "waze", android: "com.waze", ios: "com.waze.iphone" })
+    t.push(AppNameEntry { name: "wechat", android: "com.tencent.mm", ios: "com.tencent.xin" })
+    t.push(AppNameEntry { name: "whatsapp", android: "com.whatsapp", ios: "net.whatsapp.WhatsApp" })
+    t.push(AppNameEntry { name: "word", android: "com.microsoft.office.word", ios: "com.microsoft.Office.Word" })
+    t.push(AppNameEntry { name: "x", android: "com.twitter.android", ios: "com.atebits.Tweetie2" })
+    t.push(AppNameEntry { name: "youtube", android: "com.google.android.youtube", ios: "com.google.ios.youtube" })
+    t.push(AppNameEntry { name: "youtube-music", android: "com.google.android.apps.youtube.music", ios: "com.google.ios.youtubemusic" })
+    t.push(AppNameEntry { name: "zoom", android: "us.zoom.videomeetings", ios: "us.zoom.videomeetings" })
+    t
+}
+
+/// Resolves an app:// host name to a platform app identifier.
+pub fn resolve_app_name(host: str, platform: Platform) -> Option<str> {
+    let written = trim_ecmascript(host)
+    if written.contains(".") {
+        return .Some(written)
+    }
+    let name = std.text.lower(written)
+    let table = app_names_table()
+    for entry in table {
+        if entry.name == name {
+            return match platform {
+                Platform.Android => .Some(entry.android.clone()),
+                Platform.Ios => .Some(entry.ios.clone()),
+            }
+        }
+    }
+    .None
+}
+
+/// Alias matching @lusor/format and lusor-format naming.
+pub fn app_id_for(host: str, platform: Platform) -> Option<str> {
+    resolve_app_name(host, platform)
+}

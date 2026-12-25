@@ -1,12 +1,12 @@
 ---
 title: "n8n"
-description: "Install n8n-nodes-lusor on self-hosted n8n, or connect n8n Cloud with the built-in HTTP Request node for /v1 tasks or the MCP Client node over Streamable HTTP."
+description: "Install n8n-nodes-lusor (actions and Lusor Trigger webhooks) on self-hosted n8n, or connect n8n Cloud with HTTP Request or MCP Client over Streamable HTTP."
 ---
 
 Connect n8n workflows and AI Agents to Lusor in three ways:
 
-- **Self-hosted n8n**: install the official [`n8n-nodes-lusor`](https://www.npmjs.com/package/n8n-nodes-lusor) community node from npm (zero runtime dependencies, SLSA v1 provenance, built-in polling, and `usableAsTool: true` for n8n AI Agent nodes).
-- **n8n Cloud and zero-install setups**: call the Lusor REST API (`https://api.lusor.ai/v1`) with n8n's built-in **HTTP Request** node and a bounded polling loop, or invoke Lusor's 26 remote MCP tools from n8n's built-in **MCP Client** node over HTTP Streamable.
+- **Self-hosted n8n**: install [`n8n-nodes-lusor`](https://www.npmjs.com/package/n8n-nodes-lusor) (`0.2.0` on npm; zero runtime dependencies, SLSA v1 provenance) for the **Lusor** action node (`usableAsTool: true` for AI Agents, built-in polling, optional `callbackUrl`) and the native **Lusor Trigger** signed webhook node.
+- **n8n Cloud and zero-install setups**: call the Lusor REST API (`https://api.lusor.ai/v1`) with n8n's built-in **HTTP Request** node (bounded polling or [signed webhooks](/core/webhooks)), or invoke Lusor's 27 remote MCP tools from n8n's built-in **MCP Client** node over HTTP Streamable.
 
 All three methods authenticate with a workspace API key stored in n8n's encrypted credentials store. Keep API keys out of workflow JSON, static header fields, and expression strings.
 
@@ -19,7 +19,7 @@ All three methods authenticate with a workspace API key stored in n8n's encrypte
 ## Option 1: Community node (`n8n-nodes-lusor`, self-hosted n8n)
 
 <Note>
-`n8n-nodes-lusor` (`0.1.0` on npm) is published as a community node for **self-hosted n8n** and is not yet listed as a Verified Community Node in n8n Cloud. On **n8n Cloud** or zero-install setups, use [Option 2 (HTTP Request)](#option-2-built-in-http-request-node-n8n-cloud-and-zero-install) or [Option 3 (MCP Client)](#option-3-built-in-mcp-client-node-http-streamable).
+`n8n-nodes-lusor` (`0.2.0` on npm, source in [`github.com/lusor-ai/lusor`](https://github.com/lusor-ai/lusor/tree/main/integrations/n8n)) is published as a community node for **self-hosted n8n** and is not yet listed as a Verified Community Node in n8n Cloud. On **n8n Cloud** or zero-install setups, use [Option 2 (HTTP Request)](#option-2-built-in-http-request-node-n8n-cloud-and-zero-install) with [Webhooks](/core/webhooks) or [Option 3 (MCP Client)](#option-3-built-in-mcp-client-node-http-streamable).
 </Note>
 
 ### 1. Install `n8n-nodes-lusor`
@@ -49,25 +49,41 @@ The Lusor node exposes seven resources with built-in **Wait for Completion** pol
 
 | Resource | Operations | Notes |
 | --- | --- | --- |
-| **Scrape** | Scrape Page, Get Status | Open `app://` paths (for example `app://settings/general/about` on an English-language iPhone), `app://clipboard`, `app://notifications`, or Android HTTPS URLs and return Markdown, JSON Schema fields, screenshots, or video. |
-| **Search** | Search Videos, Get Status | Search TikTok, Instagram, or YouTube inside the real mobile app on enabled workspaces and return video summaries, captions, and transcripts. |
-| **Crawl** | Crawl App, Get Status, Get Errors | Walk multiple screens with depth limits, path include/exclude filters, and `continueFrom` resume handles. |
+| **Scrape** | Scrape Page, Get Status | Open `app://` paths (for example `app://settings/general/about` on an English-language iPhone), `app://clipboard`, `app://notifications`, or Android HTTPS URLs and return Markdown, JSON Schema fields, screenshots, or video. Supports optional HTTPS **Callback URL** (`callbackUrl`) under **Additional Fields**. Disable **Wait for Completion** only if you want to skip polling and return the accepted task `id` immediately. |
+| **Search** | Search Videos, Get Status | Search TikTok, Instagram, or YouTube inside the real mobile app on enabled workspaces and return video summaries, captions, and transcripts. Supports optional HTTPS **Callback URL** (`callbackUrl`) under **Additional Fields**. Disable **Wait for Completion** only if you want to skip polling and return the accepted task `id` immediately. |
+| **Crawl** | Crawl App, Get Status, Get Errors | Walk multiple screens with depth limits, path include/exclude filters, and `continueFrom` resume handles. Supports optional HTTPS **Callback URL** (`callbackUrl`) under **Additional Fields**. Disable **Wait for Completion** only if you want to skip polling and return the accepted task `id` immediately. |
 | **Map** | Map App Screens | List known `app://` screen addresses synchronously without touching a phone. |
-| **Interact** | Start Turn, Continue Turn, Get State, Stop | Run `prompt`, `code`, or `direct` turns using 0-based addressing only: snapshot refs (`e0..eN` with optional `seq`), 0-based declarative selectors (`text`, `desc`, or `res` with optional `index`), visual descriptions in `code` mode (`page.getByDescription`), and `{ x, y }` coordinates. Legacy 1-based bare `index` is not supported. |
-| **Agent** | Run, Get Status, Stop | Run autonomous tasks on a real iPhone or Android phone with optional JSON Schema output and `maxCredits` spend caps. |
+| **Interact** | Start Turn, Continue Turn, Get State, Stop | Run `prompt`, `code`, or `direct` turns using 0-based addressing only: snapshot refs (`e0..eN` with optional `seq`), 0-based declarative selectors (`text`, `desc`, or `res` with optional `index`), visual descriptions in `code` mode (`page.getByDescription`), and `{ x, y }` coordinates. Legacy 1-based bare `index` is not supported. **Interact** does not accept `callbackUrl` or emit run webhooks. |
+| **Agent** | Run, Get Status, Stop | Run autonomous tasks on a real iPhone or Android phone with optional JSON Schema output and `maxCredits` spend caps. Supports optional HTTPS **Callback URL** (`callbackUrl`) under **Additional Fields**. Disable **Wait for Completion** only if you want to skip polling and return the accepted task `id` immediately. |
 | **Device** | List, Get | List workspace phones or fetch one phone by device ID. |
 
 Because the node sets `usableAsTool: true`, you can attach Lusor directly to an n8n **AI Agent** node: open the **AI Agent** node, select **Add Tool**, choose **Lusor**, and attach one or more operations (for example **Scrape**, **Interact**, and **Agent**).
 
-### 4. Starter workflow templates
+### 4. Lusor Trigger (native signed webhook node)
 
-Five importable JSON workflow templates are available at [`github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates`](https://github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates):
+`n8n-nodes-lusor` (`0.2.0`) includes a native **Lusor Trigger** (`lusorTrigger`) webhook node that manages `/v1/webhooks` subscriptions automatically when your self-hosted n8n workflow activates or deactivates:
+
+- **Automatic subscription lifecycle**: subscribes to **Events** (`run.completed`, `run.failed`) across selected **Run Kinds** (`agent`, `crawl`, `scrape`, `search`) when the workflow activates, refreshes or recreates subscriptions when settings change, and deletes the subscription when the workflow deactivates.
+- **Public HTTPS requirement**: your n8n instance must expose a public `https://` `WEBHOOK_URL`. Lusor rejects non-HTTPS webhook targets.
+- **Mandatory signature verification (no opt-out)**: **Lusor Trigger** reads the raw request body before JSON parsing and verifies `lusor-signature` (`v1=<hex>`, including comma-separated signatures during 24-hour secret rotation overlap) and `lusor-timestamp` (within 300 seconds) over `${timestamp}.${rawBody}` using HMAC-SHA256. Missing raw bodies, missing signing secrets, invalid signatures, or expired timestamps fail closed with HTTP `401`. Malformed JSON after valid signature verification returns HTTP `400`. Ordinary workflow deactivation deletes the `/v1/webhooks` subscription and clears cached `seenEventIds`, so deactivating and reactivating a workflow creates a new subscription with a fresh signing secret and resets deduplication history. Only when **Lusor Trigger** reuses an already-active matching subscription (same URL, events, and kinds, for example when its cached signing secret is missing) does it rotate the signing secret in place via `POST /v1/webhooks/{id}/rotate-secret` (24-hour overlap) while preserving `seenEventIds`.
+- **Signed body deduplication**: **Lusor Trigger** deduplicates retries strictly using the verified JSON body's top-level `id` (`$json.id`), never the unsigned `lusor-event-id` header (`lusor-event-id` is outside the HMAC input, which signs only `lusor-timestamp` and the raw body). Completed duplicate deliveries return HTTP `200` (`{ "ok": true, "duplicate": true }`) without re-triggering the workflow. Overlapping in-flight deliveries for the same event ID within a single n8n webhook process return retryable HTTP `503` so Lusor retries safely. This in-flight overlap guard is process-local in memory and does not provide cross-process deduplication across multiple load-balanced n8n webhook processors in queue mode. If the first attempt fails before recording `$json.id` (for example if a full-result fetch throws), the node clears the in-flight marker without recording the ID so Lusor's next retry can process the event normally. Deduplication keeps a bounded recent-ID window of `500` IDs per trigger mode in workflow static data.
+- **Options (`additionalOptions`)**:
+  - **Fetch Full Result** (`fetchFullResult`): when `run.truncated` is `true` (payloads over 256 KB), fetches the full status record from the pinned `/v1/{kind}/{id}` route using the verified allowlisted `run.kind` (`agent`, `crawl`, `scrape`, or `search`) and encoded `run.id`, and attaches it under `fullResult` (`$json.fullResult`).
+  - **Include Test Events** (`includeTestEvents`): synthetic `webhook.test` deliveries always trigger the node during manual **Listen for Test Event** runs. In active workflows, `webhook.test` events are acknowledged with HTTP `200` (`{ "ok": true, "ignored": true }`) and ignored unless **Include Test Events** is enabled.
+  - **Workspace ID** (`workspaceId`): optional workspace UUID for API keys that can reach multiple workspaces.
+
+See [Webhooks](/core/webhooks) for per-run `callbackUrl` usage, workspace signing-secret initialization (`POST /v1/webhooks/signing-secret/rotate`), payload truncation rules, and generic HTTP receiver verification. On **n8n Cloud** (where `Lusor Trigger` is not available), route Lusor callbacks through a verifying HTTPS receiver that verifies `lusor-timestamp` and `lusor-signature` via HMAC-SHA256 against the exact raw request body before forwarding into a standard n8n **Webhook** node. Standard n8n **Webhook** nodes default to **Authentication: None**, which leaves the URL open to unverified direct calls, so authenticate the downstream **Webhook** node with a separate credential held only by your verifying receiver (for example n8n **Header Auth** with a dedicated shared secret) and never leave **Authentication** on **None**.
+
+### 5. Starter workflow templates
+
+Six importable JSON workflow templates are available at [`github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates`](https://github.com/lusor-ai/lusor/tree/main/integrations/n8n/templates):
 
 1. `01-tiktok-instagram-research-to-sheets.json`: Search TikTok and Instagram videos and append normalized rows to Google Sheets.
 2. `02-mobile-app-price-monitor-to-slack.json`: Scrape a mobile product screen on an hourly schedule with JSON Schema extraction and alert Slack on price drops.
 3. `03-firecrawl-lusor-mobile-enrichment.json`: Combine a Firecrawl web scrape with a Lusor mobile app scrape and screenshot.
 4. `04-ai-agent-with-lusor-phone-tools.json`: Wire an n8n AI Agent with Lusor Scrape, Agent, and Interact tools.
 5. `05-multi-screen-app-crawl-to-webhook.json`: Map known app screens, crawl multiple pages, compile a Markdown digest, and send it to a webhook.
+6. `06-lusor-webhook-trigger-to-slack.json`: Trigger on signed Lusor `run.completed` and `run.failed` webhooks via **Lusor Trigger** and route completion summaries or failure alerts to Slack.
 
 Download a template file, open **Import from File** in your self-hosted n8n workflow menu, and assign your saved **Lusor API** credential.
 
@@ -164,7 +180,7 @@ Use n8n's built-in **MCP Client** node (`n8n-nodes-langchain.mcpclient`) to call
 https://mcp.lusor.ai/mcp
 ```
 
-4. Set **Authentication** to **Bearer Auth** and create a saved **Bearer Auth** credential with **Bearer Token** set to your `lusor_...` workspace API key. n8n sends `Authorization: Bearer <token>`, which exposes all 26 workspace API-key tools.
+4. Set **Authentication** to **Bearer Auth** and create a saved **Bearer Auth** credential with **Bearer Token** set to your `lusor_...` workspace API key. n8n sends `Authorization: Bearer <token>`, which exposes all 27 workspace API-key tools.
 5. Set **Tool** to `lusor_list_phones` for a read-only first check.
 6. Keep **Input Mode** on **Manual** with no arguments (or switch to **JSON** and pass `{}`).
 7. Under **Options**, raise **Timeout** (in milliseconds) before calling longer-running tools such as `lusor_scrape` or `lusor_agent`.
@@ -186,6 +202,8 @@ Remote MCP tool inputs differ from the REST `/v1` JSON schema: for example, `lus
 | `409 device_paused` | Target phone is paused and does not queue tasks | Resume the phone in the Lusor app or via `PATCH /v1/devices/{deviceId}` with `{"paused": false}` before starting tasks. |
 | `400 unsupported_format` on `/v1/search` | Video search is not enabled on this workspace, or `format` is not `video` | Confirm hosted video search is enabled for your workspace and send `"format": "video"` with `app` set to `tiktok`, `instagram`, or `youtube`. |
 | Duplicate runs or extra credit spend | Polling loop re-triggered `Start Scrape` or re-POSTed after poll exhaustion | Connect the **If** true branch only to **Wait**, bound status checks with `$runIndex < 23`, and keep `$('Start Scrape').first().json.id` on exhaustion instead of re-POSTing. |
+| **Lusor Trigger** fails activation or returns HTTP `401` | Non-HTTPS `WEBHOOK_URL` (fails activation), or missing raw request body, missing cached signing secret, expired `lusor-timestamp` (outside 300 seconds), or invalid `lusor-signature` (returns HTTP `401`) | Confirm n8n exposes a public `https://` `WEBHOOK_URL`, keep raw request bodies unmodified through any reverse proxy, and deactivate then reactivate the workflow to create a new subscription with a fresh signing secret. Deactivation clears cached `seenEventIds`. In-place secret rotation via `POST /v1/webhooks/{id}/rotate-secret` with `seenEventIds` preserved runs only when **Lusor Trigger** reuses an already-active matching subscription. |
+| **Lusor Trigger** returns HTTP `503` on a delivery | Overlapping retry arrived at the same n8n webhook process for the same verified event ID (`$json.id`) while the first delivery was still in flight (for example during a full-result fetch) | No action needed. HTTP `503` is retryable and guards overlapping deliveries within a single n8n webhook process (process-local, not cross-process deduplication across multiple load-balanced webhook processors in queue mode). If the first attempt finishes and records `$json.id` as seen, Lusor's next retry gets HTTP `200` (`{ "ok": true, "duplicate": true }`) without re-triggering the workflow. If the first attempt fails before recording `$json.id` (for example if the full-result fetch throws), the node clears the in-flight marker without recording the ID so Lusor's next retry can process the event normally. |
 | MCP Client fails to connect | Wrong transport or endpoint URL | Set **Server Transport** to **HTTP Streamable**, URL to `https://mcp.lusor.ai/mcp`, and **Authentication** to **Bearer Auth**. |
 
 ## Next steps
@@ -194,11 +212,14 @@ Remote MCP tool inputs differ from the REST `/v1` JSON schema: for example, `lus
   <Card title="Authentication" icon="key" href="/authentication">
     Create workspace API keys and review header and workspace scoping rules.
   </Card>
+  <Card title="Webhooks" icon="webhook" href="/core/webhooks">
+    Configure signed per-run callbackUrl deliveries, /v1/webhooks subscriptions, and secret rotation.
+  </Card>
   <Card title="Scrape" icon="file-lines" href="/core/scrape">
     Read app screens into Markdown, page-checked JSON fields, and screenshots.
   </Card>
   <Card title="Connect an AI app" icon="plug" href="/connect">
-    Review all 26 API-key MCP tools and OAuth vs API-key permissions.
+    Review all 27 API-key MCP tools and OAuth vs API-key permissions.
   </Card>
   <Card title="Safety and Human Approvals" icon="shield" href="/core/safety-and-human-approvals">
     Review phone safety boundaries, human approvals, and REST spend caps.
