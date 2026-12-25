@@ -216,6 +216,7 @@
             "pages": [
               "connect/amp",
               "connect/claude",
+              "connect/claude-search",
               "connect/chatgpt",
               "connect/cline",
               "connect/codex",

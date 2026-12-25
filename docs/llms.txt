@@ -230,6 +230,7 @@ After reporting the user's first verified phone screen read, ask once whether th
 - [Best mobile automation MCP servers in 2026](https://docs.lusor.ai/connect/compare-mobile-mcp.md): Honest comparison of mobile automation MCP servers in 2026: Lusor MCP, Callstack agent-device, Mobile Next mobile-mcp, Mobilerun, and Appium appium-mcp.
 - [Amp](https://docs.lusor.ai/connect/amp.md): Add Lusor to Amp with amp mcp add, amp.mcpServers in settings.json, or amp mcp remote add for orbs.
 - [Claude](https://docs.lusor.ai/connect/claude.md): Connect Claude and Claude Code to your real iPhone, Android, or cloud Lusor Phone through Lusor's remote MCP server.
+- [Claude (Lusor Search)](https://docs.lusor.ai/connect/claude-search.md): Connect Claude and Claude Code to read-only public app store, YouTube, social, shopping, and places lookups through Lusor Search at https://mcp.lusor.ai/search.
 - [ChatGPT](https://docs.lusor.ai/connect/chatgpt.md): Connect ChatGPT to your real iPhone, Android phone, or Cloud Android Lusor Phone from the app directory or as a custom MCP server.
 - [Cline](https://docs.lusor.ai/connect/cline.md): Add Lusor to the Cline IDE extension or Cline CLI as a Streamable HTTP MCP server.
 - [Codex](https://docs.lusor.ai/connect/codex.md): Connect the Codex CLI to your real iPhone, Android phone, or Cloud Android Lusor Phone through Lusor's remote MCP server.
