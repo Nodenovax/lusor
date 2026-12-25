@@ -11,12 +11,13 @@ author: saurabh
 
 ## Opening
 - Open it with `device_openApp({app: "com.grabtaxi.passenger"})`. This skill was written with a signed-in account. If Grab shows a phone number or sign-in page, stop and ask the person to sign in.
-- On launch Grab can show a bottom sheet "Turn on background location access?" with OK and Maybe later. Tap Maybe later unless the task needs it.
+- On launch Grab can show a bottom sheet "Turn on background location access?" with OK and Maybe later. Tap Maybe later. Background location access is out of scope for this skill.
 - The home screen has tiles such as Food, Mart, Transport and Express. Some tiles have a small promo badge above the label. Tap the label text, not the badge.
 
 ## Tips that are not in the UI tree
 - Grab shows coachmark tips with a green Got it button. Some are in the UI tree, such as "Order faster with these shortcuts!" on Food home. Others are not: the tree looks normal, but taps and swipes do nothing because the tip covers the screen.
-- If a swipe or tap does not change the screen, take a screenshot, find the Got it button and tap it by position. A restaurant page can show two tips in a row, and the ride fare list shows one. Repeat until no tip is left.
+- An unchanged screen can also be a slow response, not a tip. Wait, then take a fresh screenshot. Never repeat the previous tap only because nothing changed.
+- Tap Got it by position only when it is clearly visible on a fresh screenshot. Then take another screenshot and check for a second tip. A restaurant page can show two tips in a row, and the ride fare list shows one. If the overlay is unclear, stop.
 
 ## Food
 ### Food home
@@ -41,7 +42,7 @@ author: saurabh
 - The "Add to Basket" button with the price floats at the bottom over the options. Do not tap near it unless the task asks to add the item. Press Back to leave.
 
 ### Cart
-- Cart is the last tab at the bottom of Food. An empty cart says "Fill up your lonely cart with good food!". Before you finish, check the cart holds only what the task asked for.
+- Cart is the last tab at the bottom of Food. An empty cart says "Fill up your lonely cart with good food!". Leave any items already in the cart untouched. Before you finish, check that you added nothing the task did not ask for.
 
 ## Ride fare
 - Tap Transport on the home screen. Pick Up defaults to the person's saved or current place. The list under "Where to?" is their recent places. Do not report it.
@@ -54,7 +55,8 @@ author: saurabh
 ## Do not order or book unless explicitly asked
 - The fare list's bottom button "Book with <payment>" books a real ride. On checkout, Place order places a real order. Never tap either unless the task asks.
 - When the task asks to order or book, first tell the person the items or ride type, the total and the address, and wait for their yes before the final tap.
-- Never add a payment method, apply a promo code, start Group Order, join GrabUnlimited or change a saved place unless the task asks.
+- GrabUnlimited enrollment, payment setup or changes, and background location access are out of scope for this skill. If the task needs one of them, stop and hand it back to the person.
+- Never apply a promo code, start Group Order or change a saved place unless the task asks.
 
 ## Before reporting
 Report names, ratings, fees, times and prices as the screen shows them. Do not report the delivery or pickup address, saved places, recent searches or places, distances from the phone, the payment method or account details unless the task asks.
